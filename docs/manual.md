@@ -249,9 +249,15 @@ Under it, three rows recolor the current theme:
 
 Picks are kept per theme in `theme_colors` in `shelf.json` (`{"dracula": {"accent": "#22c55e"}}`); choosing the
 theme's own color removes the entry. *Reset all settings* clears them.
-Every setting that differs from its default shows a reset button beside it. The one next to *Theme* returns
-to *System* and drops the colors picked for the theme that was on; the ones next to the accent and background
-return them to the theme's own.
+Every setting that differs from its default shows a reset button beside it. The one next to *Theme* appears only
+when colors are picked for the chosen theme: it drops them and keeps the theme itself; the ones next to the accent
+and background return them to the theme's own.
+
+A setting that can't work with the current state of another one is dimmed, shown as off and has no reset button;
+its tooltip names the setting to change. Blur and *Window animation* exclude each other: while one is on, the other
+is locked. *Only on shake* and *Open near the cursor* need *Show while dragging*; *Hot corner while dragging* needs a
+hot corner and is locked while the window already appears on every drag (auto-show on, shake off). A locked setting
+keeps its own value and gets it back once unlocked.
 
 *Themes folder* opens `%LOCALAPPDATA%\Traydex\themes` (`data\themes` in the portable copy), creating it if needed.
 Every `*.json` file there is a theme whose id is the file name; the folder is read at start and each time Settings

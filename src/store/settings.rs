@@ -97,6 +97,15 @@ macro_rules! preferences {
     };
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lock {
+    WindowAnimations,
+    Blur,
+    AutoShowOff,
+    NoCorner,
+    ShowsAtOnce,
+}
+
 fn defaults() -> &'static Settings {
     static DEFAULTS: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
     DEFAULTS.get_or_init(Settings::default)
@@ -223,27 +232,62 @@ impl Settings {
         self.corner_drag && !self.shows_at_once()
     }
 
+    pub fn lock(&self, preference: Preference) -> Option<Lock> {
+        match preference {
+            Preference::Blur => self.window_animations.then_some(Lock::WindowAnimations),
+            Preference::WindowAnimations => self.blurred().then_some(Lock::Blur),
+            Preference::Shake | Preference::NearCursor => (!self.automatic).then_some(Lock::AutoShowOff),
+            Preference::CornerDrag if self.corner.is_none() => Some(Lock::NoCorner),
+            Preference::CornerDrag => self.shows_at_once().then_some(Lock::ShowsAtOnce),
+            Preference::Theme
+            | Preference::Transparency
+            | Preference::Scale
+            | Preference::Language
+            | Preference::Automatic
+            | Preference::HotCorner
+            | Preference::TileInput
+            | Preference::Autostart
+            | Preference::TrayIcon
+            | Preference::ContextMenu
+            | Preference::DoubleClickPreview
+            | Preference::SeparateNotes
+            | Preference::Recycle
+            | Preference::CheckUpdates
+            | Preference::Brand => None,
+        }
+    }
+
+    pub fn unlocked(&self, preference: Preference) -> bool {
+        self.lock(preference).is_none()
+    }
+
     pub fn set_shake(&mut self, level: ShakeLevel) {
-        if self.automatic {
+        if self.unlocked(Preference::Shake) {
             self.shake = level;
         }
     }
 
     pub fn toggle_corner_drag(&mut self) {
-        if self.corner.is_some() && !self.shows_at_once() {
+        if self.unlocked(Preference::CornerDrag) {
             self.corner_drag = !self.corner_drag;
         }
     }
 
     pub fn toggle_near_cursor(&mut self) {
-        if self.automatic {
+        if self.unlocked(Preference::NearCursor) {
             self.near_cursor = !self.near_cursor;
         }
     }
 
     pub fn toggle_blur(&mut self) {
-        if !self.window_animations {
+        if self.unlocked(Preference::Blur) {
             self.blur = !self.blur;
+        }
+    }
+
+    pub fn toggle_window_animations(&mut self) {
+        if self.unlocked(Preference::WindowAnimations) {
+            self.window_animations = !self.window_animations;
         }
     }
 
