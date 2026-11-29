@@ -75,7 +75,6 @@ pub(super) static FR: Strings = Strings {
     scale: "Échelle",
     blur: "Flou",
     blur_hint: "Floute ce qui se trouve derrière la fenêtre. Fonctionne uniquement avec la transparence",
-    blur_locked: "Le flou n'est pas compatible avec l'animation de la fenêtre. Pour l'activer, désactivez « Animation de la fenêtre »",
     window_animations: "Animation de la fenêtre",
     window_animations_hint: "La fenêtre apparaît et disparaît en fondu",
     interface_animations: "Animation de l’interface",

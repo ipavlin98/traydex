@@ -6,7 +6,7 @@ use crate::store::MIN_SIZE;
 use crate::system::Caption;
 use std::{
     cell::Cell,
-    sync::atomic::{AtomicIsize, AtomicU32, Ordering},
+    sync::atomic::{AtomicIsize, AtomicU8, AtomicU32, Ordering},
 };
 use windows::{
     Win32::{
@@ -28,6 +28,7 @@ static PANEL: AtomicIsize = AtomicIsize::new(0);
 static ORIGINAL: AtomicIsize = AtomicIsize::new(0);
 static MIN_WIDTH: AtomicU32 = AtomicU32::new(0);
 static MIN_HEIGHT: AtomicU32 = AtomicU32::new(0);
+static ALPHA: AtomicU8 = AtomicU8::new(u8::MAX);
 const SNAP: i32 = 10;
 const CURSOR_GAP: i32 = 80;
 const NO_BORDER: u32 = 0xFFFF_FFFE;
@@ -80,13 +81,30 @@ pub(super) fn attach(hwnd: HWND, hidden: bool) {
         SetWindowLongPtrW(
             hwnd,
             GWL_EXSTYLE,
-            (ex_style & !(WS_EX_WINDOWEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_CLIENTEDGE.0)) as _,
+            ((ex_style & !(WS_EX_WINDOWEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_CLIENTEDGE.0)) | WS_EX_LAYERED.0) as _,
         );
+        if let Err(error) = SetLayeredWindowAttributes(hwnd, COLORREF(0), u8::MAX, LWA_ALPHA) {
+            log::warn!("Couldn't make the window opaque: {error}");
+        }
         let original = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, panel_proc as *const () as _);
         ORIGINAL.store(original as _, Ordering::Relaxed);
         if hidden {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
+    }
+}
+
+pub fn set_alpha(alpha: f32) {
+    let level = (alpha.clamp(0., 1.) * f32::from(u8::MAX)).round() as u8;
+    if ALPHA.load(Ordering::Relaxed) == level {
+        return;
+    }
+    match unsafe { SetLayeredWindowAttributes(panel(), COLORREF(0), level, LWA_ALPHA) } {
+        Ok(()) => {
+            ALPHA.store(level, Ordering::Relaxed);
+            gpui::log_timing("opacity at");
+        }
+        Err(error) => log::warn!("Couldn't set the window alpha: {error}"),
     }
 }
 

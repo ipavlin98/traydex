@@ -75,7 +75,6 @@ pub(super) static EN: Strings = Strings {
     scale: "Scale",
     blur: "Blur",
     blur_hint: "Blurs what's behind the window. Works only with transparency",
-    blur_locked: "Blur doesn't work together with window animation. To turn blur on, turn off “Window animation”",
     window_animations: "Window animation",
     window_animations_hint: "The window fades in and out",
     interface_animations: "Interface animation",

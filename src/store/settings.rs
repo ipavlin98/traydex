@@ -203,12 +203,8 @@ impl Settings {
         1. - self.transparency.min(MAX_TRANSPARENCY) as f32 / 100.
     }
 
-    pub fn blurred(&self) -> bool {
-        self.blur && !self.window_animations
-    }
-
     pub fn backdrop(&self) -> WindowBackgroundAppearance {
-        if self.blurred() && self.opacity() < 1. {
+        if self.blur && self.opacity() < 1. {
             WindowBackgroundAppearance::LightBlurred
         } else {
             WindowBackgroundAppearance::Opaque
@@ -238,12 +234,6 @@ impl Settings {
     pub fn toggle_near_cursor(&mut self) {
         if self.automatic {
             self.near_cursor = !self.near_cursor;
-        }
-    }
-
-    pub fn toggle_blur(&mut self) {
-        if !self.window_animations {
-            self.blur = !self.blur;
         }
     }
 

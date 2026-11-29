@@ -938,8 +938,10 @@ fn blur_applies_only_to_translucent_window() {
     store.settings.transparency = 10;
     assert!(matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred));
     store.settings.window_animations = true;
-    assert!(opaque(&store), "window animation and blur don't work together");
-    store.settings.window_animations = false;
+    assert!(
+        matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred),
+        "blur works together with window animation"
+    );
     store.settings.blur = false;
     assert!(opaque(&store));
 }

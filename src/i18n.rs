@@ -187,7 +187,6 @@ pub struct Strings {
     pub scale: &'static str,
     pub blur: &'static str,
     pub blur_hint: &'static str,
-    pub blur_locked: &'static str,
     pub window_animations: &'static str,
     pub window_animations_hint: &'static str,
     #[allow(dead_code, reason = "the interface animation setting is hidden for now")]

@@ -75,7 +75,6 @@ pub(super) static HI: Strings = Strings {
     scale: "स्केल",
     blur: "धुंधलापन",
     blur_hint: "विंडो के पीछे की सामग्री को धुंधला करता है। केवल पारदर्शिता के साथ काम करता है",
-    blur_locked: "धुंधलापन विंडो एनिमेशन के साथ काम नहीं करता। इसे चालू करने के लिए «विंडो एनिमेशन» बंद करें",
     window_animations: "विंडो एनिमेशन",
     window_animations_hint: "विंडो धीरे से दिखती और छिपती है",
     interface_animations: "इंटरफ़ेस एनिमेशन",

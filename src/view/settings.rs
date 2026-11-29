@@ -514,8 +514,7 @@ impl Shelf {
                     t,
                     setting(t, query, tr().blur, Some(tr().blur_hint)),
                     Preference::Blur,
-                    self.setting_switch(t, "blur", settings.blurred(), Self::toggle_blur, cx)
-                        .when(settings.window_animations, |d| dimmed(d).tooltip(hint(t, tr().blur_locked))),
+                    self.setting_switch(t, "blur", settings.blur, Self::toggle_blur, cx),
                     cx,
                 ),
             )

@@ -75,7 +75,6 @@ pub(super) static ES: Strings = Strings {
     scale: "Escala",
     blur: "Desenfoque",
     blur_hint: "Desenfoca lo que hay detrás de la ventana. Solo funciona con transparencia",
-    blur_locked: "El desenfoque no es compatible con la animación de la ventana. Para activarlo, desactiva «Animación de la ventana»",
     window_animations: "Animación de la ventana",
     window_animations_hint: "La ventana aparece y desaparece con suavidad",
     interface_animations: "Animación de la interfaz",

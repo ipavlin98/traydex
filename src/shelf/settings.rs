@@ -180,7 +180,7 @@ impl Shelf {
     }
 
     pub fn toggle_blur(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(Settings::toggle_blur, cx);
+        self.update_settings(|settings| settings.blur = !settings.blur, cx);
     }
 
     pub fn toggle_window_animations(&mut self, cx: &mut Context<Self>) {

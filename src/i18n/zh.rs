@@ -75,7 +75,6 @@ pub(super) static ZH: Strings = Strings {
     scale: "缩放",
     blur: "模糊",
     blur_hint: "模糊窗口后方的内容。仅在开启透明度时生效",
-    blur_locked: "模糊与窗口动画不兼容。要开启模糊，请关闭“窗口动画”",
     window_animations: "窗口动画",
     window_animations_hint: "窗口淡入淡出",
     interface_animations: "界面动画",

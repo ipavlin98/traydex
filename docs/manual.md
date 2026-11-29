@@ -224,7 +224,9 @@ Window transparency (0–40%) and blurring what's behind the window are set in *
 the whole window, text and tiles included. Blur is the system one (*Light*, Aero); Windows doesn't let apps set its
 strength. With 0% transparency blur is off.
 
-*Window animation* in *Appearance* fades the window in and out; it's off by default. While the Windows *Animation
+*Window animation* in *Appearance* fades the window in and out; it's off by default. The fade changes the opacity of
+the whole window in the system compositor (the window is layered, `SetLayeredWindowAttributes` with `LWA_ALPHA`), so
+the blur behind it fades together with the content and both settings work at once. While the Windows *Animation
 effects* setting (*Settings → Accessibility → Visual effects*) is off, Traydex doesn't animate at all, whatever its own
 settings say, and it follows a change of that setting without a restart.
 
