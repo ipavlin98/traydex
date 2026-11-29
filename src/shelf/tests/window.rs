@@ -163,30 +163,31 @@ fn animated_window_fades_in_noticeably_but_briefly(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn window_animation_turns_blur_off_and_keeps_it_locked(cx: &mut TestAppContext) {
+fn blurred_window_fades_as_a_whole(cx: &mut TestAppContext) {
     let mut h = open_with(cx, false, |sandbox, store, fake| {
         animated(sandbox, store, fake);
         store.settings_mut().transparency = 20;
         store.settings_mut().blur = true;
     });
-    let blurred = |h: &mut Harness| {
-        h.render();
-        h.read(|shelf| shelf.backdrop == WindowBackgroundAppearance::LightBlurred)
+    let alpha = |h: &mut Harness| {
+        h.act(|shelf, window, cx| shelf.follow_fade(window, cx));
+        h.fake.state().alpha
     };
     h.send(Event::Reveal);
     h.elapse(Duration::from_millis(50));
-    let early = h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()));
-    assert!(early > 0. && early < 1., "a window saved with blur still fades in: {early}");
+    let early = alpha(&mut h);
+    assert!(early > 0. && early < 1., "the whole window, blur included, fades in: {early}");
+    h.render();
+    assert!(
+        h.read(|shelf| shelf.backdrop == WindowBackgroundAppearance::LightBlurred),
+        "blur stays on while the window animates"
+    );
     h.elapse(Duration::from_secs(1));
-    assert!(!blurred(&mut h));
-    h.act(|shelf, _, cx| shelf.toggle_blur(cx));
-    assert!(!blurred(&mut h), "the blur switch is locked while the window animates");
-    assert!(h.read(|shelf| shelf.store.settings().blur), "the locked switch keeps the saved choice");
-    h.act(|shelf, _, cx| shelf.toggle_window_animations(cx));
-    assert!(blurred(&mut h), "without window animation the saved blur comes back");
-    h.act(|shelf, _, cx| shelf.toggle_blur(cx));
-    assert!(!blurred(&mut h));
-    assert!(!h.saved().settings().blur);
+    assert_eq!(alpha(&mut h), 1.);
+    h.send(Event::Toggle);
+    h.elapse(Duration::from_millis(30));
+    let leaving = alpha(&mut h);
+    assert!(leaving > 0. && leaving < 1., "the whole window fades out: {leaving}");
 }
 
 #[gpui::test]

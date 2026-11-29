@@ -99,8 +99,7 @@ macro_rules! preferences {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lock {
-    WindowAnimations,
-    Blur,
+    Opaque,
     AutoShowOff,
     NoCorner,
     ShowsAtOnce,
@@ -212,12 +211,8 @@ impl Settings {
         1. - self.transparency.min(MAX_TRANSPARENCY) as f32 / 100.
     }
 
-    pub fn blurred(&self) -> bool {
-        self.blur && !self.window_animations
-    }
-
     pub fn backdrop(&self) -> WindowBackgroundAppearance {
-        if self.blurred() && self.opacity() < 1. {
+        if self.blur && self.unlocked(Preference::Blur) {
             WindowBackgroundAppearance::LightBlurred
         } else {
             WindowBackgroundAppearance::Opaque
@@ -234,12 +229,12 @@ impl Settings {
 
     pub fn lock(&self, preference: Preference) -> Option<Lock> {
         match preference {
-            Preference::Blur => self.window_animations.then_some(Lock::WindowAnimations),
-            Preference::WindowAnimations => self.blurred().then_some(Lock::Blur),
+            Preference::Blur => (self.opacity() >= 1.).then_some(Lock::Opaque),
             Preference::Shake | Preference::NearCursor => (!self.automatic).then_some(Lock::AutoShowOff),
             Preference::CornerDrag if self.corner.is_none() => Some(Lock::NoCorner),
             Preference::CornerDrag => self.shows_at_once().then_some(Lock::ShowsAtOnce),
             Preference::Theme
+            | Preference::WindowAnimations
             | Preference::Transparency
             | Preference::Scale
             | Preference::Language
@@ -273,21 +268,15 @@ impl Settings {
         }
     }
 
-    pub fn toggle_near_cursor(&mut self) {
-        if self.unlocked(Preference::NearCursor) {
-            self.near_cursor = !self.near_cursor;
-        }
-    }
-
     pub fn toggle_blur(&mut self) {
         if self.unlocked(Preference::Blur) {
             self.blur = !self.blur;
         }
     }
 
-    pub fn toggle_window_animations(&mut self) {
-        if self.unlocked(Preference::WindowAnimations) {
-            self.window_animations = !self.window_animations;
+    pub fn toggle_near_cursor(&mut self) {
+        if self.unlocked(Preference::NearCursor) {
+            self.near_cursor = !self.near_cursor;
         }
     }
 

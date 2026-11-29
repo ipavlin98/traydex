@@ -187,7 +187,7 @@ impl Shelf {
     }
 
     pub fn toggle_window_animations(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(Settings::toggle_window_animations, cx);
+        self.update_settings(|settings| settings.window_animations = !settings.window_animations, cx);
     }
 
     #[allow(dead_code, reason = "the interface animation setting is hidden for now")]

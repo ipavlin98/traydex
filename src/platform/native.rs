@@ -77,6 +77,10 @@ impl Desktop for Native {
         super::resize(width, height);
     }
 
+    fn set_alpha(&self, alpha: f32) {
+        super::set_alpha(alpha);
+    }
+
     fn reset_position(&self) {
         super::reset_position();
     }

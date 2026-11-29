@@ -100,8 +100,7 @@ fn brand_label(brand: Brand) -> &'static str {
 
 fn lock_reason(lock: Lock) -> &'static str {
     match lock {
-        Lock::WindowAnimations => tr().blur_locked,
-        Lock::Blur => tr().window_animations_locked,
+        Lock::Opaque => tr().blur_locked,
         Lock::AutoShowOff => tr().auto_show_locked,
         Lock::NoCorner => tr().corner_drag_locked,
         Lock::ShowsAtOnce => tr().corner_drag_at_once,
@@ -500,7 +499,13 @@ impl Shelf {
                     t,
                     setting(t, query, tr().blur, Some(tr().blur_hint)),
                     Preference::Blur,
-                    self.setting_switch(t, "blur", settings.blurred(), Self::toggle_blur, cx),
+                    self.setting_switch(
+                        t,
+                        "blur",
+                        settings.blur && settings.unlocked(Preference::Blur),
+                        Self::toggle_blur,
+                        cx,
+                    ),
                     cx,
                 ),
             )

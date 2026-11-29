@@ -22,8 +22,8 @@ pub use registry::{AUTOSTART_FLAG, SEND_FLAG, set_autostart, set_context_menu};
 pub use relay::{bind, capture, notify, set_tray, single_instance, start as start_watch, stop as stop_watch};
 pub use shell::{desktop, display_name, open, pick, pick_files, recycle, reveal, shell_open, transfer};
 pub use window::{
-    hide, place, place_near_cursor, pointer_inside, prepare, reset_position, resize, set_caption, set_min_size, show,
-    visible,
+    hide, place, place_near_cursor, pointer_inside, prepare, reset_position, resize, set_alpha, set_caption,
+    set_min_size, show, visible,
 };
 
 use crate::{

@@ -257,8 +257,9 @@ impl Shelf {
     pub(crate) fn sync_window(&mut self, window: &mut Window, cx: &App) {
         let fade = self.fade.read(cx);
         if !fade.animating() {
-            window.set_opacity(self.store.settings().opacity() * fade.level(cx.background_executor().now()));
+            self.desktop.set_alpha(fade.level(cx.background_executor().now()));
         }
+        window.set_opacity(self.store.settings().opacity());
         window.set_rem_size(px(design::BASE * self.zoom()));
         let backdrop = self.store.settings().backdrop();
         if self.backdrop != backdrop {
@@ -307,7 +308,7 @@ impl Shelf {
 
     pub(super) fn follow_fade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fade = self.fade.read(cx);
-        window.set_opacity(self.store.settings().opacity() * fade.level(cx.background_executor().now()));
+        self.desktop.set_alpha(fade.level(cx.background_executor().now()));
         if fade.animating() {
             let this = cx.entity().downgrade();
             window.on_next_frame(move |window, cx| {

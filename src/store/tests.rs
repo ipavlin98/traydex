@@ -933,13 +933,17 @@ fn blur_applies_only_to_translucent_window() {
     let sandbox = Sandbox::new();
     let mut store = sandbox.store();
     let opaque = |store: &Store| matches!(store.settings.backdrop(), WindowBackgroundAppearance::Opaque);
+    store.settings.toggle_blur();
+    assert!(!store.settings.blur, "the blur switch is locked while the window is opaque");
     store.settings.blur = true;
     assert!(opaque(&store));
     store.settings.transparency = 10;
     assert!(matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred));
     store.settings.window_animations = true;
-    assert!(opaque(&store), "window animation and blur don't work together");
-    store.settings.window_animations = false;
+    assert!(
+        matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred),
+        "blur works together with window animation"
+    );
     store.settings.blur = false;
     assert!(opaque(&store));
 }
