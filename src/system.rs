@@ -157,6 +157,7 @@ pub trait Desktop {
     fn reset_position(&self);
     fn set_min_size(&self, width: f32, height: f32);
     fn set_caption(&self, caption: Caption);
+    fn set_alpha(&self, alpha: f32);
 
     fn set_automatic(&self, enabled: bool);
     fn set_shake(&self, level: ShakeLevel);

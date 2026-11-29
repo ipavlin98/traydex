@@ -417,7 +417,7 @@ pub(super) fn kbd(t: Theme, keys: &[impl AsRef<str>]) -> Div {
 }
 
 pub(super) fn switch(t: Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
-    let (track, knob) = if on { (t.accent, t.on_accent) } else { (t.border_strong, t.knob) };
+    let (track, knob) = if on { (t.accent, t.bg) } else { (t.border_strong, t.knob) };
     let id: SharedString = id.into();
     div()
         .id(id.clone())

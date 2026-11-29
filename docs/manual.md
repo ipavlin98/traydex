@@ -222,9 +222,11 @@ supports. Unsupported formats show an error message.
 
 Window transparency (0–40%) and blurring what's behind the window are set in *Appearance*. Transparency applies to
 the whole window, text and tiles included. Blur is the system one (*Light*, Aero); Windows doesn't let apps set its
-strength. With 0% transparency blur is off.
+strength. With 0% transparency there's nothing to see through, so the blur switch is locked.
 
-*Window animation* in *Appearance* fades the window in and out; it's off by default. While the Windows *Animation
+*Window animation* in *Appearance* fades the window in and out; it's off by default. The fade changes the opacity of
+the whole window in the system compositor (the window is layered, `SetLayeredWindowAttributes` with `LWA_ALPHA`), so
+the blur behind it fades together with the content and both settings work at once. While the Windows *Animation
 effects* setting (*Settings → Accessibility → Visual effects*) is off, Traydex doesn't animate at all, whatever its own
 settings say, and it follows a change of that setting without a restart.
 
@@ -249,9 +251,14 @@ Under it, three rows recolor the current theme:
 
 Picks are kept per theme in `theme_colors` in `shelf.json` (`{"dracula": {"accent": "#22c55e"}}`); choosing the
 theme's own color removes the entry. *Reset all settings* clears them.
-Every setting that differs from its default shows a reset button beside it. The one next to *Theme* returns
-to *System* and drops the colors picked for the theme that was on; the ones next to the accent and background
-return them to the theme's own.
+Every setting that differs from its default shows a reset button beside it. The one next to *Theme* appears only
+when colors are picked for the chosen theme: it drops them and keeps the theme itself; the ones next to the accent
+and background return them to the theme's own.
+
+A setting that can't work with the current state of another one is dimmed, shown as off and has no reset button;
+its tooltip names the setting to change. *Blur* needs a transparency above 0%. *Only on shake* and *Open near the cursor* need *Show while dragging*; *Hot corner while dragging* needs a
+hot corner and is locked while the window already appears on every drag (auto-show on, shake off). A locked setting
+keeps its own value and gets it back once unlocked.
 
 *Themes folder* opens `%LOCALAPPDATA%\Traydex\themes` (`data\themes` in the portable copy), creating it if needed.
 Every `*.json` file there is a theme whose id is the file name; the folder is read at start and each time Settings

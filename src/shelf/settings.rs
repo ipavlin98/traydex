@@ -154,18 +154,21 @@ impl Shelf {
     }
 
     pub(crate) fn setting_changed(&self, preference: Preference) -> bool {
-        let own_colors = preference == Preference::Theme && !self.current_colors().is_empty();
-        own_colors || !self.store.settings().is_default(preference)
+        if preference == Preference::Theme {
+            return !self.current_colors().is_empty();
+        }
+        let settings = self.store.settings();
+        settings.unlocked(preference) && !settings.is_default(preference)
     }
 
     pub fn restore_setting(&mut self, preference: Preference, cx: &mut Context<Self>) {
         self.menu.close();
-        if preference == Preference::SeparateNotes {
-            self.selection.reset();
-        }
         if preference == Preference::Theme {
             self.themes.close();
-            self.recolor(|colors| *colors = ThemeColors::default(), cx);
+            return self.recolor(|colors| *colors = ThemeColors::default(), cx);
+        }
+        if preference == Preference::SeparateNotes {
+            self.selection.reset();
         }
         self.update_settings(|settings| settings.restore(preference), cx);
     }

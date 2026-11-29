@@ -7,7 +7,7 @@ use crate::design::{glyph, line, radius, rem, size, space, text};
 use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
-use crate::store::{Brand, Corner, Preference, SCALES, ShakeLevel, TileInput};
+use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TileInput};
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 use std::path::Path;
@@ -98,6 +98,15 @@ fn brand_label(brand: Brand) -> &'static str {
     }
 }
 
+fn lock_reason(lock: Lock) -> &'static str {
+    match lock {
+        Lock::Opaque => tr().blur_locked,
+        Lock::AutoShowOff => tr().auto_show_locked,
+        Lock::NoCorner => tr().corner_drag_locked,
+        Lock::ShowsAtOnce => tr().corner_drag_at_once,
+    }
+}
+
 fn tile_input_label(input: TileInput) -> &'static str {
     match input {
         TileInput::Clipboard => tr().input_clipboard,
@@ -177,28 +186,6 @@ impl Shelf {
         self.segmented(t, "transparency", self.store().settings().transparency, options, Self::set_transparency, cx)
     }
 
-    fn corner_drag_switch(&self, t: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let settings = self.store().settings();
-        let reason = if settings.corner.is_none() {
-            Some(tr().corner_drag_locked)
-        } else if settings.shows_at_once() {
-            Some(tr().corner_drag_at_once)
-        } else {
-            None
-        };
-        switch(t, "corner-drag", settings.corner_drag && reason.is_none())
-            .when_some(reason, |d, reason| dimmed(d).tooltip(hint(t, reason)))
-            .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_corner_drag(cx)))
-    }
-
-    fn near_cursor_switch(&self, t: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let settings = self.store().settings();
-        let locked = !settings.automatic;
-        switch(t, "near-cursor", settings.near_cursor && !locked)
-            .when(locked, |d| dimmed(d).tooltip(hint(t, tr().auto_show_locked)))
-            .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_near_cursor(cx)))
-    }
-
     fn corner_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let options = vec![
             (None, None, tr().corner_off, false),
@@ -217,22 +204,8 @@ impl Shelf {
             (ShakeLevel::High, None, tr().shake_high, false),
         ];
         let settings = self.store().settings();
-        let locked = !settings.automatic;
-        let current = if locked { ShakeLevel::Off } else { settings.shake };
-        div().relative().flex_shrink_0().child(self.segmented(t, "shake", current, options, Self::set_shake, cx)).when(
-            locked,
-            |d| {
-                dimmed(d).child(
-                    div()
-                        .id("shake-locked")
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .cursor(CursorStyle::OperationNotAllowed)
-                        .tooltip(hint(t, tr().auto_show_locked)),
-                )
-            },
-        )
+        let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::Off };
+        self.segmented(t, "shake", current, options, Self::set_shake, cx)
     }
 
     fn dropdown<T: Clone + PartialEq + 'static>(
@@ -455,6 +428,18 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Div {
         let changed = self.setting_changed(preference);
+        let lock = self.store().settings().lock(preference);
+        let control = div().relative().flex_shrink_0().child(control).when_some(lock, |d, lock| {
+            dimmed(d).child(
+                div()
+                    .id(("locked", preference as usize))
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .cursor(CursorStyle::OperationNotAllowed)
+                    .tooltip(hint(t, lock_reason(lock))),
+            )
+        });
         row.child(
             div()
                 .flex()
@@ -509,16 +494,19 @@ impl Shelf {
                 self.scale_picker(t, window, cx),
                 cx,
             ))
-            .child(
-                self.option(
+            .child(self.option(
+                t,
+                setting(t, query, tr().blur, Some(tr().blur_hint)),
+                Preference::Blur,
+                self.setting_switch(
                     t,
-                    setting(t, query, tr().blur, Some(tr().blur_hint)),
-                    Preference::Blur,
-                    self.setting_switch(t, "blur", settings.blurred(), Self::toggle_blur, cx)
-                        .when(settings.window_animations, |d| dimmed(d).tooltip(hint(t, tr().blur_locked))),
+                    "blur",
+                    settings.blur && settings.unlocked(Preference::Blur),
+                    Self::toggle_blur,
                     cx,
                 ),
-            )
+                cx,
+            ))
             .child(self.option(
                 t,
                 setting(t, query, tr().window_animations, Some(tr().window_animations_hint)),
@@ -585,14 +573,26 @@ impl Shelf {
                 t,
                 setting(t, query, tr().corner_drag, Some(tr().corner_drag_hint)),
                 Preference::CornerDrag,
-                self.corner_drag_switch(t, cx),
+                self.setting_switch(
+                    t,
+                    "corner-drag",
+                    settings.corner_drag && settings.unlocked(Preference::CornerDrag),
+                    Self::toggle_corner_drag,
+                    cx,
+                ),
                 cx,
             ))
             .child(self.option(
                 t,
                 setting(t, query, tr().near_cursor, Some(tr().near_cursor_hint)),
                 Preference::NearCursor,
-                self.near_cursor_switch(t, cx),
+                self.setting_switch(
+                    t,
+                    "near-cursor",
+                    settings.near_cursor && settings.unlocked(Preference::NearCursor),
+                    Self::toggle_near_cursor,
+                    cx,
+                ),
                 cx,
             ))
             .child(self.option(

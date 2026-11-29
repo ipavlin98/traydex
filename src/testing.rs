@@ -243,6 +243,7 @@ pub struct State {
     pub calls: Vec<Call>,
     pub animation_effects: bool,
     pub visible: bool,
+    pub alpha: f32,
     pub inside: bool,
     pub buttons: bool,
     pub exporting: bool,
@@ -298,6 +299,7 @@ impl Fake {
                 calls: Vec::new(),
                 animation_effects: true,
                 visible: false,
+                alpha: 1.,
                 inside: false,
                 buttons: false,
                 exporting: false,
@@ -426,6 +428,10 @@ impl Desktop for Fake {
 
     fn focus(&self) {
         self.record(Call::Focus);
+    }
+
+    fn set_alpha(&self, alpha: f32) {
+        self.state().alpha = alpha;
     }
 
     fn pointer_inside(&self) -> bool {
