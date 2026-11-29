@@ -2,6 +2,16 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.1-alpha] — 2026-11-29
+
+- Settings that depend on each other behave the same way: a locked setting is dimmed, shows as off, has no reset
+  button, and its tooltip names the setting to change. Blur is now locked while transparency is 0%.
+- Blur and window animation work together: the window fades in and out along with the blur behind it.
+- The knob of a switch that is on takes the window's background color instead of flipping between light and dark
+  with the accent's brightness.
+- The reset button next to Theme appears only when colors are picked for the chosen theme and returns that theme to
+  its own colors instead of switching to the system theme.
+
 ## [0.7.0-alpha] — 2026-11-27
 
 - Content inside rounded boxes, such as the drop line in the tile list, no longer sticks out past their corners.
@@ -151,6 +161,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[0.7.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.1-alpha
 [0.7.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.0-alpha
 [0.6.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.6.2-alpha
 [0.6.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.6.1-alpha
