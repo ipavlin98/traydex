@@ -140,12 +140,12 @@ impl Shelf {
             return;
         }
         let shelf = cx.entity().downgrade();
-        window.defer(cx, move |_, cx| {
-            let _ = shelf.update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.reveal_current_hit(cx)));
+        window.defer(cx, move |window, cx| {
+            let _ = shelf.update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.reveal_current_hit(window, cx)));
         });
     }
 
-    fn reveal_current_hit(&mut self, cx: &mut Context<Self>) {
+    fn reveal_current_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.find.revealing) {
             return;
         }
@@ -155,7 +155,8 @@ impl Shelf {
         let scroll = self.scroll(self.page());
         let view = scroll.bounds();
         let offset = scroll.offset();
-        let target = (offset.y + view.center().y - hit.center().y).clamp(-scroll.max_offset().y, px(0.));
+        let centered = window.pixel_snap(offset.y + view.center().y - hit.center().y);
+        let target = centered.clamp(-scroll.max_offset().y, px(0.));
         if target != offset.y {
             scroll.set_offset(point(offset.x, target));
             cx.notify();
