@@ -494,21 +494,19 @@ impl Shelf {
                 self.scale_picker(t, window, cx),
                 cx,
             ))
-            .child(
-                self.option(
+            .child(self.option(
+                t,
+                setting(t, query, tr().blur, Some(tr().blur_hint)),
+                Preference::Blur,
+                self.setting_switch(
                     t,
-                    setting(t, query, tr().blur, Some(tr().blur_hint)),
-                    Preference::Blur,
-                    self.setting_switch(
-                        t,
-                        "blur",
-                        settings.blur && settings.unlocked(Preference::Blur),
-                        Self::toggle_blur,
-                        cx,
-                    ),
+                    "blur",
+                    settings.blur && settings.unlocked(Preference::Blur),
+                    Self::toggle_blur,
                     cx,
                 ),
-            )
+                cx,
+            ))
             .child(self.option(
                 t,
                 setting(t, query, tr().window_animations, Some(tr().window_animations_hint)),
