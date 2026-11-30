@@ -528,7 +528,8 @@ pub(super) fn highlighted(
         Highlight::Match => (t.accent_text, t.selection),
         Highlight::Current => (t.text, t.selection_current),
     };
-    let style = HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
+    let style =
+        HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
     StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), style)))
 }
 
@@ -558,7 +559,12 @@ pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description
                 .gap(rem(space::SUBTITLE))
                 .child(highlighted(t, label, &title, highlight))
                 .when_some(description, |d, text| {
-                    d.child(div().text_size(rem(text::SMALL)).text_color(t.muted).child(highlighted(t, text, &detail, highlight)))
+                    d.child(
+                        div()
+                            .text_size(rem(text::SMALL))
+                            .text_color(t.muted)
+                            .child(highlighted(t, text, &detail, highlight)),
+                    )
                 }),
         )
 }

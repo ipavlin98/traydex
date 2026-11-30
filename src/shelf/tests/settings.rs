@@ -425,7 +425,12 @@ fn page_search_scrolls_only_to_matches_that_are_not_fully_visible(cx: &mut TestA
     let geometry = |h: &mut Harness| {
         h.read(|shelf| {
             let scroll = shelf.scroll(Page::Settings);
-            (shelf.regions.hit(0).expect("the setting is found"), scroll.bounds(), scroll.offset().y, scroll.max_offset().y)
+            (
+                shelf.regions.hit(0).expect("the setting is found"),
+                scroll.bounds(),
+                scroll.offset().y,
+                scroll.max_offset().y,
+            )
         })
     };
     let (hit, view, offset, _) = geometry(&mut h);

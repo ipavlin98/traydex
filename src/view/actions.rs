@@ -516,7 +516,9 @@ impl Shelf {
 
     pub(super) fn actions_page(&self, t: Theme, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let query = self.page_query(cx);
-        let content = searched(query.as_ref(), self.regions(), self.current_hit(), |finder| self.actions_content(t, width, finder, cx));
+        let content = searched(query.as_ref(), self.regions(), self.current_hit(), |finder| {
+            self.actions_content(t, width, finder, cx)
+        });
         self.scroll_area(t, Page::Actions, "actions-page", content)
     }
 
