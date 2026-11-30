@@ -526,7 +526,7 @@ pub(super) fn highlighted(
 ) -> StyledText {
     let (color, background) = match highlight {
         Highlight::Match => (t.accent_text, t.selection),
-        Highlight::Current => (t.on_accent, t.accent),
+        Highlight::Current => (t.text, t.selection_current),
     };
     let style = HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
     StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), style)))

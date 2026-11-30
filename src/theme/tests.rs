@@ -180,6 +180,7 @@ fn text_tokens_meet_contrast_thresholds_on_their_backgrounds() {
             ("text/tint-bg", t.text, over(t.accent_tint, t.bg), BODY),
             ("text/tint-surface", t.text, over(t.accent_tint, t.surface), BODY),
             ("text/selection", t.text, over(t.selection, t.bg), BODY),
+            ("text/selection-current", t.text, over(t.selection_current, t.bg), BODY),
             ("muted/bg", t.muted, t.bg, BODY),
             ("muted/surface", t.muted, t.surface, BODY),
             ("muted/hover", t.muted, t.hover, BODY),

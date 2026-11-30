@@ -33,6 +33,7 @@ const MUTED: Share = Share { light: 0.69, dark: 0.68 };
 const FAINT: Share = Share { light: 0.435, dark: 0.45 };
 const TINT: Share = Share { light: 0.08, dark: 0.12 };
 const SELECTION: Share = Share { light: 0.2, dark: 0.4 };
+const SELECTION_CURRENT: Share = Share { light: 0.35, dark: 0.6 };
 
 const DARK_TEXT: f32 = 0.91;
 const LIGHT_TEXT: f32 = 0.93;
@@ -201,6 +202,7 @@ pub(super) fn accented(theme: Theme, accent: Rgba) -> Theme {
         accent,
         accent_tint: Rgba { a: TINT.at(theme.bg), ..accent },
         selection: Rgba { a: SELECTION.at(theme.bg), ..accent },
+        selection_current: Rgba { a: SELECTION_CURRENT.at(theme.bg), ..accent },
         on_accent: text_for(accent),
         brand: accent,
         ..theme
