@@ -162,7 +162,7 @@ check failed; automatic checks only write failures to the log. The version itsel
 | Select all | `Ctrl+A` |
 | Remove the selected cards | `Delete` or the button on the *Selected* bar |
 | Find a card | `/` or a click on the search box at the bottom; `Esc` clears the query, a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
-| Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the current match gets a dense accent fill and the other matches a faint one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
+| Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the other matches get a lighter tint than the current one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
 | Edit text in a field | In the search box, note titles and other one-line fields `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes, as in notes. `Ctrl+←`/`Ctrl+→` and `Ctrl+Backspace`/`Ctrl+Delete` work by words, which end at spaces and punctuation such as `\` and `.`; a double click selects a word, a triple click everything. Emoji and letters with accents move and erase whole |
 | Open a card | `Enter`, the arrow button, or a double-click when *Preview on double-click* is off |
 | Preview a card | Double-click (*Preview on double-click*, on by default), or hover and press `Space` or the eye button; without hover, the first selected card |
@@ -281,10 +281,9 @@ with the reason. A theme file looks like this:
   and `accent` are special: from them the other colors are derived the same way as for the rows above.
 - `colors`: exact values for single colors, as a color or a palette name: `bg`, `surface`, `hover`, `active`,
   `border`, `border_strong`, `text`, `muted`, `faint`, `accent`, `accent_text`, `accent_tint`, `selection`,
-  `selection_current` (the current search match; when not set, it's as dense as the text still reads on it at
-  4.5:1), `selection_faint` (the other search matches), `danger`, `danger_tint`, `success`, `knob`, `on_accent`,
-  `brand`, `code_ink`, `code_paper`. Colors picked in Settings for the background or text replace these values with
-  derived ones.
+  `selection_faint` (the search matches other than the current one), `danger`, `danger_tint`, `success`, `knob`,
+  `on_accent`, `brand`, `code_ink`, `code_paper`. Colors picked in Settings for the background or text replace these
+  values with derived ones.
 
 *Scale* in *Appearance* (90%, 100%, 110%, 125%, 150%, a drop-down list) enlarges or shrinks the whole interface:
 text, icons, spacing and the minimum window size. It's stored as `scale` (percent) in `shelf.json`. Versions before

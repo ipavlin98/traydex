@@ -33,8 +33,7 @@ const MUTED: Share = Share { light: 0.69, dark: 0.68 };
 const FAINT: Share = Share { light: 0.435, dark: 0.45 };
 const TINT: Share = Share { light: 0.08, dark: 0.12 };
 const SELECTION: Share = Share { light: 0.2, dark: 0.4 };
-const SELECTION_CURRENT: Share = Share { light: 0.35, dark: 0.6 };
-const SELECTION_FAINT: Share = Share { light: 0.13, dark: 0.24 };
+const SELECTION_FAINT: Share = Share { light: 0.11, dark: 0.24 };
 
 const DARK_TEXT: f32 = 0.91;
 const LIGHT_TEXT: f32 = 0.93;
@@ -208,15 +207,7 @@ pub(super) fn accented(theme: Theme, accent: Rgba) -> Theme {
         brand: accent,
         ..theme
     };
-    Theme { accent_text: legible_accent(&theme), selection_current: legible_selection(&theme), ..theme }
-}
-
-pub(super) fn legible_selection(theme: &Theme) -> Rgba {
-    let (dense, light) = (SELECTION_CURRENT.at(theme.bg), theme.selection.a);
-    (0..=LEGIBLE_STEPS)
-        .map(|step| Rgba { a: dense + (light - dense) * f32::from(step) / f32::from(LEGIBLE_STEPS), ..theme.accent })
-        .find(|color| contrast(theme.text, over(*color, theme.bg)) >= LEGIBLE)
-        .unwrap_or(theme.selection)
+    Theme { accent_text: legible_accent(&theme), ..theme }
 }
 
 pub(super) fn legible_accent(theme: &Theme) -> Rgba {
