@@ -2,6 +2,20 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.2-alpha] — 2026-11-30
+
+- Typing in the search field on the Settings and Actions pages no longer makes the page twitch by a pixel back and
+  forth while the found setting is centered.
+- Choosing a background no longer replaces the theme accent with the text color: switches and buttons keep the accent
+  shown in Settings. Only the text color follows the background, and only until you pick your own.
+- The text color hint in Settings says that it matches the background automatically and can be set by hand.
+- Color circles in Settings show a tooltip only where you can pick your own color; ready-made and theme colors have
+  none.
+- Transparency is now a drop-down list: Off (the default) or 5–40% in steps of 5%.
+- *Scale* moved down in Settings, just above *Language*.
+- Search on Settings and the tiles page tints the other matches lighter than the current one, and Enter no
+  longer scrolls the page when the next match is already fully visible.
+
 ## [0.7.1-alpha] — 2026-11-29
 
 - Settings that depend on each other behave the same way: a locked setting is dimmed, shows as off, has no reset
@@ -161,6 +175,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[0.7.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.2-alpha
 [0.7.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.1-alpha
 [0.7.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.0-alpha
 [0.6.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.6.2-alpha
