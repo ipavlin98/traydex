@@ -178,8 +178,6 @@ pub struct Strings {
     pub text_color: &'static str,
     pub text_hint: &'static str,
     pub text_auto: &'static str,
-    pub color_theme: &'static str,
-    pub color_preset: &'static str,
     pub color_custom: &'static str,
     pub themes_folder: &'static str,
     pub themes_folder_hint: &'static str,

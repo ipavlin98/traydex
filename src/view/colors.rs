@@ -59,7 +59,13 @@ fn sample(color: Rgba, edge: Rgba) -> impl IntoElement {
     .inset_0()
 }
 
-fn swatch(t: Theme, id: impl Into<ElementId>, fill: Option<Rgba>, chosen: bool, tip: &'static str) -> Stateful<Div> {
+fn swatch(
+    t: Theme,
+    id: impl Into<ElementId>,
+    fill: Option<Rgba>,
+    chosen: bool,
+    tip: Option<&'static str>,
+) -> Stateful<Div> {
     let color = fill.unwrap_or(Rgba { a: 0., ..t.border_strong });
     let layer = || div().absolute().inset_0();
     let face = div()
@@ -72,7 +78,7 @@ fn swatch(t: Theme, id: impl Into<ElementId>, fill: Option<Rgba>, chosen: bool, 
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .tooltip(hint(t, tip))
+        .when_some(tip, |d, tip| d.tooltip(hint(t, tip)))
         .child(layer().group_hover(SWATCH_GROUP, |s| s.opacity(0.)).child(sample(color, t.border_strong)))
         .child(layer().opacity(0.).group_hover(SWATCH_GROUP, |s| s.opacity(1.)).child(sample(color, t.muted)));
     match fill {
@@ -111,11 +117,11 @@ impl Shelf {
                 )
             })
             .child(
-                swatch(t, "accent-theme", Some(own), chosen.is_none(), tr().color_theme)
+                swatch(t, "accent-theme", Some(own), chosen.is_none(), None)
                     .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_accent(None, cx))),
             )
             .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, ("accent", index), Some(color.color()), chosen == Some(color), tr().color_preset)
+                swatch(t, ("accent", index), Some(color.color()), chosen == Some(color), None)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_accent(Some(color), cx)))
             }))
             .child(self.custom_swatch(t, Paint::Accent, custom, cx))
@@ -135,11 +141,11 @@ impl Shelf {
                 )
             })
             .child(
-                swatch(t, "background-theme", Some(own), chosen.is_none(), tr().color_theme)
+                swatch(t, "background-theme", Some(own), chosen.is_none(), None)
                     .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_background(None, cx))),
             )
             .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, ("background", index), Some(color.color()), chosen == Some(color), tr().color_preset)
+                swatch(t, ("background", index), Some(color.color()), chosen == Some(color), None)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_background(Some(color), cx)))
             }))
             .child(self.custom_swatch(t, Paint::Background, custom, cx))
@@ -158,14 +164,14 @@ impl Shelf {
             .child(self.picker_anchor(
                 t,
                 Paint::Text,
-                swatch(t, "text-custom", Some(t.text), false, tr().color_custom),
+                swatch(t, "text-custom", Some(t.text), false, Some(tr().color_custom)),
                 cx,
             ))
     }
 
     fn custom_swatch(&self, t: Theme, paint: Paint, custom: Option<Hex>, cx: &mut Context<Self>) -> Div {
         let id = SharedString::from(format!("{}-custom", paint_name(paint)));
-        let face = swatch(t, id, custom.map(Hex::color), custom.is_some(), tr().color_custom);
+        let face = swatch(t, id, custom.map(Hex::color), custom.is_some(), Some(tr().color_custom));
         self.picker_anchor(t, paint, face, cx)
     }
 

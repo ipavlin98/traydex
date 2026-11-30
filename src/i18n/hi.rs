@@ -66,8 +66,6 @@ pub(super) static HI: Strings = Strings {
     text_color: "टेक्स्ट रंग",
     text_hint: "पृष्ठभूमि के अनुसार अपने आप चुना जाता है, या अपना रंग चुनें",
     text_auto: "पृष्ठभूमि से मिलाएँ",
-    color_theme: "थीम के अनुसार",
-    color_preset: "तैयार रंग",
     color_custom: "अपना रंग",
     themes_folder: "थीम फ़ोल्डर",
     themes_folder_hint: "आपकी अपनी थीम की JSON फ़ाइलें",
