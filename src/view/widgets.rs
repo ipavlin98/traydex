@@ -458,6 +458,7 @@ enum Pass<'a> {
 pub(super) enum Highlight {
     Match,
     Current,
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -501,7 +502,7 @@ impl Finder<'_> {
             Pass::Show(_, regions, current) if found && self.query.is_some() && regions.hit_count() == current => {
                 Highlight::Current
             }
-            Pass::Survey(_) | Pass::Show(..) => Highlight::Match,
+            Pass::Survey(_) | Pass::Show(..) => Highlight::Other,
         }
     }
 
@@ -527,6 +528,7 @@ pub(super) fn highlighted(
     let (color, background) = match highlight {
         Highlight::Match => (t.accent_text, t.selection),
         Highlight::Current => (t.text, t.selection_current),
+        Highlight::Other => (t.accent_text, t.accent_tint),
     };
     let style =
         HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
