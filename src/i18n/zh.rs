@@ -64,7 +64,7 @@ pub(super) static ZH: Strings = Strings {
     background_color: "背景色",
     background_hint: "文字和边框随之调整",
     text_color: "文字颜色",
-    text_hint: "根据背景自动选择",
+    text_hint: "根据背景自动选择，也可自定义",
     text_auto: "匹配背景",
     color_theme: "与主题一致",
     color_preset: "预设颜色",

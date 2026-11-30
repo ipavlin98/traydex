@@ -36,7 +36,6 @@ const SELECTION: Share = Share { light: 0.2, dark: 0.4 };
 
 const DARK_TEXT: f32 = 0.91;
 const LIGHT_TEXT: f32 = 0.93;
-const READABLE: f32 = 3.;
 const LEGIBLE: f32 = 4.5;
 const LEGIBLE_STEPS: u8 = 10;
 const LUMINANCE: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -167,10 +166,6 @@ pub fn text_for(background: Rgba) -> Rgba {
     } else {
         mix(background, white(), LIGHT_TEXT)
     }
-}
-
-pub fn readable(accent: Rgba, background: Rgba) -> bool {
-    contrast(accent, background) >= READABLE
 }
 
 pub fn contrast(first: Rgba, second: Rgba) -> f32 {

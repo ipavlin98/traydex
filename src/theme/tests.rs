@@ -104,11 +104,17 @@ fn a_chosen_background_brings_readable_text_and_its_own_shades() {
 }
 
 #[test]
-fn an_accent_unreadable_on_the_new_background_gives_way_to_the_text_color() {
-    let catalog = Catalog::load(vec![("ink".into(), r##"{"palette": {"accent": "#111111"}}"##.into())]);
-    let colors = ThemeColors { background: Some(hex("#000000")), ..ThemeColors::default() };
-    let theme = resolve(&catalog, &named("ink"), &[("ink", colors)]);
-    assert_eq!(theme.accent, theme.text);
+fn the_theme_accent_stays_as_it_is_on_any_background() {
+    let catalog =
+        Catalog::load(vec![("paper".into(), r##"{"base": "dark", "palette": {"background": "#ffffff"}}"##.into())]);
+    assert_eq!(
+        resolve(&catalog, &named("paper"), &[]).accent,
+        Theme::dark().accent,
+        "a theme file keeps its base accent"
+    );
+    let colors = ThemeColors { background: Some(hex("#ffffff")), ..ThemeColors::default() };
+    let theme = resolve(&catalog, &named("Dark"), &[("Dark", colors)]);
+    assert_eq!(theme.accent, Theme::dark().accent, "a chosen background keeps the theme accent");
 }
 
 #[test]

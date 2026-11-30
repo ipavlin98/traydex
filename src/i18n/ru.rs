@@ -64,7 +64,7 @@ pub(super) static RU: Strings = Strings {
     background_color: "Цвет фона",
     background_hint: "Под него подстраиваются текст и рамки",
     text_color: "Цвет текста",
-    text_hint: "Подбирается под фон",
+    text_hint: "Подбирается под фон автоматически, можно задать свой",
     text_auto: "Подобрать под фон",
     color_theme: "Как в теме",
     color_preset: "Готовый цвет",

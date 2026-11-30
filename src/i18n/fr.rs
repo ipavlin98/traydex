@@ -64,7 +64,7 @@ pub(super) static FR: Strings = Strings {
     background_color: "Couleur de fond",
     background_hint: "Le texte et les bordures s'y adaptent",
     text_color: "Couleur du texte",
-    text_hint: "Choisie selon le fond",
+    text_hint: "Accordée au fond automatiquement, ou choisissez la vôtre",
     text_auto: "Accorder au fond",
     color_theme: "Comme dans le thème",
     color_preset: "Couleur prédéfinie",
