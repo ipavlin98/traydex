@@ -195,6 +195,7 @@ fn chip(
     let (text, tip): (SharedString, SharedString) = (text.into(), tip.into());
     let found = chips.finder.locate(&text, &tip);
     let missed = found.is_none();
+    let highlight = chips.finder.highlight(!missed);
     let (title, _) = found.unwrap_or_default();
     let blocked = chips.full && !matches!(mark, Mark::Added);
     let added = !blocked && !matches!(mark, Mark::Empty | Mark::Count(0));
@@ -216,7 +217,7 @@ fn chip(
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
-        .child(highlighted(t, text, &title))
+        .child(highlighted(t, text, &title, highlight))
         .child(fade_cover(FADE, under, hover));
     div()
         .id(id.clone())
@@ -289,6 +290,7 @@ impl Shelf {
         let (title, detail) = (action.title(), if ready { action.detail() } else { tr().needs_setup.into() });
         let found = row.finder.locate(&title, &detail);
         let missed = found.is_none();
+        let highlight = row.finder.highlight(!missed);
         let (title_hits, detail_hits) = found.unwrap_or_default();
         let text = subtitled(
             row.lift,
@@ -296,12 +298,13 @@ impl Shelf {
                 t,
                 title,
                 &title_hits,
+                highlight,
             )),
             div()
                 .w(rem(row.text_width))
                 .truncate()
                 .text_color(if ready { t.muted } else { t.danger })
-                .child(highlighted(t, detail, &detail_hits)),
+                .child(highlighted(t, detail, &detail_hits, highlight)),
         )
         .flex_1()
         .min_w_0();
@@ -513,7 +516,7 @@ impl Shelf {
 
     pub(super) fn actions_page(&self, t: Theme, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let query = self.page_query(cx);
-        let content = searched(query.as_ref(), self.regions(), |finder| self.actions_content(t, width, finder, cx));
+        let content = searched(query.as_ref(), self.regions(), self.current_hit(), |finder| self.actions_content(t, width, finder, cx));
         self.scroll_area(t, Page::Actions, "actions-page", content)
     }
 

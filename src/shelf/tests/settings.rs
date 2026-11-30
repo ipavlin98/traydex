@@ -408,3 +408,44 @@ fn enter_in_page_search_walks_through_the_matches_and_wraps_around(cx: &mut Test
     }
     assert_eq!(h.read(|shelf| shelf.current_hit()), count - 1, "a full round comes back to the same match");
 }
+
+#[gpui::test]
+fn page_search_scrolls_only_to_matches_that_are_not_fully_visible(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let draw = |h: &mut Harness| {
+        h.cx.update(|window, _| window.refresh());
+        h.cx.run_until_parked();
+    };
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Settings, cx);
+        shelf.find.input().update(cx, |input, cx| input.set_text(tr().transparency.into(), cx));
+        shelf.page_searched(cx);
+    });
+    draw(&mut h);
+    let geometry = |h: &mut Harness| {
+        h.read(|shelf| {
+            let scroll = shelf.scroll(Page::Settings);
+            (shelf.regions.hit(0).expect("the setting is found"), scroll.bounds(), scroll.offset().y, scroll.max_offset().y)
+        })
+    };
+    let (hit, view, offset, _) = geometry(&mut h);
+    let at_top = offset + view.top() - hit.top();
+    h.act(|shelf, _, _| {
+        let scroll = shelf.scroll(Page::Settings);
+        scroll.set_offset(point(scroll.offset().x, at_top));
+    });
+    draw(&mut h);
+    h.act(|shelf, _, cx| shelf.step_hit(true, cx));
+    draw(&mut h);
+    let (_, _, offset, _) = geometry(&mut h);
+    assert_eq!(offset, at_top, "a match already in view stays where it is");
+    h.act(|shelf, _, _| {
+        let scroll = shelf.scroll(Page::Settings);
+        scroll.set_offset(point(scroll.offset().x, -scroll.max_offset().y));
+    });
+    draw(&mut h);
+    h.act(|shelf, _, cx| shelf.step_hit(true, cx));
+    draw(&mut h);
+    let (hit, view, _, _) = geometry(&mut h);
+    assert!(hit.top() >= view.top() && hit.bottom() <= view.bottom(), "a match out of view is scrolled into it");
+}

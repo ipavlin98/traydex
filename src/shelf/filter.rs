@@ -154,6 +154,9 @@ impl Shelf {
         };
         let scroll = self.scroll(self.page());
         let view = scroll.bounds();
+        if hit.top() >= view.top() && hit.bottom() <= view.bottom() {
+            return;
+        }
         let offset = scroll.offset();
         let centered = window.pixel_snap(offset.y + view.center().y - hit.center().y);
         let target = centered.clamp(-scroll.max_offset().y, px(0.));
