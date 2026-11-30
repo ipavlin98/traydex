@@ -451,7 +451,14 @@ pub(super) fn section(t: Theme, title: &'static str) -> Div {
 #[derive(Clone, Copy)]
 enum Pass<'a> {
     Survey(&'a Cell<Option<Grade>>),
-    Show(Grade, &'a Regions),
+    Show(Grade, &'a Regions, usize),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Highlight {
+    Match,
+    Current,
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -460,13 +467,18 @@ pub(super) struct Finder<'a> {
     pass: Pass<'a>,
 }
 
-pub(super) fn searched<R>(query: Option<&Query>, regions: &Regions, mut build: impl FnMut(Finder) -> R) -> R {
+pub(super) fn searched<R>(
+    query: Option<&Query>,
+    regions: &Regions,
+    current: usize,
+    mut build: impl FnMut(Finder) -> R,
+) -> R {
     let grade = query.map_or(Grade::Word, |query| {
         let best = Cell::new(None);
         drop(build(Finder { query: Some(query), pass: Pass::Survey(&best) }));
         best.get().unwrap_or(Grade::Word)
     });
-    build(Finder { query, pass: Pass::Show(grade, regions) })
+    build(Finder { query, pass: Pass::Show(grade, regions, current) })
 }
 
 impl Finder<'_> {
@@ -481,12 +493,21 @@ impl Finder<'_> {
                 }
                 None
             }
-            Pass::Show(grade, _) => query.locate(title, detail, grade),
+            Pass::Show(grade, ..) => query.locate(title, detail, grade),
+        }
+    }
+
+    pub(super) fn highlight(self, found: bool) -> Highlight {
+        match self.pass {
+            Pass::Show(_, regions, current) if found && self.query.is_some() && regions.hit_count() == current => {
+                Highlight::Current
+            }
+            Pass::Survey(_) | Pass::Show(..) => Highlight::Other,
         }
     }
 
     pub(super) fn hit(self, found: bool) -> Option<impl IntoElement> {
-        let Pass::Show(_, regions) = self.pass else {
+        let Pass::Show(_, regions, _) = self.pass else {
             return None;
         };
         if !found || self.query.is_none() {
@@ -498,18 +519,26 @@ impl Finder<'_> {
     }
 }
 
-pub(super) fn highlighted(t: Theme, text: impl Into<SharedString>, ranges: &[Range<usize>]) -> StyledText {
-    let style = HighlightStyle {
-        color: Some(t.accent_text.into()),
-        background_color: Some(t.selection.into()),
-        ..Default::default()
+pub(super) fn highlighted(
+    t: Theme,
+    text: impl Into<SharedString>,
+    ranges: &[Range<usize>],
+    highlight: Highlight,
+) -> StyledText {
+    let (color, background) = match highlight {
+        Highlight::Match => (t.accent_text, t.selection),
+        Highlight::Current => (t.accent_text, t.selection),
+        Highlight::Other => (t.accent_text, t.selection_faint),
     };
+    let style =
+        HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
     StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), style)))
 }
 
 pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description: Option<&'static str>) -> Div {
     let found = finder.locate(label, description.unwrap_or_default());
     let missed = found.is_none();
+    let highlight = finder.highlight(!missed);
     let (title, detail) = found.unwrap_or_default();
     div()
         .relative()
@@ -530,9 +559,14 @@ pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description
                 .flex()
                 .flex_col()
                 .gap(rem(space::SUBTITLE))
-                .child(highlighted(t, label, &title))
+                .child(highlighted(t, label, &title, highlight))
                 .when_some(description, |d, text| {
-                    d.child(div().text_size(rem(text::SMALL)).text_color(t.muted).child(highlighted(t, text, &detail)))
+                    d.child(
+                        div()
+                            .text_size(rem(text::SMALL))
+                            .text_color(t.muted)
+                            .child(highlighted(t, text, &detail, highlight)),
+                    )
                 }),
         )
 }

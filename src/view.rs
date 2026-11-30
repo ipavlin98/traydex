@@ -21,8 +21,9 @@ use self::motion::{Enter, Motion};
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
-    KEYS_SEARCH, Look, Marked, Tip, badge, badge_icon, bare_button, copy_button, highlighted, hint, hint_card, icon,
-    icon_button, kbd, leading_icon, measure, row_button, subtitle_lift, subtitled, text_button, ui_font,
+    Highlight, KEYS_SEARCH, Look, Marked, Tip, badge, badge_icon, bare_button, copy_button, highlighted, hint,
+    hint_card, icon, icon_button, kbd, leading_icon, measure, row_button, subtitle_lift, subtitled, text_button,
+    ui_font,
 };
 use crate::design::{self, glyph, line, radius, rem, scaled, size, space, text, timing, units};
 use crate::diagnostics;
