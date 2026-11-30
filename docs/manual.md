@@ -281,9 +281,9 @@ with the reason. A theme file looks like this:
   and `accent` are special: from them the other colors are derived the same way as for the rows above.
 - `colors`: exact values for single colors, as a color or a palette name: `bg`, `surface`, `hover`, `active`,
   `border`, `border_strong`, `text`, `muted`, `faint`, `accent`, `accent_text`, `accent_tint`, `selection`,
-  `selection_current` (the current search match), `danger`, `danger_tint`, `success`, `knob`, `on_accent`, `brand`,
-  `code_ink`, `code_paper`. Colors picked in Settings for the background or text replace these values with derived
-  ones.
+  `selection_current` (the current search match; when not set, it's as dense as the text still reads on it at
+  4.5:1), `danger`, `danger_tint`, `success`, `knob`, `on_accent`, `brand`, `code_ink`, `code_paper`. Colors picked in
+  Settings for the background or text replace these values with derived ones.
 
 *Scale* in *Appearance* (90%, 100%, 110%, 125%, 150%, a drop-down list) enlarges or shrinks the whole interface:
 text, icons, spacing and the minimum window size. It's stored as `scale` (percent) in `shelf.json`. Versions before

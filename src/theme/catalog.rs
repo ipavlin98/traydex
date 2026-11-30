@@ -1,4 +1,6 @@
-use super::palette::{Hex, accented, dark, legible_accent, legible_danger, neutrals, parse_color, text_for};
+use super::palette::{
+    Hex, accented, dark, legible_accent, legible_danger, legible_selection, neutrals, parse_color, text_for,
+};
 use super::{Theme, ThemeChoice};
 use gpui::{Rgba, WindowAppearance};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -212,6 +214,9 @@ fn parse(id: &str, text: &str, origin: Origin) -> Result<Entry, String> {
     }
     if !file.colors.contains_key("accent_text") {
         theme.accent_text = legible_accent(&theme);
+    }
+    if !file.colors.contains_key("selection_current") {
+        theme.selection_current = legible_selection(&theme);
     }
     if !file.colors.contains_key("danger") {
         theme.danger = legible_danger(&theme);

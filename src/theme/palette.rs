@@ -202,12 +202,19 @@ pub(super) fn accented(theme: Theme, accent: Rgba) -> Theme {
         accent,
         accent_tint: Rgba { a: TINT.at(theme.bg), ..accent },
         selection: Rgba { a: SELECTION.at(theme.bg), ..accent },
-        selection_current: Rgba { a: SELECTION_CURRENT.at(theme.bg), ..accent },
         on_accent: text_for(accent),
         brand: accent,
         ..theme
     };
-    Theme { accent_text: legible_accent(&theme), ..theme }
+    Theme { accent_text: legible_accent(&theme), selection_current: legible_selection(&theme), ..theme }
+}
+
+pub(super) fn legible_selection(theme: &Theme) -> Rgba {
+    let (dense, light) = (SELECTION_CURRENT.at(theme.bg), theme.selection.a);
+    (0..=LEGIBLE_STEPS)
+        .map(|step| Rgba { a: dense + (light - dense) * f32::from(step) / f32::from(LEGIBLE_STEPS), ..theme.accent })
+        .find(|color| contrast(theme.text, over(*color, theme.bg)) >= LEGIBLE)
+        .unwrap_or(theme.selection)
 }
 
 pub(super) fn legible_accent(theme: &Theme) -> Rgba {
