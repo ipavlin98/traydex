@@ -922,7 +922,7 @@ fn reset_settings_keeps_items_and_storage() {
 fn opacity_is_limited_by_maximum_transparency() {
     let sandbox = Sandbox::new();
     let mut store = sandbox.store();
-    for (transparency, opacity) in [(0, 1.), (25, 0.75), (45, 0.55), (50, 0.5), (200, 0.5)] {
+    for (transparency, opacity) in [(0, 1.), (25, 0.75), (35, 0.65), (40, 0.6), (200, 0.6)] {
         store.settings.transparency = transparency;
         assert!((store.settings.opacity() - opacity).abs() < 1e-6, "{transparency}");
     }

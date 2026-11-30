@@ -220,7 +220,7 @@ the initial format list that Windows builds when the drag starts does include th
 accept it. Images are offered as a file and in the available image formats, and the target picks the one it
 supports. Unsupported formats show an error message.
 
-Window transparency (*Off* by default, or 5–50% in steps of 5%, a drop-down list) and blurring what's behind the
+Window transparency (*Off* by default, or 5–40% in steps of 5%, a drop-down list) and blurring what's behind the
 window are set in *Appearance*. Transparency applies to the whole window, text and tiles included. Blur is the system
 one (*Light*, Aero); Windows doesn't let apps set its strength. With transparency off there's nothing to see through, so
 the blur switch is locked.
