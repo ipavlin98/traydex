@@ -105,8 +105,13 @@ fn a_chosen_background_brings_readable_text_and_its_own_shades() {
 
 #[test]
 fn the_theme_accent_stays_as_it_is_on_any_background() {
-    let catalog = Catalog::load(vec![("paper".into(), r##"{"base": "dark", "palette": {"background": "#ffffff"}}"##.into())]);
-    assert_eq!(resolve(&catalog, &named("paper"), &[]).accent, Theme::dark().accent, "a theme file keeps its base accent");
+    let catalog =
+        Catalog::load(vec![("paper".into(), r##"{"base": "dark", "palette": {"background": "#ffffff"}}"##.into())]);
+    assert_eq!(
+        resolve(&catalog, &named("paper"), &[]).accent,
+        Theme::dark().accent,
+        "a theme file keeps its base accent"
+    );
     let colors = ThemeColors { background: Some(hex("#ffffff")), ..ThemeColors::default() };
     let theme = resolve(&catalog, &named("Dark"), &[("Dark", colors)]);
     assert_eq!(theme.accent, Theme::dark().accent, "a chosen background keeps the theme accent");
