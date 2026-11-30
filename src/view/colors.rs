@@ -59,7 +59,13 @@ fn sample(color: Rgba, edge: Rgba) -> impl IntoElement {
     .inset_0()
 }
 
-fn swatch(t: Theme, id: impl Into<ElementId>, fill: Option<Rgba>, chosen: bool, tip: Option<&'static str>) -> Stateful<Div> {
+fn swatch(
+    t: Theme,
+    id: impl Into<ElementId>,
+    fill: Option<Rgba>,
+    chosen: bool,
+    tip: Option<&'static str>,
+) -> Stateful<Div> {
     let color = fill.unwrap_or(Rgba { a: 0., ..t.border_strong });
     let layer = || div().absolute().inset_0();
     let face = div()
