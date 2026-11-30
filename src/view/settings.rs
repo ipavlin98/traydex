@@ -7,7 +7,7 @@ use crate::design::{glyph, line, radius, rem, size, space, text};
 use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
-use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TileInput};
+use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TRANSPARENCIES, TileInput};
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 use std::path::Path;
@@ -81,6 +81,7 @@ fn theme_picks(catalog: &Catalog) -> Vec<ThemePick> {
 
 fn dropdown_name(menu: Dropdown) -> &'static str {
     match menu {
+        Dropdown::Transparency => "transparency",
         Dropdown::Scale => "scale",
         Dropdown::Language => "language",
         Dropdown::TileInput => "tile-input",
@@ -175,15 +176,16 @@ impl Shelf {
             )
     }
 
-    fn transparency_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let options = vec![
-            (0, None, "0%", false),
-            (10, None, "10%", false),
-            (20, None, "20%", false),
-            (30, None, "30%", false),
-            (40, None, "40%", false),
-        ];
-        self.segmented(t, "transparency", self.store().settings().transparency, options, Self::set_transparency, cx)
+    fn transparency_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let picker = Picker {
+            menu: Dropdown::Transparency,
+            current: self.store().settings().transparency,
+            options: TRANSPARENCIES.to_vec(),
+            label: |percent| if *percent == 0 { tr().transparency_off.into() } else { format!("{percent}%").into() },
+            font: None,
+            pick: Self::set_transparency,
+        };
+        self.dropdown(t, picker, window, cx)
     }
 
     fn corner_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -484,7 +486,7 @@ impl Shelf {
                 t,
                 setting(t, query, tr().transparency, None),
                 Preference::Transparency,
-                self.transparency_picker(t, cx),
+                self.transparency_picker(t, window, cx),
                 cx,
             ))
             .child(self.option(

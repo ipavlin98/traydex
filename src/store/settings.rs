@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 pub const DEFAULT_SIZE: (f32, f32) = (540., 540.);
 pub const MIN_SIZE: (f32, f32) = DEFAULT_SIZE;
-const MAX_TRANSPARENCY: u8 = 40;
+const MAX_TRANSPARENCY: u8 = 50;
+pub const TRANSPARENCIES: [u8; 11] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 pub const SCALES: [u16; 5] = [90, 100, 110, 125, 150];
 const DEFAULT_SCALE: u16 = 100;
 const LEGACY_FONT_SIZES: std::ops::RangeInclusive<u8> = 12..=16;

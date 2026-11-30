@@ -10,6 +10,7 @@ const HOVER_TIME: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dropdown {
+    Transparency,
     Scale,
     Language,
     TileInput,
@@ -174,6 +175,7 @@ impl Shelf {
     }
 
     pub fn set_transparency(&mut self, transparency: u8, cx: &mut Context<Self>) {
+        self.menu.close();
         self.update_settings(|settings| settings.transparency = transparency, cx);
     }
 

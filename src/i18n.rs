@@ -182,6 +182,7 @@ pub struct Strings {
     pub themes_folder: &'static str,
     pub themes_folder_hint: &'static str,
     pub transparency: &'static str,
+    pub transparency_off: &'static str,
     pub scale: &'static str,
     pub blur: &'static str,
     pub blur_hint: &'static str,
