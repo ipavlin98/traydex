@@ -491,13 +491,6 @@ impl Shelf {
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().scale, None),
-                Preference::Scale,
-                self.scale_picker(t, window, cx),
-                cx,
-            ))
-            .child(self.option(
-                t,
                 setting(t, query, tr().blur, Some(tr().blur_hint)),
                 Preference::Blur,
                 self.setting_switch(
@@ -536,6 +529,13 @@ impl Shelf {
                 setting(t, query, tr().brand, None),
                 Preference::Brand,
                 self.brand_picker(t, window, cx),
+                cx,
+            ))
+            .child(self.option(
+                t,
+                setting(t, query, tr().scale, None),
+                Preference::Scale,
+                self.scale_picker(t, window, cx),
                 cx,
             ))
             .child(self.option(
