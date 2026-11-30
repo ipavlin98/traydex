@@ -64,7 +64,7 @@ pub(super) static HI: Strings = Strings {
     background_color: "पृष्ठभूमि रंग",
     background_hint: "टेक्स्ट और किनारे इसके अनुसार बदलते हैं",
     text_color: "टेक्स्ट रंग",
-    text_hint: "पृष्ठभूमि के अनुसार चुना जाता है",
+    text_hint: "पृष्ठभूमि के अनुसार अपने आप चुना जाता है, या अपना रंग चुनें",
     text_auto: "पृष्ठभूमि से मिलाएँ",
     color_theme: "थीम के अनुसार",
     color_preset: "तैयार रंग",

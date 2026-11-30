@@ -1,4 +1,4 @@
-use super::palette::{Hex, accented, dark, legible_accent, legible_danger, neutrals, parse_color, readable, text_for};
+use super::palette::{Hex, accented, dark, legible_accent, legible_danger, neutrals, parse_color, text_for};
 use super::{Theme, ThemeChoice};
 use gpui::{Rgba, WindowAppearance};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -86,12 +86,7 @@ impl Entry {
         let bg = background.unwrap_or(own.bg);
         let text = colors.text.map(Hex::color).or(background.map(text_for)).unwrap_or(own.text);
         let theme = neutrals(bg, text);
-        let accent = colors.accent.map_or_else(|| readable(own.accent, bg, text), Hex::color);
-        accented(theme, accent)
-    }
-
-    pub fn accent(&self, colors: &ThemeColors) -> Rgba {
-        self.tinted(&ThemeColors { accent: None, ..*colors }).accent
+        accented(theme, colors.accent.map_or(own.accent, Hex::color))
     }
 }
 
@@ -204,8 +199,7 @@ fn parse(id: &str, text: &str, origin: Origin) -> Result<Entry, String> {
         (background, text) => {
             let bg = background.unwrap_or(base.bg);
             let theme = neutrals(bg, text.unwrap_or_else(|| text_for(bg)));
-            let accent = readable(base.accent, bg, theme.text);
-            accented(theme, accent)
+            accented(theme, base.accent)
         }
     };
     if let Some(accent) = role(ACCENT) {

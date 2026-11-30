@@ -36,7 +36,6 @@ const SELECTION: Share = Share { light: 0.2, dark: 0.4 };
 
 const DARK_TEXT: f32 = 0.91;
 const LIGHT_TEXT: f32 = 0.93;
-const READABLE: f32 = 3.;
 const LEGIBLE: f32 = 4.5;
 const LEGIBLE_STEPS: u8 = 10;
 const LUMINANCE: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -169,10 +168,6 @@ pub fn text_for(background: Rgba) -> Rgba {
     }
 }
 
-pub(super) fn readable(accent: Rgba, background: Rgba, text: Rgba) -> Rgba {
-    shifted(accent, text, &[background], READABLE)
-}
-
 pub fn contrast(first: Rgba, second: Rgba) -> f32 {
     let (first, second) = (luminance(first), luminance(second));
     (first.max(second) + CONTRAST_OFFSET) / (first.min(second) + CONTRAST_OFFSET)
@@ -230,13 +225,9 @@ pub(super) fn legible_danger(theme: &Theme) -> Rgba {
 }
 
 fn legible(color: Rgba, toward: Rgba, grounds: &[Rgba]) -> Rgba {
-    shifted(color, toward, grounds, LEGIBLE)
-}
-
-fn shifted(color: Rgba, toward: Rgba, grounds: &[Rgba], ratio: f32) -> Rgba {
     (0..=LEGIBLE_STEPS)
         .map(|step| mix(color, toward, f32::from(step) / f32::from(LEGIBLE_STEPS)))
-        .find(|color| grounds.iter().all(|ground| contrast(*color, *ground) >= ratio))
+        .find(|color| grounds.iter().all(|ground| contrast(*color, *ground) >= LEGIBLE))
         .unwrap_or(toward)
 }
 

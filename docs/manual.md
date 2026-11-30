@@ -244,11 +244,10 @@ Under it, three rows recolor the current theme:
   buttons, marks, the selection and the logo; its text shade is darkened or lightened until it reads at 4.5:1.
 - *Background color*: the theme's own background, seven ready-made ones, or your own. Surfaces, hover and selected
   rows, borders, secondary text and the danger and success colors are derived from the background and the text.
-  Picking a background also picks a readable text color for it; the theme's accent, if it becomes unreadable on it
-  (below 3:1), is darkened or lightened toward the text color until it reads, keeping its hue, and its circle shows
-  that shade.
-- *Text color*: picked automatically for the background; the circle opens the palette to choose your own, and the
-  reset button next to it returns to the automatic one.
+  Picking a background also picks a readable text color for it, unless you chose your own text color. The accent
+  stays exactly as the theme or you set it, even when it reads poorly on the new background.
+- *Text color*: picked automatically for the background until you choose your own; the circle opens the palette, and
+  the reset button next to it returns to the automatic one.
 
 Picks are kept per theme in `theme_colors` in `shelf.json` (`{"dracula": {"accent": "#22c55e"}}`); choosing the
 theme's own color removes the entry. *Reset all settings* clears them.
