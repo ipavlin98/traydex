@@ -220,9 +220,10 @@ the initial format list that Windows builds when the drag starts does include th
 accept it. Images are offered as a file and in the available image formats, and the target picks the one it
 supports. Unsupported formats show an error message.
 
-Window transparency (0–40%) and blurring what's behind the window are set in *Appearance*. Transparency applies to
-the whole window, text and tiles included. Blur is the system one (*Light*, Aero); Windows doesn't let apps set its
-strength. With 0% transparency there's nothing to see through, so the blur switch is locked.
+Window transparency (*Off* by default, or 5–40% in steps of 5%, a drop-down list) and blurring what's behind the
+window are set in *Appearance*. Transparency applies to the whole window, text and tiles included. Blur is the system
+one (*Light*, Aero); Windows doesn't let apps set its strength. With transparency off there's nothing to see through, so
+the blur switch is locked.
 
 *Window animation* in *Appearance* fades the window in and out; it's off by default. The fade changes the opacity of
 the whole window in the system compositor (the window is layered, `SetLayeredWindowAttributes` with `LWA_ALPHA`), so
@@ -256,7 +257,7 @@ when colors are picked for the chosen theme: it drops them and keeps the theme i
 and background return them to the theme's own.
 
 A setting that can't work with the current state of another one is dimmed, shown as off and has no reset button;
-its tooltip names the setting to change. *Blur* needs a transparency above 0%. *Only on shake* and *Open near the cursor* need *Show while dragging*; *Hot corner while dragging* needs a
+its tooltip names the setting to change. *Blur* needs transparency turned on. *Only on shake* and *Open near the cursor* need *Show while dragging*; *Hot corner while dragging* needs a
 hot corner and is locked while the window already appears on every drag (auto-show on, shake off). A locked setting
 keeps its own value and gets it back once unlocked.
 
