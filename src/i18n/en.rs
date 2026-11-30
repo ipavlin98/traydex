@@ -66,8 +66,6 @@ pub(super) static EN: Strings = Strings {
     text_color: "Text color",
     text_hint: "Picked to suit the background",
     text_auto: "Match the background",
-    color_theme: "As in the theme",
-    color_preset: "Ready-made color",
     color_custom: "Your own color",
     themes_folder: "Themes folder",
     themes_folder_hint: "JSON files with your own themes",

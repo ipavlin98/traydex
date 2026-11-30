@@ -66,8 +66,6 @@ pub(super) static ZH: Strings = Strings {
     text_color: "文字颜色",
     text_hint: "根据背景自动选择",
     text_auto: "匹配背景",
-    color_theme: "与主题一致",
-    color_preset: "预设颜色",
     color_custom: "自定义颜色",
     themes_folder: "主题文件夹",
     themes_folder_hint: "存放自定义主题的 JSON 文件",
