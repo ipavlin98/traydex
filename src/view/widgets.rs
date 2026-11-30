@@ -528,7 +528,7 @@ pub(super) fn highlighted(
     let (color, background) = match highlight {
         Highlight::Match => (t.accent_text, t.selection),
         Highlight::Current => (t.text, t.selection_current),
-        Highlight::Other => (t.accent_text, t.accent_tint),
+        Highlight::Other => (t.accent_text, t.selection_faint),
     };
     let style =
         HighlightStyle { color: Some(color.into()), background_color: Some(background.into()), ..Default::default() };
