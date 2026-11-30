@@ -98,7 +98,7 @@ impl Shelf {
     }
 
     fn accents(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let own = self.current_theme().map_or(t.accent, |entry| entry.own().accent);
+        let own = self.current_theme().map_or(t.accent, |entry| entry.accent(&self.current_colors()));
         let chosen = self.current_colors().accent;
         let presets: Vec<(usize, Hex)> = offered(&ACCENTS, own).collect();
         let custom = chosen.filter(|color| presets.iter().all(|(_, preset)| preset != color));

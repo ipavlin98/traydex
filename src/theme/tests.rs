@@ -104,11 +104,12 @@ fn a_chosen_background_brings_readable_text_and_its_own_shades() {
 }
 
 #[test]
-fn an_accent_unreadable_on_the_new_background_gives_way_to_the_text_color() {
-    let catalog = Catalog::load(vec![("ink".into(), r##"{"palette": {"accent": "#111111"}}"##.into())]);
-    let colors = ThemeColors { background: Some(hex("#000000")), ..ThemeColors::default() };
-    let theme = resolve(&catalog, &named("ink"), &[("ink", colors)]);
-    assert_eq!(theme.accent, theme.text);
+fn an_accent_unreadable_on_the_new_background_keeps_its_hue_and_becomes_readable() {
+    let catalog = Catalog::default();
+    let colors = ThemeColors { background: Some(hex("#ffffff")), ..ThemeColors::default() };
+    let theme = resolve(&catalog, &named("Dark"), &[("Dark", colors)]);
+    assert!(contrast(theme.accent, theme.bg) >= 3., "the accent stands out on the light background");
+    assert!(theme.accent.b > theme.accent.r && theme.accent.r > theme.accent.g, "still violet, not the text color");
 }
 
 #[test]

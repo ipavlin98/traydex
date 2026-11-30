@@ -169,8 +169,8 @@ pub fn text_for(background: Rgba) -> Rgba {
     }
 }
 
-pub fn readable(accent: Rgba, background: Rgba) -> bool {
-    contrast(accent, background) >= READABLE
+pub(super) fn readable(accent: Rgba, background: Rgba, text: Rgba) -> Rgba {
+    shifted(accent, text, &[background], READABLE)
 }
 
 pub fn contrast(first: Rgba, second: Rgba) -> f32 {
@@ -230,9 +230,13 @@ pub(super) fn legible_danger(theme: &Theme) -> Rgba {
 }
 
 fn legible(color: Rgba, toward: Rgba, grounds: &[Rgba]) -> Rgba {
+    shifted(color, toward, grounds, LEGIBLE)
+}
+
+fn shifted(color: Rgba, toward: Rgba, grounds: &[Rgba], ratio: f32) -> Rgba {
     (0..=LEGIBLE_STEPS)
         .map(|step| mix(color, toward, f32::from(step) / f32::from(LEGIBLE_STEPS)))
-        .find(|color| grounds.iter().all(|ground| contrast(*color, *ground) >= LEGIBLE))
+        .find(|color| grounds.iter().all(|ground| contrast(*color, *ground) >= ratio))
         .unwrap_or(toward)
 }
 
