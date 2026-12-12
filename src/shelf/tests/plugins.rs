@@ -226,6 +226,18 @@ fn plugin_that_outlives_its_timeout_is_stopped_and_reported(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn disabled_plugin_ignores_values_reset_to_the_manifest_defaults(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, with_plugin);
+    let tile = add_plugin_tile(&mut h);
+    h.act(|shelf, _, cx| {
+        shelf.set_value(tile, "keep", json!(true), cx);
+        shelf.set_value(tile, "keep", json!(false), cx);
+        shelf.remove_action(tile, cx);
+    });
+    assert!(h.read(|shelf| shelf.tiles.disabled().is_empty()));
+}
+
+#[gpui::test]
 fn plugin_settings_get_editor_fields_and_are_saved(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, with_plugin);
     let tile = add_plugin_tile(&mut h);

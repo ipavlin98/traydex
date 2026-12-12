@@ -496,6 +496,38 @@ fn order(tiles: &Tiles) -> Vec<TileId> {
 }
 
 #[test]
+fn disabled_tiles_only_keep_non_default_settings() {
+    let bench = Bench::new();
+    let desktop = bench.sandbox.folder("Desktop");
+    bench.fake.state().desktop = Some(desktop);
+    let mut tiles = Tiles::new(bench.storage.clone());
+    tiles.load(&bench.fake).expect("load defaults");
+    let ids = order(&tiles);
+    for id in ids {
+        tiles.remove(id).expect("disable default");
+    }
+    for kind in [
+        Kind::Hash { algorithm: Algorithm::default(), virustotal: String::new() },
+        Kind::Ytdlp(Fetch::default()),
+        Kind::Upload(Upload { field: "file".into(), ..Upload::default() }),
+        Kind::Compress { format: Compression::default() },
+    ] {
+        let id = tiles.add(Action::new(kind)).expect("add");
+        tiles.get_mut(id).expect("tile").icon_only = true;
+        tiles.get_mut(id).expect("tile").icon_only = false;
+        tiles.remove(id).expect("disable");
+    }
+    assert!(tiles.disabled().is_empty());
+    let mut old = Action::new(Kind::Zip);
+    old.disabled = true;
+    let changed = Action { disabled: true, icon_only: true, ..Action::new(Kind::Png) };
+    save(&bench.storage, &[old, changed]).expect("old disabled entries");
+    tiles.load(&bench.fake).expect("reload");
+    assert_eq!(tiles.disabled().len(), 1);
+    assert!(tiles.disabled().first().expect("custom").action.icon_only);
+}
+
+#[test]
 fn disabled_hash_restores_its_key_and_options_after_reload() {
     let bench = Bench::new();
     let mut tiles = empty_tiles(&bench);

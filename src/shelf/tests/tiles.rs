@@ -23,6 +23,24 @@ fn drop_on_tile_runs_the_action_and_adds_results(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn explicit_destination_alone_is_worth_restoring(cx: &mut TestAppContext) {
+    use crate::actions::Destination;
+    let mut h = open(cx, true);
+    let tile = h.tile(0);
+    h.act(|shelf, _, cx| {
+        shelf.set_destination(tile, Destination::Disk, cx);
+        shelf.remove_action(tile, cx);
+    });
+    let mut loaded = actions::Tiles::new(h.sandbox.storage());
+    loaded.load(&*h.fake).expect("reload");
+    assert_eq!(loaded.disabled().first().expect("saved choice").action.destination, Destination::Disk);
+    let restored = loaded.add(Action::new(actions::Kind::Zip)).expect("restore");
+    loaded.get_mut(restored).expect("tile").destination = Destination::Default;
+    loaded.remove(restored).expect("disable");
+    assert!(loaded.disabled().is_empty());
+}
+
+#[gpui::test]
 fn tile_results_follow_the_default_until_explicitly_overridden(cx: &mut TestAppContext) {
     use crate::actions::Destination;
     use crate::store::TileOutput;
