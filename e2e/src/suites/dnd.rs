@@ -63,7 +63,7 @@ fn write_bundle(path: &Path) -> Result<()> {
 }
 
 pub(super) fn zip_tile() -> serde_json::Value {
-    json!([{ "type": "zip" }])
+    json!([{ "type": "zip", "destination": "both" }])
 }
 
 pub(super) fn center(rect: RECT) -> POINT {

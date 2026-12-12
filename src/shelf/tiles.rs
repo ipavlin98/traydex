@@ -58,12 +58,13 @@ impl Edge {
 
 impl Shelf {
     pub(super) fn perform(&mut self, tile: TileId, payload: Payload, cx: &mut Context<Self>) {
-        let Some(action) = self.tiles.get(tile).cloned() else {
+        let Some(mut action) = self.tiles.get(tile).cloned() else {
             return self.ingest(payload, cx);
         };
         if action.cancels() {
             return log::debug!("The cancel tile does nothing");
         }
+        action.use_default(self.store.settings().tile_output);
         let title = action.title();
         let label = action.job_label();
         let timeout = action.timeout();
@@ -213,7 +214,12 @@ impl Shelf {
                     Some(Show::Password(archives)) => self.open_password(archives, cx),
                     None => {}
                 }
-                if self.store.add_paths(outcome.created) > 0 {
+                let added = self.store.add_paths(outcome.created);
+                let text_added = outcome.text.is_some();
+                if let Some(item) = outcome.text {
+                    self.store.insert_text(item);
+                }
+                if added > 0 || text_added {
                     self.items_changed(cx);
                 }
                 log::info!("Action \"{title}\" finished: {}", outcome.message);
@@ -372,14 +378,13 @@ impl Shelf {
     }
 
     pub fn toggle_action(&mut self, action: Action, focus: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tile) = self.tiles.find(&action.slot()) {
+        if let Some(tile) = self.tiles.existing(&action) {
             return self.remove_action(tile, cx);
         }
-        let ready = self.ready(&action);
         let Some(tile) = self.add_action(action, cx) else {
             return;
         };
-        if focus.is_some() || !ready {
+        if focus.is_some() || self.tiles.get(tile).is_some_and(|action| !self.ready(action) || matches!(&action.kind, actions::Kind::Custom(custom) if custom.plugin().is_some_and(actions::Plugin::multiple_instances))) {
             self.open_editor(tile, focus, window, cx);
         }
     }
@@ -445,6 +450,26 @@ impl Shelf {
     pub fn set_icon_only(&mut self, tile: TileId, on: bool, cx: &mut Context<Self>) {
         if let Some(action) = self.tiles.get_mut(tile) {
             action.icon_only = on;
+            self.save_tiles(cx);
+        }
+    }
+
+    pub fn set_destination(&mut self, tile: TileId, destination: actions::Destination, cx: &mut Context<Self>) {
+        self.menu.close();
+        if let Some(action) = self.tiles.get_mut(tile) {
+            action.destination = destination;
+            self.save_tiles(cx);
+        }
+    }
+
+    pub fn set_hash_copy(&mut self, tile: TileId, choice: Option<actions::Algorithm>, cx: &mut Context<Self>) {
+        if let Some(action) = self.tiles.get_mut(tile)
+            && let actions::Kind::Hash { algorithm, .. } = &mut action.kind
+        {
+            action.skip_clipboard = choice.is_none();
+            if let Some(choice) = choice {
+                *algorithm = choice;
+            }
             self.save_tiles(cx);
         }
     }
@@ -534,12 +559,35 @@ impl Shelf {
     }
 
     pub fn remove_action(&mut self, tile: TileId, cx: &mut Context<Self>) {
-        let Some(action) = self.tiles.remove(tile) else {
+        let Some(slot) = self.tiles.remove(tile) else {
             return;
         };
-        self.jobs.read(cx).cancel_installs(&action.slot());
+        self.jobs.read(cx).cancel_installs(&slot);
         self.leave_editor(cx);
         self.save_tiles(cx);
+    }
+
+    pub fn restore_action(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_when_full(cx) {
+            return;
+        }
+        if let Some(tile) = self.tiles.restore(id) {
+            self.save_tiles(cx);
+            self.open_editor(tile, None, window, cx);
+        } else {
+            self.fail(tr().tile_already_active, cx);
+        }
+    }
+
+    pub fn ask_forget(&mut self, id: TileId, cx: &mut Context<Self>) {
+        self.confirming = Some(super::Confirm::Forget(id));
+        cx.notify();
+    }
+
+    pub(super) fn forget_action(&mut self, id: TileId, cx: &mut Context<Self>) {
+        if self.tiles.forget(id) {
+            self.save_tiles(cx);
+        }
     }
 
     pub(super) fn reset_tiles(&mut self, cx: &mut Context<Self>) {

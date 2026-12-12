@@ -109,6 +109,8 @@ impl Accepts {
 
 #[derive(Debug, Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    multiple_instances: bool,
     id: String,
     name: String,
     #[serde(default)]
@@ -120,6 +122,8 @@ struct Manifest {
     accepts: Accepts,
     #[serde(default)]
     settings: Vec<Setting>,
+    #[serde(default)]
+    text_result: bool,
     #[serde(default)]
     timeout: Option<u64>,
 }
@@ -196,6 +200,10 @@ impl Plugin {
 
     pub fn description(&self) -> &str {
         self.manifest.description.trim()
+    }
+
+    pub fn multiple_instances(&self) -> bool {
+        self.manifest.multiple_instances
     }
 
     pub fn settings(&self) -> &[Setting] {
@@ -338,6 +346,8 @@ pub fn uninstall(plugin: &Plugin) -> Result<()> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Custom {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) instance: Option<u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     values: BTreeMap<String, Value>,
     #[serde(skip)]
@@ -354,7 +364,15 @@ fn filled(value: &Value) -> bool {
 
 impl Custom {
     pub fn new(plugin: Arc<Plugin>) -> Self {
-        Self { id: plugin.id().to_string(), values: BTreeMap::new(), plugin: Some(plugin) }
+        Self { id: plugin.id().to_string(), instance: None, values: BTreeMap::new(), plugin: Some(plugin) }
+    }
+
+    pub(super) fn title(&self) -> String {
+        let name = self.plugin().map_or(self.id.as_str(), Plugin::name);
+        match self.instance {
+            Some(number) => format!("{name} ({number})"),
+            None => name.to_string(),
+        }
     }
 
     pub fn plugin(&self) -> Option<&Plugin> {
@@ -363,6 +381,22 @@ impl Custom {
 
     pub(super) fn attach(&mut self, plugins: &[Arc<Plugin>]) {
         self.plugin = plugins.iter().find(|plugin| plugin.id() == self.id).cloned();
+    }
+
+    pub fn controls_shelf(&self, setting: &Setting) -> bool {
+        self.id == "fix-text" && setting.key == "shelf" && setting.input == Input::Toggle
+    }
+
+    pub(super) fn legacy_shelf(&self) -> bool {
+        self.plugin().is_some_and(|plugin| plugin.settings().iter().any(|setting| self.controls_shelf(setting)))
+    }
+
+    pub(super) fn routes_text(&self) -> bool {
+        self.plugin().is_some_and(|plugin| plugin.manifest.text_result) || self.legacy_shelf()
+    }
+
+    pub(super) fn take_saved_shelf(&mut self) -> bool {
+        self.legacy_shelf() && self.values.remove("shelf") == Some(Value::Bool(true))
     }
 
     pub fn value(&self, setting: &Setting) -> Value {
@@ -375,6 +409,16 @@ impl Custom {
             Value::Null => String::new(),
             other => other.to_string(),
         }
+    }
+
+    pub(super) fn customized(&self) -> bool {
+        self.values.iter().any(|(key, value)| {
+            !value.is_null()
+                && self
+                    .plugin()
+                    .and_then(|plugin| plugin.settings().iter().find(|setting| &setting.key == key))
+                    .is_none_or(|setting| setting.fallback() != *value)
+        })
     }
 
     pub fn set(&mut self, key: &str, value: Value) {
@@ -506,14 +550,14 @@ impl Feedback {
             None if !created.is_empty() => fill(tr().converted, created.len()),
             None => fill(tr().plugin_done, title),
         };
-        Ok(Outcome { message, created, clipboard: self.clipboard, show: None })
+        Ok(Outcome { message, created, clipboard: self.clipboard, ..Outcome::default() })
     }
 }
 
 fn invoke(
     plugin: &Plugin,
     custom: &Custom,
-    title: &str,
+    action: &super::Action,
     files: &[&PathBuf],
     output: &Path,
     progress: &Progress,
@@ -521,7 +565,10 @@ fn invoke(
 ) -> Result<Outcome> {
     let entry = plugin.entry();
     let runner = Runner::of(&entry).with_context(|| fill(tr().program_missing, entry.display()))?;
-    let values = custom.values(plugin);
+    let mut values = custom.values(plugin);
+    for setting in plugin.settings().iter().filter(|setting| custom.controls_shelf(setting)) {
+        values.insert(setting.key.clone(), Value::Bool(action.destination.output().shelf()));
+    }
     let language = i18n::current().code();
     let input = json!({
         "protocol": PROTOCOL,
@@ -554,12 +601,12 @@ fn invoke(
         }
         result => result?,
     };
-    feedback.finish(finished.status, &finished.stderr, title)
+    feedback.finish(finished.status, &finished.stderr, &action.title())
 }
 
 pub(super) fn run(
     custom: &Custom,
-    title: &str,
+    action: &super::Action,
     files: &[PathBuf],
     progress: &Progress,
     storage: &Storage,
@@ -570,7 +617,7 @@ pub(super) fn run(
     ensure!(!files.is_empty(), tr().plugin_unsuitable);
     let output = storage.allocate(OUTPUT)?;
     fs::create_dir_all(&output)?;
-    let result = invoke(plugin, custom, title, &files, &output, progress, system);
+    let result = invoke(plugin, custom, action, &files, &output, progress, system);
     let kept = result.as_ref().is_ok_and(|outcome| outcome.created.iter().any(|path| path.starts_with(&output)));
     if !kept {
         storage.release(&output);

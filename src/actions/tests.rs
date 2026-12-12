@@ -1,8 +1,8 @@
 use super::tiles::{load, reset, save};
 use super::*;
 use crate::i18n::Language;
-use crate::store::Payload;
 use crate::store::{ImageData, Scratch, save_virtual};
+use crate::store::{Payload, TileOutput};
 use crate::system::Offered;
 use crate::testing::{Call, Fake, Invocation, Sandbox, language, output, png};
 use std::fs::File;
@@ -24,6 +24,11 @@ impl Bench {
 
     fn run(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
         run(&Action::new(kind), payload, &Progress::default(), &self.storage, &self.fake)
+    }
+
+    fn to_clipboard(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
+        let action = Action { destination: Destination::To(TileOutput::Clipboard), ..Action::new(kind) };
+        run(&action, payload, &Progress::default(), &self.storage, &self.fake)
     }
 
     fn paths(&self, paths: &[&PathBuf]) -> Payload {
@@ -491,6 +496,65 @@ fn order(tiles: &Tiles) -> Vec<TileId> {
 }
 
 #[test]
+fn disabled_tiles_only_keep_non_default_settings() {
+    let bench = Bench::new();
+    let desktop = bench.sandbox.folder("Desktop");
+    bench.fake.state().desktop = Some(desktop);
+    let mut tiles = Tiles::new(bench.storage.clone());
+    tiles.load(&bench.fake).expect("load defaults");
+    let ids = order(&tiles);
+    for id in ids {
+        tiles.remove(id).expect("disable default");
+    }
+    for kind in [
+        Kind::Hash { algorithm: Algorithm::default(), virustotal: String::new() },
+        Kind::Ytdlp(Fetch::default()),
+        Kind::Upload(Upload { field: "file".into(), ..Upload::default() }),
+        Kind::Compress { format: Compression::default() },
+    ] {
+        let id = tiles.add(Action::new(kind)).expect("add");
+        tiles.get_mut(id).expect("tile").icon_only = true;
+        tiles.get_mut(id).expect("tile").icon_only = false;
+        tiles.remove(id).expect("disable");
+    }
+    assert!(tiles.disabled().is_empty());
+    let mut old = Action::new(Kind::Zip);
+    old.disabled = true;
+    let changed = Action { disabled: true, icon_only: true, ..Action::new(Kind::Png) };
+    save(&bench.storage, &[old, changed]).expect("old disabled entries");
+    tiles.load(&bench.fake).expect("reload");
+    assert_eq!(tiles.disabled().len(), 1);
+    assert!(tiles.disabled().first().expect("custom").action.icon_only);
+}
+
+#[test]
+fn disabled_hash_restores_its_key_and_options_after_reload() {
+    let bench = Bench::new();
+    let mut tiles = empty_tiles(&bench);
+    let hash = || Action::new(Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() });
+    let configured = Action {
+        name: "Check".into(),
+        icon_only: true,
+        ..Action::new(Kind::Hash { algorithm: Algorithm::Md5, virustotal: "test-key".into() })
+    };
+    let id = tiles.add(configured).expect("add hash");
+    tiles.remove(id).expect("disable hash");
+    tiles.save().expect("save");
+    let mut loaded = Tiles::new(bench.storage.clone());
+    loaded.load(&bench.fake).expect("reload");
+    assert!(loaded.is_empty());
+    let restored = loaded.add(hash()).expect("enable hash");
+    let action = loaded.get(restored).expect("hash");
+    assert!(matches!(&action.kind, Kind::Hash { algorithm: Algorithm::Md5, virustotal } if virustotal == "test-key"));
+    assert_eq!(action.name, "Check");
+    assert!(action.icon_only);
+    loaded.remove(restored).expect("disable again");
+    loaded.reset(&bench.fake).expect("reset");
+    let fresh = loaded.add(hash()).expect("fresh hash");
+    assert!(matches!(&loaded.get(fresh).expect("hash").kind, Kind::Hash { virustotal, .. } if virustotal.is_empty()));
+}
+
+#[test]
 fn moved_tile_takes_the_place_of_the_target_and_persists() {
     let bench = Bench::new();
     let mut tiles = empty_tiles(&bench);
@@ -657,16 +721,31 @@ fn tiles_accept_only_drags_they_can_process() {
 }
 
 #[test]
+fn path_and_base64_can_go_to_the_shelf_without_touching_the_clipboard() {
+    let bench = Bench::new();
+    let file = bench.sandbox.file("note.txt", "hi");
+    for (kind, expected) in [
+        (Kind::CopyPath, file.display().to_string()),
+        (Kind::DataUri, "data:text/plain;charset=utf-8;base64,aGk=".into()),
+    ] {
+        let result = bench.run(kind, bench.paths(&[&file])).expect("text result");
+        assert!(result.clipboard.is_none());
+        assert_eq!(result.text.expect("shelf").text, Some(expected));
+        assert_eq!(result.message, tr().result_on_shelf);
+    }
+}
+
+#[test]
 fn copy_path_needs_files_on_disk() {
     let bench = Bench::new();
     assert_eq!(error(bench.run(Kind::CopyPath, Payload::Text("x".into()))), tr().needs_disk_files);
     assert_eq!(bench.content(), 0);
     let one = bench.sandbox.file("a b.txt", "x");
     let two = bench.sandbox.folder("Папка");
-    let single = bench.run(Kind::CopyPath, bench.paths(&[&one])).expect("single");
+    let single = bench.to_clipboard(Kind::CopyPath, bench.paths(&[&one])).expect("single");
     assert_eq!(single.clipboard.as_deref(), Some(one.to_string_lossy().as_ref()));
     assert_eq!(single.message, tr().path_copied);
-    let both = bench.run(Kind::CopyPath, bench.paths(&[&one, &two])).expect("both");
+    let both = bench.to_clipboard(Kind::CopyPath, bench.paths(&[&one, &two])).expect("both");
     assert_eq!(both.clipboard, Some(format!("{}\r\n{}", one.display(), two.display())));
     assert_eq!(both.message, fill(tr().paths_copied, 2));
 }
@@ -802,10 +881,62 @@ fn zip_of_one_file_lands_next_to_it() {
     let outcome = bench.run(Kind::Zip, bench.paths(&[&file])).expect("zip");
     let archive = bench.sandbox.join("docs/отчёт.zip");
     assert_eq!(outcome.created, std::slice::from_ref(&archive));
-    assert_eq!(outcome.clipboard, Some(archive.display().to_string()));
-    assert_eq!(outcome.message, tr().zipped);
+    assert!(outcome.clipboard.is_none());
+    assert_eq!(outcome.message, tr().zip_ready);
     assert_eq!(entries(&archive), ["отчёт.txt"]);
     assert_eq!(read_entry(&archive, "отчёт.txt"), "data");
+}
+
+#[test]
+fn previous_zip_switches_migrate_to_a_single_destination() {
+    let bench = Bench::new();
+    for (shelf, clipboard, expected) in [
+        (false, true, Destination::To(TileOutput::Clipboard)),
+        (true, false, Destination::To(TileOutput::Shelf)),
+        (false, false, Destination::Disk),
+    ] {
+        let data = serde_json::json!([{"type":"zip","skip_shelf":!shelf,"skip_clipboard":!clipboard}]);
+        fs::write(bench.storage.root().join("actions.json"), data.to_string()).expect("old settings");
+        let mut tiles = Tiles::new(bench.storage.clone());
+        tiles.load(&bench.fake).expect("load");
+        tiles.save().expect("save");
+        tiles.load(&bench.fake).expect("reload");
+        assert_eq!(tiles.actions().next().expect("zip").action.destination, expected);
+    }
+}
+
+#[test]
+fn zip_delivers_only_to_the_chosen_destinations() {
+    for (destination, shelf, copy) in [
+        (Destination::To(TileOutput::Shelf), true, false),
+        (Destination::To(TileOutput::Clipboard), false, true),
+        (Destination::To(TileOutput::Both), true, true),
+        (Destination::Disk, false, false),
+    ] {
+        let bench = Bench::new();
+        let file = bench.sandbox.file("report.txt", "data");
+        let action = Action { destination, ..Action::new(Kind::Zip) };
+        let outcome =
+            run(&action, bench.paths(&[&file]), &Progress::default(), &bench.storage, &bench.fake).expect("zip");
+        let archive = bench.sandbox.join("report.zip");
+        assert!(archive.is_file());
+        assert_eq!(!outcome.created.is_empty(), shelf);
+        assert_eq!(outcome.clipboard, copy.then(|| archive.display().to_string()));
+        assert_eq!(outcome.message == tr().zipped, copy);
+    }
+}
+
+#[test]
+fn hash_without_copy_still_shows_results() {
+    let bench = Bench::new();
+    let file = bench.sandbox.file("report.txt", "data");
+    let action = Action {
+        skip_clipboard: true,
+        ..Action::new(Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() })
+    };
+    let outcome = run(&action, bench.paths(&[&file]), &Progress::default(), &bench.storage, &bench.fake).expect("hash");
+    assert!(outcome.clipboard.is_none());
+    assert!(matches!(outcome.show, Some(Show::Hashes(digests, _)) if digests.len() == 1));
 }
 
 #[test]
@@ -845,6 +976,19 @@ fn failed_zip_removes_partial_archive() {
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "zip"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn archive_without_a_card_survives_storage_cleanup() {
+    let bench = Bench::new();
+    let stored = save_virtual(&bench.storage, "note.txt", b"x").expect("virtual");
+    let existing = bench.sandbox.file("Downloads/Traydex/note.zip", "original");
+    let result = bench.to_clipboard(Kind::Zip, bench.paths(&[&stored])).expect("archive");
+    assert!(result.created.is_empty());
+    let path = PathBuf::from(result.clipboard.expect("archive path"));
+    bench.storage.collect(&[]);
+    assert!(path.is_file());
+    assert_eq!(fs::read_to_string(existing).expect("existing archive"), "original");
 }
 
 #[test]
@@ -976,7 +1120,8 @@ fn imgur_upload_copies_the_image_link() {
 200"#,
         "",
     )));
-    let outcome = bench.run(Kind::Imgur { client_id: " abc ".into() }, bench.paths(&[&image])).expect("upload");
+    let outcome =
+        bench.to_clipboard(Kind::Imgur { client_id: " abc ".into() }, bench.paths(&[&image])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://i.imgur.com/x.png"));
     assert_eq!(outcome.message, tr().link_copied);
     let invocation = &bench.invocations()[0];
@@ -1016,7 +1161,7 @@ fn custom_upload_sends_form_fields_and_extracts_link() {
     };
     bench.respond(Ok(output(0, "{\"files\":[{\"url\":\"https://up.example/a\"}]}\n201", "")));
     bench.respond(Ok(output(0, "{\"files\":[]}\n200", "")));
-    let outcome = bench.run(Kind::Upload(upload), bench.paths(&[&first, &second])).expect("upload");
+    let outcome = bench.to_clipboard(Kind::Upload(upload), bench.paths(&[&first, &second])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://up.example/a"));
     assert_eq!(outcome.message, format!("{} · {}", tr().link_copied, fill(tr().skipped, 1)));
     let args = bench.invocations()[0].args();
@@ -1032,7 +1177,7 @@ fn upload_without_link_pointer_returns_plain_body() {
     let file = bench.sandbox.file("a.txt", "x");
     let upload = Upload { url: "https://paste.example".into(), field: "f".into(), ..Upload::default() };
     bench.respond(Ok(output(0, "  https://paste.example/abc \n200", "")));
-    let outcome = bench.run(Kind::Upload(upload), bench.paths(&[&file])).expect("upload");
+    let outcome = bench.to_clipboard(Kind::Upload(upload), bench.paths(&[&file])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://paste.example/abc"));
 }
 
@@ -1235,16 +1380,16 @@ fn data_uri_carries_the_media_type_and_contents() {
     let bench = Bench::new();
     let svg = bench.sandbox.file("icons/logo мой.svg", "<svg/>");
     let note = bench.sandbox.file("note.txt", "hi");
-    let outcome = bench.run(Kind::DataUri, bench.paths(&[&svg])).expect("svg");
+    let outcome = bench.to_clipboard(Kind::DataUri, bench.paths(&[&svg])).expect("svg");
     assert_eq!(outcome.clipboard.as_deref(), Some("data:image/svg+xml;base64,PHN2Zy8+"));
     assert!(outcome.created.is_empty());
-    let both = bench.run(Kind::DataUri, bench.paths(&[&svg, &note])).expect("both");
+    let both = bench.to_clipboard(Kind::DataUri, bench.paths(&[&svg, &note])).expect("both");
     assert_eq!(
         both.clipboard.as_deref(),
         Some("data:image/svg+xml;base64,PHN2Zy8+\r\ndata:text/plain;charset=utf-8;base64,aGk=")
     );
     assert_eq!(both.message, fill(tr().base64_many, 2));
-    let pasted = bench.run(Kind::DataUri, Payload::Image(ImageData::Png(png(1, 1)))).expect("image");
+    let pasted = bench.to_clipboard(Kind::DataUri, Payload::Image(ImageData::Png(png(1, 1)))).expect("image");
     assert!(pasted.clipboard.expect("uri").starts_with("data:image/png;base64,iVBORw0KGgo"));
 }
 
@@ -1252,13 +1397,13 @@ fn data_uri_carries_the_media_type_and_contents() {
 fn data_uri_refuses_folders_and_huge_files() {
     let bench = Bench::new();
     let folder = bench.sandbox.folder("Folder");
-    assert_eq!(error(bench.run(Kind::DataUri, bench.paths(&[&folder]))), tr().needs_file_input);
+    assert_eq!(error(bench.to_clipboard(Kind::DataUri, bench.paths(&[&folder]))), tr().needs_file_input);
     let huge = bench.sandbox.join("huge.bin");
     File::create(&huge).expect("file").set_len(10 * 1024 * 1024 + 1).expect("size");
-    assert_eq!(error(bench.run(Kind::DataUri, bench.paths(&[&huge]))), fill(tr().base64_too_big, "huge.bin"));
+    assert_eq!(error(bench.to_clipboard(Kind::DataUri, bench.paths(&[&huge]))), fill(tr().base64_too_big, "huge.bin"));
     let limit = bench.sandbox.join("limit.bin");
     File::create(&limit).expect("file").set_len(10 * 1024 * 1024).expect("size");
-    assert!(bench.run(Kind::DataUri, bench.paths(&[&limit])).is_ok());
+    assert!(bench.to_clipboard(Kind::DataUri, bench.paths(&[&limit])).is_ok());
 }
 
 #[test]
@@ -1366,7 +1511,7 @@ fn recognized_text_from_images_and_pdf_pages_goes_to_clipboard() {
         Ok("Page two".into()),
         Ok("Картинка".into()),
     ]);
-    let outcome = bench.run(ocr(""), bench.paths(&[&scan, &archive, &picture])).expect("ocr");
+    let outcome = bench.to_clipboard(ocr(""), bench.paths(&[&scan, &archive, &picture])).expect("ocr");
     let expected = "Page one\r\n\r\nPage two\r\n\r\nКартинка";
     assert_eq!(outcome.clipboard.as_deref(), Some(expected));
     assert_eq!(outcome.message, fill(tr().ocr_copied, expected.chars().count()));

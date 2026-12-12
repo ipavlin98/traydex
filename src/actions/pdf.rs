@@ -78,7 +78,7 @@ pub(super) fn pdf(files: &[PathBuf], progress: &Progress, storage: &Storage, sys
     if skipped > 0 {
         message = format!("{message} · {}", fill(tr().skipped, skipped));
     }
-    Ok(Outcome { message, created: vec![target], clipboard: None, show: None })
+    Ok(Outcome { message, created: vec![target], ..Outcome::default() })
 }
 
 fn deflate(bytes: &[u8]) -> Vec<u8> {

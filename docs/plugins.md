@@ -11,6 +11,15 @@ the archive, unpacks it into `%LOCALAPPDATA%\Traydex\actions\custom\<id>` (a pre
 completely) and lists the plugin under *Plugins* on the actions page. The archive must not escape its folder and
 must not unpack to more than 256 MB. A single new plugin gets a tile right away with its settings open; several bundles at once open the tiles page.
 
+By default, reinstalling a single bundle reopens the existing tile. With `"multiple_instances": true`, each
+successful installation adds a tile, including each bundle in a batch, up to the global 36-tile limit.
+Clicking the plugin card adds another tile without reinstalling. Each starts with manifest defaults and receives
+only its own settings at runtime. Additional tiles get numbered titles that users can rename.
+
+All tiles with the same `id` share the installed files. Reinstalling updates the script and manifest for all
+of them. Keep per-tile configuration in `settings`, not in a shared file in the plugin directory. Switching
+the flag off preserves existing tiles and their values. Future single installs open the first matching tile.
+
 Pack the examples into `target\plugins`:
 
 ```powershell
@@ -30,6 +39,7 @@ Pack your own folder:
 ```json
 {
   "id": "resize",
+  "multiple_instances": true,
   "name": "Resize photos",
   "description": "Shrinks photos to 1920 px",
   "icon": "icon.svg",
@@ -47,6 +57,7 @@ Pack your own folder:
 | Field | Meaning |
 |---|---|
 | `id` | Lowercase Latin letters, digits, `-`, `_`, `.` |
+| `multiple_instances` | Optional boolean, defaults to `false`. Set to `true` to allow multiple independently configured tiles |
 | `icon` | An SVG file inside the archive, up to 1 MB. Raster formats are rejected. The icon is drawn in a single theme color like the built-in ones, so only its shape (opaque parts) matters. A 24×24 outline SVG with a 1.75 stroke fits best |
 | `accepts` | Without `extensions` and `mime` any file fits; folders only with `"folders": true`. Text from a browser arrives as `.txt`, an image as `.png`. If nothing dropped fits, the tile is dimmed with "Doesn't fit" and refuses the drop; unsuitable files from a mixed drop are not passed to the script |
 | `settings` | Types `text`, `secret`, `toggle`, `file`, `folder` become fields, switches and path pickers in the tile settings. A tile with an empty `required` setting is marked "Needs setup" |
@@ -72,6 +83,12 @@ PowerShell 5.1 reads a `.ps1` without BOM as ANSI, so save scripts with non-Lati
 For Python, `PYTHONUTF8=1` is set.
 
 ## Output
+
+For plugins returning a single text result, set `"text_result": true` in `action.json` and emit a
+`clipboard` message with the result. Traydex displays a destination picker in the tile editor and delivers the
+text to the shelf, clipboard or both. Leave the field out for plugins that manage their own output.
+The original `fix-text` plugin is supported without reinstalling it. Its `shelf` toggle follows the destination
+picker and its generated files serve as the shelf result.
 
 Print JSON lines to stdout, one per event; any other output is ignored:
 

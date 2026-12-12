@@ -82,7 +82,12 @@ impl Digest {
     }
 }
 
-pub(super) fn hashes(files: &[PathBuf], algorithm: Algorithm, key: &str, progress: &Progress) -> Result<Outcome> {
+pub(super) fn hashes(
+    files: &[PathBuf],
+    algorithm: Option<Algorithm>,
+    key: &str,
+    progress: &Progress,
+) -> Result<Outcome> {
     let files: Vec<&PathBuf> = files.iter().filter(|file| file.is_file()).collect();
     if files.is_empty() {
         bail!(tr().needs_file_input);
@@ -105,6 +110,9 @@ pub(super) fn hashes(files: &[PathBuf], algorithm: Algorithm, key: &str, progres
             digest.verdict = Some(Verdict::Checking);
         }
     }
+    let Some(algorithm) = algorithm else {
+        return Ok(Outcome::showing(Show::Hashes(digests, lookup)));
+    };
     let clipboard = match digests.as_slice() {
         [digest] => digest.get(algorithm).to_string(),
         digests => digests
@@ -117,7 +125,13 @@ pub(super) fn hashes(files: &[PathBuf], algorithm: Algorithm, key: &str, progres
         [_] => fill(tr().hash_copied, algorithm.label()),
         digests => fill(tr().hashes_copied, digests.len()),
     };
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(clipboard), show: Some(Show::Hashes(digests, lookup)) })
+    Ok(Outcome {
+        message,
+        created: Vec::new(),
+        clipboard: Some(clipboard),
+        show: Some(Show::Hashes(digests, lookup)),
+        ..Outcome::default()
+    })
 }
 
 fn digest(file: &Path, mut read: impl FnMut(u64) -> bool) -> Result<(String, String)> {

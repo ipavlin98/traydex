@@ -13,13 +13,17 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 
 const DATA_URI_LIMIT: u64 = 10 * 1024 * 1024;
 
+pub(super) fn paths_text(files: &[PathBuf]) -> String {
+    files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join("\r\n")
+}
+
 pub(super) fn copy_paths(files: &[PathBuf]) -> Result<Outcome> {
-    let text = files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join("\r\n");
+    let text = paths_text(files);
     let message = match files.len() {
         1 => tr().path_copied.to_string(),
         count => fill(tr().paths_copied, count),
     };
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), show: None })
+    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), ..Outcome::default() })
 }
 
 pub(super) fn data_uri(files: &[PathBuf]) -> Result<Outcome> {
@@ -40,7 +44,7 @@ pub(super) fn data_uri(files: &[PathBuf]) -> Result<Outcome> {
         1 => fill(tr().base64_copied, human_size(text.len() as u64)),
         count => fill(tr().base64_many, count),
     };
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), show: None })
+    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), ..Outcome::default() })
 }
 
 pub(super) fn transfer(
@@ -85,8 +89,7 @@ pub(super) fn zip(files: &[PathBuf], progress: &Progress, storage: &Storage) -> 
         storage.discard(&target);
         return Err(error);
     }
-    let path = target.display().to_string();
-    Ok(Outcome { message: tr().zipped.into(), created: vec![target], clipboard: Some(path), show: None })
+    Ok(Outcome { message: tr().zip_ready.into(), created: vec![target], ..Outcome::default() })
 }
 
 fn write_zip(target: &Path, files: &[PathBuf], progress: &Progress) -> Result<()> {

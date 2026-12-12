@@ -19,6 +19,7 @@ use gpui::{prelude::*, *};
 use serde_json::Value;
 
 mod editor;
+mod saved;
 
 const PERCENT_TEXT: f32 = text::BODY;
 const LIST_CHROME: f32 = 238.;
@@ -462,8 +463,17 @@ impl Shelf {
             .iter()
             .map(|plugin| {
                 let custom = Custom::new(plugin.clone());
-                let mark = if self.has_action(&Slot::Custom(custom.id.clone())) { Mark::Added } else { Mark::Empty };
-                let tip = if plugin.description().is_empty() {
+                let count = self.tiles().plugin_tiles(plugin.id()).count();
+                let mark = if plugin.multiple_instances() {
+                    Mark::Count(count)
+                } else if count > 0 {
+                    Mark::Added
+                } else {
+                    Mark::Empty
+                };
+                let tip = if plugin.multiple_instances() {
+                    format!("{}\n{}", plugin.description(), tr().plugin_add_instance).trim().to_string()
+                } else if plugin.description().is_empty() {
                     tr().verb_run.to_string()
                 } else {
                     plugin.description().to_string()
@@ -565,6 +575,7 @@ impl Shelf {
                     .child(div().flex().flex_col().gap(rem(space::S)).children(grid(chips, CHIP_COLUMNS, space::S))),
             )
             .child(self.plugins_section(t, finder, cx))
+            .children(self.disabled_section(t, finder, cx))
             .child(section(t, tr().section_tiles).child(if rows.is_empty() {
                 div().py(rem(space::M)).text_color(t.faint).child(tr().no_actions)
             } else {

@@ -108,6 +108,11 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned())
 }
 
+pub(super) fn downloads() -> anyhow::Result<PathBuf> {
+    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) }?;
+    unsafe { take(path) }.map(PathBuf::from).ok_or_else(|| anyhow::anyhow!("Downloads"))
+}
+
 pub fn desktop() -> Option<PathBuf> {
     let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) };
     path.ok().and_then(|p| unsafe { take(p) }).map(PathBuf::from)

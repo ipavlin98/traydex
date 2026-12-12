@@ -62,7 +62,7 @@ pub(super) fn unpack(files: &[PathBuf], progress: &Progress, storage: &Storage) 
         message = format!("{message} · {}", fill(tr().skipped, skipped));
     }
     let show = (!unlocked.locked.is_empty()).then_some(Show::Password(unlocked.locked));
-    Ok(Outcome { message, created: unlocked.created, clipboard: None, show })
+    Ok(Outcome { message, created: unlocked.created, show, ..Outcome::default() })
 }
 
 pub fn unlock(archives: &[PathBuf], password: &str, progress: &Progress, storage: &Storage) -> Result<Unlocked> {
@@ -246,7 +246,7 @@ fn destination(archive: &Path, storage: &Storage) -> Result<PathBuf> {
             Err(error) => log::info!("{} isn't writable ({error}), unpacking to Traydex storage", parent.display()),
         }
     }
-    let target = storage.allocate(&name)?;
+    let target = storage.result_path(&name)?;
     fs::create_dir(&target)?;
     Ok(target)
 }

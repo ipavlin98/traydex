@@ -67,7 +67,8 @@ impl Shelf {
             });
         }
         let action = tile.and_then(|tile| self.tiles.get(tile)).cloned();
-        let action = action.unwrap_or_else(|| Action::new(Kind::Ytdlp(fetch)));
+        let mut action = action.unwrap_or_else(|| Action::new(Kind::Ytdlp(fetch)));
+        action.use_default(self.store.settings().tile_output);
         let (title, label) = (action.title(), action.job_label());
         let subject = Some(media.title.clone());
         log::info!("Downloading {}", media.url);
@@ -79,7 +80,11 @@ impl Shelf {
             JobKind::Page(SLOT),
             label,
             subject,
-            move |progress| actions::download_media(&media, &fetch, progress, &storage, &*services),
+            move |progress| {
+                let storage = action.result_storage(&storage, &*services)?;
+                let result = actions::download_media(&media, &fetch, progress, &storage, &*services)?;
+                action.deliver(result, &storage)
+            },
             move |shelf, id, ended, cx| match ended {
                 Ended::Finished(result) => shelf.finish(title, id, false, result, cx),
                 Ended::Stopped => log::info!("Download stopped"),

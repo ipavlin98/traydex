@@ -23,6 +23,57 @@ fn drop_on_tile_runs_the_action_and_adds_results(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn explicit_destination_alone_is_worth_restoring(cx: &mut TestAppContext) {
+    use crate::actions::Destination;
+    let mut h = open(cx, true);
+    let tile = h.tile(0);
+    h.act(|shelf, _, cx| {
+        shelf.set_destination(tile, Destination::Disk, cx);
+        shelf.remove_action(tile, cx);
+    });
+    let mut loaded = actions::Tiles::new(h.sandbox.storage());
+    loaded.load(&*h.fake).expect("reload");
+    assert_eq!(loaded.disabled().first().expect("saved choice").action.destination, Destination::Disk);
+    let restored = loaded.add(Action::new(actions::Kind::Zip)).expect("restore");
+    loaded.get_mut(restored).expect("tile").destination = Destination::Default;
+    loaded.remove(restored).expect("disable");
+    assert!(loaded.disabled().is_empty());
+}
+
+#[gpui::test]
+fn tile_results_follow_the_default_until_explicitly_overridden(cx: &mut TestAppContext) {
+    use crate::actions::Destination;
+    use crate::store::TileOutput;
+    let mut h = open(cx, true);
+    let tile = h.tile(0);
+    h.act(|shelf, _, cx| shelf.set_tile_output(TileOutput::Clipboard, cx));
+    assert_eq!(h.saved().settings().tile_output, TileOutput::Clipboard);
+    let first = h.sandbox.file("first.txt", "data");
+    h.act(|shelf, _, cx| shelf.perform(tile, Payload::Paths(vec![first]), cx));
+    assert!(h.titles().is_empty());
+    let path = h.sandbox.join("first.zip").display().to_string();
+    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()), Some(path.clone()));
+    let second = h.sandbox.file("second.txt", "data");
+    h.act(|shelf, _, cx| {
+        shelf.set_destination(tile, Destination::To(TileOutput::Shelf), cx);
+        shelf.set_tile_output(TileOutput::Both, cx);
+        shelf.perform(tile, Payload::Paths(vec![second]), cx);
+    });
+    assert_eq!(h.titles(), ["second.zip"]);
+    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()), Some(path));
+    let third = h.sandbox.file("third.txt", "data");
+    h.act(|shelf, _, cx| {
+        shelf.set_destination(tile, Destination::Default, cx);
+        shelf.perform(tile, Payload::Paths(vec![third]), cx);
+    });
+    assert_eq!(h.titles(), ["third.zip", "second.zip"]);
+    assert_eq!(
+        h.cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(h.sandbox.join("third.zip").display().to_string())
+    );
+}
+
+#[gpui::test]
 fn drop_on_empty_zone_goes_to_shelf_and_gaps_are_rejected(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.send(Event::Hover(true));
@@ -203,6 +254,42 @@ fn tiles_are_added_once_and_persisted(cx: &mut TestAppContext) {
     });
     assert!(h.read(|shelf| shelf.page() == Page::Edit
         && shelf.editor().is_some_and(|e| shelf.tiles.position(e.tile) == Some(defaults))));
+}
+
+#[gpui::test]
+fn disabled_servers_restore_individually_and_forgetting_requires_confirmation(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let server = |name: &str| {
+        actions::Kind::Upload(actions::Upload {
+            url: format!("https://{name}.example/upload"),
+            header: format!("Authorization: {name}"),
+            ..Default::default()
+        })
+    };
+    let first = add_tile(&mut h, server("first"));
+    let second = add_tile(&mut h, server("second"));
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Actions, cx);
+        shelf.remove_action(first, cx);
+        shelf.remove_action(second, cx);
+        shelf.ask_forget(first, cx);
+        shelf.cancel_confirm(cx);
+    });
+    h.act(|shelf, window, cx| shelf.restore_action(first, window, cx));
+    assert!(
+        saved_tiles(&h)
+            .iter()
+            .any(|a| matches!(&a.kind, actions::Kind::Upload(u) if u.header == "Authorization: first"))
+    );
+    h.act(|shelf, window, cx| {
+        shelf.leave_editor(cx);
+        shelf.ask_forget(second, cx);
+        shelf.confirm(window, cx);
+    });
+    let mut loaded = actions::Tiles::new(h.sandbox.storage());
+    loaded.load(&*h.fake).expect("reload");
+    assert!(loaded.disabled().is_empty());
+    assert_eq!(loaded.actions().filter(|tile| matches!(tile.action.kind, actions::Kind::Upload(_))).count(), 1);
 }
 
 #[gpui::test]

@@ -305,10 +305,19 @@ over at 2 MB, and four previous files are kept. The *Logging* section of Setting
 The page with the lightning icon in the title bar lists your tiles and has the *Add a tile* buttons. First come
 folder (picked in the standard dialog), program, web search and custom server, which can be added as many times as
 you like; then ZIP, JPEG, PNG and the rest, one of each. An added tile is highlighted in that list: single tiles get
-a check mark (clicking again removes the tile), repeatable ones show how many you've added. Imgur, search and custom
+a check mark (clicking again disables the tile), repeatable ones show how many you've added. Imgur, search and custom
 server tiles open their settings right away, with the caret in the field that needs filling; GIF downloads ffmpeg
 (~100 MB, the gyan.dev build) into `%LOCALAPPDATA%\Traydex\tools` the first time it's added, unless ffmpeg is in
 `PATH`.
+
+Tiles with default settings are omitted from recovery, including old entries and tiles reset to defaults.
+Disabling a customized tile keeps its settings, including API keys, in the same `actions.json` file with `disabled: true`.
+Disabled tiles do not count toward the limit. Re-enabling a single tile or plugin restores its settings.
+Choosing the same folder, program or search engine when adding a tile also restores its saved configuration.
+Under *Disabled tiles*, click a saved configuration to restore it and open its editor. Use this for a specific
+upload server, since adding a new server starts with a blank address and no credentials. The trash button in this
+section deletes the saved configuration after confirmation. Resetting all settings also clears disabled tiles,
+and uninstalling a plugin clears its tile settings.
 
 Clicking a tile in the list opens its settings: the name, keys and addresses are entered right in Traydex and saved
 immediately, and secret keys are masked. Here you also choose whether a folder tile moves or copies, and which
@@ -323,9 +332,23 @@ same place and successes (for example, "Text copied · 245 chars") as a green ch
 click dismisses it. On other pages the message appears as a bar above the bottom strips instead; a click on the bar
 dismisses it too. Text and images from a browser are saved
 to a file before the action. Results (an archive, converted and compressed images, a GIF, a PDF) appear next to the
-original and are added to the shelf. The archive path and links to uploaded files are copied to the clipboard. If the
+original. If the
 panel is already hidden, the result is shown as a system notification. The search tile hides the panel right away
 (unless it's pinned) and reports only errors.
+
+*Settings → Tile results* controls Download video, ZIP, Extract, JPEG, PNG, GIF, Compress, PDF,
+File path, Base64, OCR, Imgur, custom uploads and
+plugins that declare text results. Choose *Shelf* (initial setting), *Clipboard* or *Shelf and clipboard*.
+The setting is stored as `tile_output` in the shelf settings. A tile set to *Default* follows later changes.
+Choosing a specific destination in the tile editor overrides the global setting until you select *Default* again.
+The optional `destination` field in `actions.json` accepts `shelf`, `clipboard`, `both` or `default`.
+
+File actions always write their results to disk. The clipboard receives file or folder paths, one per line.
+*Disk only* (`disk`) skips both destinations. Without a shelf card, downloads go to a new folder under
+*Downloads → Traydex*. Other file actions save beside the source when possible and use *Downloads → Traydex*
+for shelf inputs or when the source folder is read-only. This keeps paths valid after startup cleanup.
+File path and Base64 produce text, just like OCR and uploaded links. File hash has its own automatic copy choice of Off, SHA-256 or MD5. Both hashes remain
+available to copy manually on the result page.
 
 By default the panel has these tiles: copy to the Desktop, ZIP, PNG and Google search. *Reset all settings* at the
 end of Settings restores the theme, language, behavior, tiles, window position and size; the shelf keeps its items.
@@ -339,14 +362,14 @@ becomes active again. If the file is corrupted, a copy is kept as `actions.broke
 | `unpack` | — | Extracts ZIP, 7z, RAR, TAR and other archives next to them |
 | `jpeg`, `png` | — | Converts images; transparency becomes white in JPEG |
 | `gif` | — | Makes a GIF from a video with ffmpeg |
-| `copy_path` | — | Copies the full paths of dropped files and folders to the clipboard, one per line |
+| `copy_path` | — | Returns the full paths of dropped files and folders, one per line |
 | `imgur` | `client_id` | Uploads an image to Imgur |
 | `phone` | — | Shows a QR code with a link to the dropped files on the local network: the phone camera opens the link, images, video, PDF and text are shown in the browser, everything else is downloaded. Several files get a list page; folders aren't served. The link is random and works while the QR screen is open (started downloads finish). The phone must be on the same network; on first use Windows asks for a firewall permission |
 | `upload` | `url`, `field`, `header`, `link`, `form` | Sends the file as a `multipart/form-data` form; `link` is a JSON pointer to the link in the response, without it the whole response is the link; `form` holds extra form fields and can be set only in the file |
 | `run` | `program` | Runs an `.exe`, `.bat`, `.cmd` or `.ps1` with the file paths as arguments; the working folder is the folder of the first file |
-| `data_uri` | — | Copies the file as a `data:<type>;base64,…` string for HTML and CSS (SVG, PNG, fonts and so on, up to 10 MB); several files give one line each |
-| `hash` | `algorithm`, `virustotal` | Computes SHA-256 and MD5, copies the chosen one (`sha256` or `md5`) and shows both on a result page with copy buttons; for several files the clipboard gets "hash  name" lines. With a VirusTotal key it checks the file by its SHA-256 only, without uploading it: "no threats 0/70", "threats found 5/70" with a link to the report, or "hasn't seen this file yet". The key is passed to `curl` through stdin and isn't visible in the process list |
-| `ocr` | `language`, a language tag (`en-US`, `ru`…), optional | Recognizes text in images and scanned PDFs (up to 100 pages) with the OCR built into Windows and puts it on the clipboard. The language is picked in the tile settings among those installed in Windows; without a choice, the first Windows profile language with recognition installed is used; small images are upscaled, transparent ones get a white background |
+| `data_uri` | — | Encodes the file as a `data:<type>;base64,…` string for HTML and CSS (SVG, PNG, fonts and so on, up to 10 MB); several files give one line each |
+| `hash` | `algorithm`, `virustotal`, `skip_clipboard` | Computes SHA-256 and MD5, optionally copies the chosen one (`sha256` or `md5`) and shows both on a result page with copy buttons; for several files the clipboard gets "hash  name" lines. With a VirusTotal key it checks the file by its SHA-256 only, without uploading it: "no threats 0/70", "threats found 5/70" with a link to the report, or "hasn't seen this file yet". The key is passed to `curl` through stdin and isn't visible in the process list |
+| `ocr` | `language`, a language tag (`en-US`, `ru`…), optional | Recognizes text in images and scanned PDFs (up to 100 pages) with the OCR built into Windows. The language is picked in the tile settings among those installed in Windows; without a choice, the first Windows profile language with recognition installed is used; small images are upscaled, transparent ones get a white background |
 | `compress` | `format` | Makes a lighter copy `name-min.jpg` (MozJPEG, quality 80, progressive) or `name-min.webp` (WebP 80, keeps transparency) next to the original. The long side is reduced to 2560 px and EXIF rotation is applied. If the copy isn't smaller than the original, it isn't created |
 | `pdf` | — | Joins images and text files (`txt`, `md`, `log`, `csv`, `json`, `xml`, `ini`, `yaml`) into one A4 PDF in name order: an image becomes a page with 1 cm margins, JPEG goes in without re-encoding; text becomes pages with embedded Arial that can be selected and searched. One file gives `name.pdf`, several give `Document.pdf` |
 | `rename` | — | Opens a page to pick a rule for dropped files and folders from disk: *Date and number* (`2026-10-11_01.jpg`, the date taken from a name like `IMG_20261011` or from the modification time), *Name and number*, *Transliteration* and *For the web* (Latin, lowercase, hyphens). A preview of the new names is at the bottom. Taken names get " (2)", cards on the shelf follow the new paths; on error, files already renamed are renamed back |
@@ -363,6 +386,12 @@ minute, and files over the limit are marked "request limit reached".
 
 A plugin is your own tile backed by a script. How to write, pack and install one is described in
 [plugins.md](plugins.md).
+
+By default, reinstalling a plugin opens its existing tile. If the author enables `multiple_instances`, each
+installation adds a tile with fresh defaults. You can also click the plugin under *Plugins* to add one. The
+counter shows how many tiles use it. The usual 36-tile limit applies. Give tiles descriptive names to tell
+different prompts or accounts apart. Removing a tile affects only that tile. Uninstalling the plugin removes
+all its tiles and their settings after confirmation.
 
 ## Explorer context menu
 

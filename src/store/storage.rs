@@ -14,11 +14,12 @@ pub fn id() -> String {
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Storage {
     root: PathBuf,
+    exports: Option<PathBuf>,
 }
 
 impl Storage {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self { root, exports: None }
     }
 
     pub fn root(&self) -> &Path {
@@ -72,6 +73,18 @@ impl Storage {
 
     pub fn owned(&self, path: &Path) -> bool {
         self.slot(path).is_some()
+    }
+
+    pub fn exporting_to(&self, folder: PathBuf) -> Self {
+        Self { root: self.root.clone(), exports: Some(folder) }
+    }
+
+    pub fn result_path(&self, name: &str) -> io::Result<PathBuf> {
+        let Some(folder) = &self.exports else {
+            return self.allocate(name);
+        };
+        fs::create_dir_all(folder)?;
+        Ok(super::vacant(folder.join(name)))
     }
 
     pub fn allocate(&self, name: &str) -> io::Result<PathBuf> {

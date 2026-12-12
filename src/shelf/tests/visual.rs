@@ -106,6 +106,7 @@ fn plant_long_plugins(store: &Store) {
             "name": format!("{LONG_NAME} {id}"),
             "description": format!("{LONG_NAME} {LONG_NAME}"),
             "entry": "main.ps1",
+            "text_result": true,
             "settings": [
                 {"key": "token", "label": format!("{LONG_NAME} token"), "type": "secret"},
                 {"key": "keep", "label": format!("{LONG_NAME} {LONG_NAME}"), "type": "toggle"},
@@ -312,7 +313,13 @@ fn prepare(h: &mut Harness, scene: Scene) {
             shelf.toggle_page(Page::Settings, cx);
             shelf.toggle_picker(Paint::Accent, cx);
         }),
-        Scene::Actions => h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx)),
+        Scene::Actions => {
+            let hash = add_tile(h, hash_tile());
+            h.act(|shelf, _, cx| {
+                shelf.remove_action(hash, cx);
+                shelf.toggle_page(Page::Actions, cx);
+            });
+        }
         Scene::FullActions => {
             fill_with_long_names(h);
             h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
@@ -322,7 +329,7 @@ fn prepare(h: &mut Harness, scene: Scene) {
             h.send(Event::Hover(true));
         }
         Scene::Editor => {
-            let first = h.tile(0);
+            let first = h.tile_of(|kind| matches!(kind, actions::Kind::Zip)).expect("ZIP tile");
             h.act(|shelf, window, cx| {
                 shelf.toggle_page(Page::Actions, cx);
                 shelf.open_editor(first, Some(Field::Name), window, cx);
@@ -680,6 +687,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                         "brand",
                         "language",
                         "tile-input",
+                        "tile-output",
                         "check-updates",
                         "watch-folder",
                         "watched:0",
@@ -705,6 +713,12 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::Actions | Scene::FullActions => {
             check.in_window("actions-page", false);
+            if matches!(scene, Scene::Actions) {
+                check.in_window("disabled-tiles", false);
+                check.inside("chip:restore:0", "disabled-tiles", true);
+                check.inside("forget-tile:0", "chip:restore:0", true);
+                check.apart(&names(["plugins", "disabled-tiles", "action-row:0"], ""));
+            }
             check.in_window("status-bar", true);
             check.at_bottom("status-bar");
             let rows = check.present(names(0..actions::MAX_TILES, "action-row:"));
@@ -752,12 +766,13 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::Editor => {
             check.in_window("editor-page", false);
-            let parts = ["back", "field:0", "field:1", "icon-only", "save-action", "delete-action"];
+            let parts = ["back", "field:0", "field:1", "icon-only", "destination-row", "save-action", "delete-action"];
             for part in parts {
                 check.in_window(part, false);
             }
             check.apart(&names(parts, ""));
             check.inside("switch:icon-only", "icon-only", true);
+            check.inside("tile-destination", "destination-row", true);
         }
         Scene::Share | Scene::SharePending => {
             check.in_window("share-page", false);
@@ -875,7 +890,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::VideoEditor => {
             check.in_window("editor-page", false);
-            let parts: Vec<String> = names(["field:0"], "")
+            let parts: Vec<String> = names(["field:0", "destination-row"], "")
                 .into_iter()
                 .chain([Tool::YtDlp, Tool::Ffmpeg, Tool::Deno].map(|tool| format!("tool:{}", tool.name())))
                 .chain(names(["save-action", "delete-action"], ""))
@@ -909,7 +924,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::HashEditor => {
             check.in_window("editor-page", false);
-            let parts = names(["back", "field:0", "field:1", "save-action", "delete-action"], "");
+            let parts = names(["back", "field:0", "field:1", "hash-copy", "save-action", "delete-action"], "");
             for part in &parts {
                 check.in_window(part, false);
             }
@@ -917,7 +932,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::PluginEditor => {
             check.in_window("editor-page", false);
-            let mut parts = names(["field:0", "plugin-about"], "");
+            let mut parts = names(["field:0", "destination-row", "plugin-about"], "");
             parts.extend(names(0..4, "setting:"));
             parts.extend(names(["plugin-status", "save-action", "delete-action"], ""));
             for part in &parts {

@@ -83,12 +83,18 @@ During a drag, the shelf shows action tiles. A photo dropped on *Compress* gets 
 images dropped on *To PDF* become one document. Progress is shown in the title bar, and the result is added to the
 shelf.
 
+In Settings, choose where tile results go by default. The shelf is selected initially. You can also
+choose the clipboard or both, and override the choice for individual tiles. File actions copy paths.
+Downloads without a shelf card go to *Downloads → Traydex*. File path and Base64 follow the same text options as OCR.
+
 ### Tile setup
 
 <img src="docs/media/tiles.webp" alt="Adding and reordering quick action tiles" width="100%">
 
 Choose which tiles to show, change their order and configure each one: target folder, search engine, upload server
 and so on. All available actions are listed [below](#quick-actions).
+
+Only tiles with custom settings or saved credentials appear in the recovery list. Re-enable it or choose a saved configuration under *Disabled tiles*.
 
 <table>
 <tr>
@@ -130,7 +136,7 @@ layout.<br><br>
 
 <img src="docs/media/ocr.webp" alt="Recognizing text from a screenshot" width="100%">
 
-Drop a screenshot, a photo or a scanned PDF on *Recognize text* to copy its text. It uses the OCR built into
+Drop a screenshot, a photo or a scanned PDF on *Recognize text* to extract its text. It uses the OCR built into
 Windows and works offline.<br><br>
 
 </td>
@@ -174,14 +180,14 @@ ones included. A card goes away when its file is deleted or moved; a card you re
 | ZIP archive, Extract | Packs files into a ZIP; extracts ZIP, 7z, RAR, TAR and other archives |
 | To JPEG, To PNG, Compress photos | Converts images or makes a smaller copy (MozJPEG or WebP) |
 | To PDF | Joins images and text files into one PDF |
-| Recognize text | Copies text from screenshots, photos and scanned PDFs |
+| Recognize text | Extracts text from screenshots, photos and scanned PDFs |
 | QR code, To phone | Shows text as a QR code; shares files with a phone over Wi-Fi |
 | Rename | Renames files by a rule: date and number, custom name, transliteration, web-friendly names |
 | Web search | Searches text, file names or images in Google, Bing, Yandex, DuckDuckGo, YouTube or a custom engine |
-| Imgur, Custom server | Uploads a file and copies the link |
+| Imgur, Custom server | Uploads a file and returns a link |
 | File hash | SHA-256 and MD5, with an optional VirusTotal check |
 | Video to GIF, Download video | Converts a video to GIF; downloads a video by link (ffmpeg / yt-dlp are downloaded on first use) |
-| Copy path, Base64 | Copies full file paths, or a file as a `data:` URI |
+| File path, Base64 | Returns full file paths, or a file as a `data:` URI |
 | Program | Passes files to any program or script |
 | Plugins | Custom tiles in PowerShell, Python, `.bat` or `.exe` ([documentation](docs/plugins.md)) |
 
@@ -235,6 +241,9 @@ A plugin is a tile backed by your own script in PowerShell, Python, `.bat` or an
 pack the folder as `.tdx` and drop it on Traydex to install. See [docs/plugins.md](docs/plugins.md) and the examples
 in [examples/plugins](examples/plugins). The complete description of every feature is in the
 [manual](docs/manual.md).
+
+If the author enables `"multiple_instances": true` in `action.json`, drop the same bundle again or click the plugin
+under *Plugins* to add another tile with its own settings.
 
 ## Contributing
 

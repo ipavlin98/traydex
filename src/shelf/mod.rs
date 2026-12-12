@@ -362,6 +362,7 @@ impl Shelf {
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.confirming.take() {
             Some(Confirm::Clear) => self.clear(cx),
+            Some(Confirm::Forget(id)) => self.forget_action(id, cx),
             Some(Confirm::Reset) => self.reset_settings(cx),
             Some(Confirm::Uninstall(id)) => self.uninstall_plugin(&id, cx),
             Some(Confirm::Update(release)) => self.install_update(release, cx),

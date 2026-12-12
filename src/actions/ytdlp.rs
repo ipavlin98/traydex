@@ -447,32 +447,35 @@ pub fn download_media(
     system: &dyn Services,
 ) -> Result<Outcome> {
     let kit = Kit::require(storage, system)?;
-    let folder = storage.allocate(&readable_name(&media.title, "media"))?;
+    let folder = storage.result_path(&readable_name(&media.title, "media"))?;
     let args = arguments(media, fetch);
-    let saved = fs::create_dir_all(&folder).map_err(anyhow::Error::from).and_then(|()| {
-        signed_in(&media.url, media.browser, system, |browser| {
-            let mut reached = 0f32;
-            let mut command = kit.command(browser);
-            command.args(&args).arg("-P").arg(&folder).arg(&media.url);
-            let output = system.stream(&mut command, None, progress, &mut |line| {
-                if let Some(fraction) = fraction(line) {
-                    reached = reached.max(fraction);
-                    progress.update(|stage| stage.fraction = Some(reached));
-                }
-            })?;
-            let files = finished(&folder)?;
-            Ok(if files.is_empty() { attempt(&output) } else { Attempt::Done(files) })
-        })
+    fs::create_dir(&folder)?;
+    let saved = signed_in(&media.url, media.browser, system, |browser| {
+        let mut reached = 0f32;
+        let mut command = kit.command(browser);
+        command.args(&args).arg("-P").arg(&folder).arg(&media.url);
+        let output = system.stream(&mut command, None, progress, &mut |line| {
+            if let Some(fraction) = fraction(line) {
+                reached = reached.max(fraction);
+                progress.update(|stage| stage.fraction = Some(reached));
+            }
+        })?;
+        let files = finished(&folder)?;
+        Ok(if files.is_empty() { attempt(&output) } else { Attempt::Done(files) })
     });
     let mut files = match saved {
         Ok((files, _)) => files,
         Err(error) => {
-            storage.release(&folder);
+            if storage.owned(&folder) {
+                storage.release(&folder);
+            } else if let Err(cleanup) = fs::remove_dir_all(&folder) {
+                log::warn!("Failed to clean up {}: {cleanup}", folder.display());
+            }
             return Err(error);
         }
     };
     by_name(&mut files);
-    Ok(Outcome { message: fill(tr().converted, files.len()), created: files, clipboard: None, show: None })
+    Ok(Outcome { message: fill(tr().converted, files.len()), created: files, ..Outcome::default() })
 }
 
 #[cfg(test)]

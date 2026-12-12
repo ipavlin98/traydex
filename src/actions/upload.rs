@@ -35,6 +35,7 @@ pub(super) fn publish(
     files: &[PathBuf],
     progress: &Progress,
     accepts: Accepts,
+    destination: super::Destination,
     send: impl Fn(&Path) -> Result<String>,
 ) -> Result<Outcome> {
     let suitable: Vec<&PathBuf> = files.iter().filter(|file| file.is_file() && (accepts.kind)(file)).collect();
@@ -62,11 +63,12 @@ pub(super) fn publish(
     if links.is_empty() {
         return Err(failure.unwrap_or_else(|| anyhow!(accepts.wrong)));
     }
-    let mut message = tr().link_copied.to_string();
+    let mut message =
+        if destination.output().clipboard() { tr().link_copied } else { tr().result_on_shelf }.to_string();
     if skipped > 0 {
         message = format!("{message} · {}", fill(tr().skipped, skipped));
     }
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(links.join("\r\n")), show: None })
+    Ok(Outcome { message, created: Vec::new(), clipboard: Some(links.join("\r\n")), ..Outcome::default() })
 }
 
 pub fn curl_failure(code: Option<i32>, stderr: &[u8]) -> String {

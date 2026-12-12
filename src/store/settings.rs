@@ -41,6 +41,27 @@ impl ShakeLevel {
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileOutput {
+    #[default]
+    Shelf,
+    Clipboard,
+    Both,
+}
+
+impl TileOutput {
+    pub const ALL: [Self; 3] = [Self::Shelf, Self::Clipboard, Self::Both];
+
+    pub fn shelf(self) -> bool {
+        self != Self::Clipboard
+    }
+
+    pub fn clipboard(self) -> bool {
+        self != Self::Shelf
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TileInput {
     #[default]
     Clipboard,
@@ -124,6 +145,7 @@ preferences! {
     CornerDrag => corner_drag,
     NearCursor => near_cursor,
     TileInput => tile_input,
+    TileOutput => tile_output,
     Autostart => autostart,
     TrayIcon => tray_icon,
     ContextMenu => context_menu,
@@ -166,6 +188,7 @@ pub struct Settings {
     pub corner_drag: bool,
     pub near_cursor: bool,
     pub tile_input: TileInput,
+    pub tile_output: TileOutput,
     pub brand: Brand,
     pub position: Option<(i32, i32)>,
     pub size: Option<(f32, f32)>,
@@ -199,6 +222,7 @@ impl Default for Settings {
             corner_drag: false,
             near_cursor: false,
             tile_input: TileInput::default(),
+            tile_output: TileOutput::default(),
             brand: Brand::default(),
             position: None,
             size: None,
@@ -242,6 +266,7 @@ impl Settings {
             | Preference::Automatic
             | Preference::HotCorner
             | Preference::TileInput
+            | Preference::TileOutput
             | Preference::Autostart
             | Preference::TrayIcon
             | Preference::ContextMenu
