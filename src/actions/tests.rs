@@ -689,16 +689,31 @@ fn tiles_accept_only_drags_they_can_process() {
 }
 
 #[test]
+fn path_and_base64_can_go_to_the_shelf_without_touching_the_clipboard() {
+    let bench = Bench::new();
+    let file = bench.sandbox.file("note.txt", "hi");
+    for (kind, expected) in [
+        (Kind::CopyPath, file.display().to_string()),
+        (Kind::DataUri, "data:text/plain;charset=utf-8;base64,aGk=".into()),
+    ] {
+        let result = bench.run(kind, bench.paths(&[&file])).expect("text result");
+        assert!(result.clipboard.is_none());
+        assert_eq!(result.text.expect("shelf").text, Some(expected));
+        assert_eq!(result.message, tr().result_on_shelf);
+    }
+}
+
+#[test]
 fn copy_path_needs_files_on_disk() {
     let bench = Bench::new();
     assert_eq!(error(bench.run(Kind::CopyPath, Payload::Text("x".into()))), tr().needs_disk_files);
     assert_eq!(bench.content(), 0);
     let one = bench.sandbox.file("a b.txt", "x");
     let two = bench.sandbox.folder("Папка");
-    let single = bench.run(Kind::CopyPath, bench.paths(&[&one])).expect("single");
+    let single = bench.to_clipboard(Kind::CopyPath, bench.paths(&[&one])).expect("single");
     assert_eq!(single.clipboard.as_deref(), Some(one.to_string_lossy().as_ref()));
     assert_eq!(single.message, tr().path_copied);
-    let both = bench.run(Kind::CopyPath, bench.paths(&[&one, &two])).expect("both");
+    let both = bench.to_clipboard(Kind::CopyPath, bench.paths(&[&one, &two])).expect("both");
     assert_eq!(both.clipboard, Some(format!("{}\r\n{}", one.display(), two.display())));
     assert_eq!(both.message, fill(tr().paths_copied, 2));
 }
@@ -929,6 +944,19 @@ fn failed_zip_removes_partial_archive() {
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "zip"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn archive_without_a_card_survives_storage_cleanup() {
+    let bench = Bench::new();
+    let stored = save_virtual(&bench.storage, "note.txt", b"x").expect("virtual");
+    let existing = bench.sandbox.file("Downloads/Traydex/note.zip", "original");
+    let result = bench.to_clipboard(Kind::Zip, bench.paths(&[&stored])).expect("archive");
+    assert!(result.created.is_empty());
+    let path = PathBuf::from(result.clipboard.expect("archive path"));
+    bench.storage.collect(&[]);
+    assert!(path.is_file());
+    assert_eq!(fs::read_to_string(existing).expect("existing archive"), "original");
 }
 
 #[test]
@@ -1320,16 +1348,16 @@ fn data_uri_carries_the_media_type_and_contents() {
     let bench = Bench::new();
     let svg = bench.sandbox.file("icons/logo мой.svg", "<svg/>");
     let note = bench.sandbox.file("note.txt", "hi");
-    let outcome = bench.run(Kind::DataUri, bench.paths(&[&svg])).expect("svg");
+    let outcome = bench.to_clipboard(Kind::DataUri, bench.paths(&[&svg])).expect("svg");
     assert_eq!(outcome.clipboard.as_deref(), Some("data:image/svg+xml;base64,PHN2Zy8+"));
     assert!(outcome.created.is_empty());
-    let both = bench.run(Kind::DataUri, bench.paths(&[&svg, &note])).expect("both");
+    let both = bench.to_clipboard(Kind::DataUri, bench.paths(&[&svg, &note])).expect("both");
     assert_eq!(
         both.clipboard.as_deref(),
         Some("data:image/svg+xml;base64,PHN2Zy8+\r\ndata:text/plain;charset=utf-8;base64,aGk=")
     );
     assert_eq!(both.message, fill(tr().base64_many, 2));
-    let pasted = bench.run(Kind::DataUri, Payload::Image(ImageData::Png(png(1, 1)))).expect("image");
+    let pasted = bench.to_clipboard(Kind::DataUri, Payload::Image(ImageData::Png(png(1, 1)))).expect("image");
     assert!(pasted.clipboard.expect("uri").starts_with("data:image/png;base64,iVBORw0KGgo"));
 }
 
@@ -1337,13 +1365,13 @@ fn data_uri_carries_the_media_type_and_contents() {
 fn data_uri_refuses_folders_and_huge_files() {
     let bench = Bench::new();
     let folder = bench.sandbox.folder("Folder");
-    assert_eq!(error(bench.run(Kind::DataUri, bench.paths(&[&folder]))), tr().needs_file_input);
+    assert_eq!(error(bench.to_clipboard(Kind::DataUri, bench.paths(&[&folder]))), tr().needs_file_input);
     let huge = bench.sandbox.join("huge.bin");
     File::create(&huge).expect("file").set_len(10 * 1024 * 1024 + 1).expect("size");
-    assert_eq!(error(bench.run(Kind::DataUri, bench.paths(&[&huge]))), fill(tr().base64_too_big, "huge.bin"));
+    assert_eq!(error(bench.to_clipboard(Kind::DataUri, bench.paths(&[&huge]))), fill(tr().base64_too_big, "huge.bin"));
     let limit = bench.sandbox.join("limit.bin");
     File::create(&limit).expect("file").set_len(10 * 1024 * 1024).expect("size");
-    assert!(bench.run(Kind::DataUri, bench.paths(&[&limit])).is_ok());
+    assert!(bench.to_clipboard(Kind::DataUri, bench.paths(&[&limit])).is_ok());
 }
 
 #[test]

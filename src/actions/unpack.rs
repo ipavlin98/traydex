@@ -246,7 +246,7 @@ fn destination(archive: &Path, storage: &Storage) -> Result<PathBuf> {
             Err(error) => log::info!("{} isn't writable ({error}), unpacking to Traydex storage", parent.display()),
         }
     }
-    let target = storage.allocate(&name)?;
+    let target = storage.result_path(&name)?;
     fs::create_dir(&target)?;
     Ok(target)
 }

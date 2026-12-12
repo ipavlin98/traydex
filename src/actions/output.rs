@@ -65,6 +65,19 @@ impl Action {
         }
     }
 
+    pub fn result_storage<'a>(
+        &self,
+        storage: &'a Storage,
+        system: &dyn crate::system::Services,
+    ) -> Result<std::borrow::Cow<'a, Storage>> {
+        if self.output_kind() == OutputKind::Files
+            && (self.destination == Destination::Disk || !self.destination.output().shelf())
+        {
+            return Ok(std::borrow::Cow::Owned(storage.exporting_to(system.downloads_folder()?.join("Traydex"))));
+        }
+        Ok(std::borrow::Cow::Borrowed(storage))
+    }
+
     pub fn deliver(&self, mut outcome: Outcome, storage: &Storage) -> Result<Outcome> {
         let output = self.destination.output();
         match self.output_kind() {
@@ -77,7 +90,7 @@ impl Action {
                     }
                 }
                 if !output.shelf() || self.destination == Destination::Disk {
-                    outcome.created.retain(|path| storage.owned(path));
+                    outcome.created.clear();
                 }
             }
             OutputKind::Text => {
@@ -92,7 +105,7 @@ impl Action {
                 }
                 if !output.clipboard() {
                     outcome.clipboard = None;
-                    if matches!(self.kind, Kind::Ocr { .. })
+                    if matches!(self.kind, Kind::Ocr { .. } | Kind::CopyPath | Kind::DataUri)
                         || matches!(&self.kind, Kind::Custom(custom) if custom.legacy_shelf())
                     {
                         outcome.message = tr().result_on_shelf.into();

@@ -272,6 +272,7 @@ pub struct State {
     pub serve_error: Option<String>,
     pub search_path: Option<OsString>,
     pub temp: PathBuf,
+    pub downloads: PathBuf,
     pub recognized: VecDeque<Result<String>>,
     pub scanned: Vec<RgbaImage>,
     pub read_in: Vec<String>,
@@ -328,6 +329,7 @@ impl Fake {
                 serve_error: None,
                 search_path: Some(OsString::new()),
                 temp,
+                downloads: sandbox.join("Downloads"),
                 recognized: VecDeque::new(),
                 scanned: Vec::new(),
                 read_in: Vec::new(),
@@ -587,6 +589,10 @@ impl Services for Fake {
 
     fn display_name(&self, path: &Path) -> String {
         format!("Shown {}", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
+    }
+
+    fn downloads_folder(&self) -> Result<PathBuf> {
+        Ok(self.state().downloads.clone())
     }
 
     fn desktop_folder(&self) -> Option<PathBuf> {

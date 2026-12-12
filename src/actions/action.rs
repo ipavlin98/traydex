@@ -304,7 +304,9 @@ impl Kind {
                 .output(OutputKind::Files)
                 .tools(&[Tool::Ffmpeg])
                 .takes(Takes::Files(video::is_video)),
-            Kind::CopyPath => Spec::new("link", |s| s.verb_path, |s| s.job_path).takes(Takes::Disk),
+            Kind::CopyPath => {
+                Spec::new("link", |s| s.verb_path, |s| s.job_path).output(OutputKind::Text).takes(Takes::Disk)
+            }
             Kind::Phone => Spec::new("smartphone", |s| s.verb_phone, |s| s.job_phone).titled().takes(ANY_FILE),
             Kind::Imgur { .. } => Spec::new("upload", |s| s.verb_upload, |s| s.job_upload)
                 .output(OutputKind::Text)
@@ -324,7 +326,9 @@ impl Kind {
                     BASIC_FIELDS
                 },
             ),
-            Kind::DataUri => Spec::new("code", |s| s.verb_base64, |s| s.job_base64).titled().takes(ANY_FILE),
+            Kind::DataUri => {
+                Spec::new("code", |s| s.verb_base64, |s| s.job_base64).output(OutputKind::Text).titled().takes(ANY_FILE)
+            }
             Kind::Hash { .. } => Spec::new("hash", |s| s.verb_hash, |s| s.job_hash)
                 .fields(&[Field::Name, Field::Description, Field::ApiKey])
                 .takes(ANY_FILE),
@@ -343,6 +347,7 @@ impl Kind {
             Kind::Rename => Spec::new("rename", |s| s.verb_rename, |s| s.job_rename).takes(Takes::Disk),
             Kind::Qr => Spec::new("qr", |s| s.verb_qr, |s| s.job_qr).takes(Takes::Files(textual)),
             Kind::Ytdlp(_) => Spec::new("video", |s| s.verb_ytdlp, |s| s.job_ytdlp)
+                .output(OutputKind::Files)
                 .tools(&[Tool::YtDlp, Tool::Ffmpeg, Tool::Deno])
                 .takes(Takes::Files(textual)),
             Kind::Custom(custom) => Spec::new("puzzle", |s| s.verb_run, |s| s.job_plugin)

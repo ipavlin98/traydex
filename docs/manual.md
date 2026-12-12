@@ -335,16 +335,18 @@ original. If the
 panel is already hidden, the result is shown as a system notification. The search tile hides the panel right away
 (unless it's pinned) and reports only errors.
 
-*Settings → Tile results* controls ZIP, Extract, JPEG, PNG, GIF, Compress, PDF, OCR, Imgur, custom uploads and
+*Settings → Tile results* controls Download video, ZIP, Extract, JPEG, PNG, GIF, Compress, PDF,
+File path, Base64, OCR, Imgur, custom uploads and
 plugins that declare text results. Choose *Shelf* (initial setting), *Clipboard* or *Shelf and clipboard*.
 The setting is stored as `tile_output` in the shelf settings. A tile set to *Default* follows later changes.
 Choosing a specific destination in the tile editor overrides the global setting until you select *Default* again.
 The optional `destination` field in `actions.json` accepts `shelf`, `clipboard`, `both` or `default`.
 
 File actions always write their results to disk. The clipboard receives file or folder paths, one per line.
-*Disk only* (`disk`) skips both destinations for external files. Files stored only in Traydex keep their cards
-so startup cleanup won't delete them. Text and links go directly to the chosen destinations. Copy path and
-Base64 always copy. File hash has its own automatic copy choice of Off, SHA-256 or MD5. Both hashes remain
+*Disk only* (`disk`) skips both destinations. Without a shelf card, downloads go to a new folder under
+*Downloads → Traydex*. Other file actions save beside the source when possible and use *Downloads → Traydex*
+for shelf inputs or when the source folder is read-only. This keeps paths valid after startup cleanup.
+File path and Base64 produce text, just like OCR and uploaded links. File hash has its own automatic copy choice of Off, SHA-256 or MD5. Both hashes remain
 available to copy manually on the result page.
 
 By default the panel has these tiles: copy to the Desktop, ZIP, PNG and Google search. *Reset all settings* at the
@@ -359,12 +361,12 @@ becomes active again. If the file is corrupted, a copy is kept as `actions.broke
 | `unpack` | — | Extracts ZIP, 7z, RAR, TAR and other archives next to them |
 | `jpeg`, `png` | — | Converts images; transparency becomes white in JPEG |
 | `gif` | — | Makes a GIF from a video with ffmpeg |
-| `copy_path` | — | Copies the full paths of dropped files and folders to the clipboard, one per line |
+| `copy_path` | — | Returns the full paths of dropped files and folders, one per line |
 | `imgur` | `client_id` | Uploads an image to Imgur |
 | `phone` | — | Shows a QR code with a link to the dropped files on the local network: the phone camera opens the link, images, video, PDF and text are shown in the browser, everything else is downloaded. Several files get a list page; folders aren't served. The link is random and works while the QR screen is open (started downloads finish). The phone must be on the same network; on first use Windows asks for a firewall permission |
 | `upload` | `url`, `field`, `header`, `link`, `form` | Sends the file as a `multipart/form-data` form; `link` is a JSON pointer to the link in the response, without it the whole response is the link; `form` holds extra form fields and can be set only in the file |
 | `run` | `program` | Runs an `.exe`, `.bat`, `.cmd` or `.ps1` with the file paths as arguments; the working folder is the folder of the first file |
-| `data_uri` | — | Copies the file as a `data:<type>;base64,…` string for HTML and CSS (SVG, PNG, fonts and so on, up to 10 MB); several files give one line each |
+| `data_uri` | — | Encodes the file as a `data:<type>;base64,…` string for HTML and CSS (SVG, PNG, fonts and so on, up to 10 MB); several files give one line each |
 | `hash` | `algorithm`, `virustotal`, `skip_clipboard` | Computes SHA-256 and MD5, optionally copies the chosen one (`sha256` or `md5`) and shows both on a result page with copy buttons; for several files the clipboard gets "hash  name" lines. With a VirusTotal key it checks the file by its SHA-256 only, without uploading it: "no threats 0/70", "threats found 5/70" with a link to the report, or "hasn't seen this file yet". The key is passed to `curl` through stdin and isn't visible in the process list |
 | `ocr` | `language`, a language tag (`en-US`, `ru`…), optional | Recognizes text in images and scanned PDFs (up to 100 pages) with the OCR built into Windows. The language is picked in the tile settings among those installed in Windows; without a choice, the first Windows profile language with recognition installed is used; small images are upscaled, transparent ones get a white background |
 | `compress` | `format` | Makes a lighter copy `name-min.jpg` (MozJPEG, quality 80, progressive) or `name-min.webp` (WebP 80, keeps transparency) next to the original. The long side is reduced to 2560 px and EXIF rotation is applied. If the copy isn't smaller than the original, it isn't created |

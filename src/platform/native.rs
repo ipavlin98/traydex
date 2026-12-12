@@ -198,6 +198,10 @@ impl Services for Native {
         super::display_name(path)
     }
 
+    fn downloads_folder(&self) -> Result<PathBuf> {
+        super::shell::downloads()
+    }
+
     fn desktop_folder(&self) -> Option<PathBuf> {
         super::desktop()
     }

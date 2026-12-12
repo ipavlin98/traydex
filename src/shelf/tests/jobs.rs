@@ -101,6 +101,49 @@ fn video_link_offers_choices_and_downloads_onto_the_shelf(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn video_download_uses_global_or_per_tile_destination(cx: &mut TestAppContext) {
+    use crate::actions::Destination;
+    use crate::store::TileOutput;
+    for (choice, shelf, copy) in [
+        (Destination::Default, false, true),
+        (Destination::To(TileOutput::Both), true, true),
+        (Destination::Disk, false, false),
+    ] {
+        let mut h = open_with(cx, true, |_, store, _| plant_tools(store.storage()));
+        let tile = add_tile(&mut h, actions::Kind::Ytdlp(actions::Fetch::default()));
+        h.fake.state().outputs.push_back(Ok(output(0, &video_info("Clip"), "")));
+        h.fake.state().streamer = Some(Box::new(|invocation: &Invocation| {
+            let args = invocation.args();
+            let folder = args.iter().position(|arg| arg == "-P").and_then(|at| args.get(at + 1)).expect("folder");
+            for file in ["clip.mp4", "clip.srt"] {
+                std::fs::write(Path::new(folder).join(file), "content").expect("file");
+            }
+            Ok(output(0, "", ""))
+        }));
+        h.act(|shelf, _, cx| {
+            shelf.set_tile_output(TileOutput::Clipboard, cx);
+            shelf.set_destination(tile, choice, cx);
+            shelf.perform(tile, Payload::Text("https://youtu.be/abc".into()), cx);
+        });
+        h.cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+        h.act(|shelf, _, cx| shelf.download_media(cx));
+        assert_eq!(h.titles().len(), if shelf { 2 } else { 0 });
+        let text = h.cx.read_from_clipboard().and_then(|item| item.text()).expect("clipboard");
+        if copy {
+            let paths: Vec<_> = text.lines().map(Path::new).collect();
+            assert_eq!(paths.len(), 2);
+            assert!(paths.iter().all(|path| path.is_file() && h.sandbox.storage().owned(path) == shelf));
+        } else {
+            assert_eq!(text, "before");
+        }
+        if !shelf {
+            let folder = h.sandbox.join("Downloads/Traydex/Clip");
+            assert!(folder.join("clip.mp4").is_file() && folder.join("clip.srt").is_file());
+        }
+    }
+}
+
+#[gpui::test]
 fn video_tile_needs_every_tool_and_offers_each_download(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, window, cx| {

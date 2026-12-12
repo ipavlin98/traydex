@@ -196,6 +196,7 @@ pub trait Services: Send + Sync {
     fn pick_files(&self, title: &str) -> Result<Vec<PathBuf>>;
     fn display_name(&self, path: &Path) -> String;
     fn desktop_folder(&self) -> Option<PathBuf>;
+    fn downloads_folder(&self) -> Result<PathBuf>;
     fn transfer(&self, files: &[PathBuf], folder: &Path, copy: bool) -> Result<()>;
     fn recycle(&self, paths: &[PathBuf]) -> Result<()>;
 

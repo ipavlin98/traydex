@@ -890,7 +890,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::VideoEditor => {
             check.in_window("editor-page", false);
-            let parts: Vec<String> = names(["field:0"], "")
+            let parts: Vec<String> = names(["field:0", "destination-row"], "")
                 .into_iter()
                 .chain([Tool::YtDlp, Tool::Ffmpeg, Tool::Deno].map(|tool| format!("tool:{}", tool.name())))
                 .chain(names(["save-action", "delete-action"], ""))
