@@ -241,7 +241,8 @@ pub fn run(
         bail!(tr().needs_disk_files);
     }
     let (files, scratch) = inputs(payload, storage)?;
-    let result = execute(action, &files, progress, storage, system);
+    let results = action.result_storage(storage, system)?;
+    let result = execute(action, &files, progress, &results, system);
     if progress.cancelled() {
         if let Ok(outcome) = &result {
             outcome.created.iter().for_each(|file| storage.discard(file));
@@ -405,7 +406,9 @@ fn output(source: &Path, name: &str, storage: &Storage) -> Result<PathBuf> {
         }
         log::info!("{} isn't writable, saving to Traydex storage", folder.display());
     }
-    Ok(storage.allocate(name)?)
+    let target = storage.result_path(name)?;
+    fs::File::create_new(&target)?;
+    Ok(target)
 }
 
 struct Guarded<'a, T> {

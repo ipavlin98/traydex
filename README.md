@@ -85,6 +85,7 @@ shelf.
 
 In Settings, choose where tile results go by default. The shelf is selected initially. You can also
 choose the clipboard or both, and override the choice for individual tiles. File actions copy paths.
+Downloads without a shelf card go to *Downloads → Traydex*. File path and Base64 follow the same text options as OCR.
 
 ### Tile setup
 
@@ -184,7 +185,7 @@ ones included. A card goes away when its file is deleted or moved; a card you re
 | Imgur, Custom server | Uploads a file and returns a link |
 | File hash | SHA-256 and MD5, with an optional VirusTotal check |
 | Video to GIF, Download video | Converts a video to GIF; downloads a video by link (ffmpeg / yt-dlp are downloaded on first use) |
-| Copy path, Base64 | Copies full file paths, or a file as a `data:` URI |
+| File path, Base64 | Returns full file paths, or a file as a `data:` URI |
 | Program | Passes files to any program or script |
 | Plugins | Custom tiles in PowerShell, Python, `.bat` or `.exe` ([documentation](docs/plugins.md)) |
 

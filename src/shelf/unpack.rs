@@ -68,12 +68,17 @@ impl Shelf {
         let subject =
             archives.first().and_then(|archive| archive.file_name()).map(|name| name.to_string_lossy().into());
         let storage = self.store.storage().clone();
+        let services = self.services.clone();
+        let results = action.clone();
         let id = self.run_job(
             cx,
             JobKind::Page(SLOT),
             label,
             subject,
-            move |progress| actions::unlock(&archives, &password, progress, &storage),
+            move |progress| {
+                let storage = results.result_storage(&storage, &*services)?;
+                actions::unlock(&archives, &password, progress, &storage)
+            },
             move |shelf, id, ended, cx| match ended {
                 Ended::Finished(result) => shelf.unlocked(id, title, &action, result, cx),
                 Ended::Stopped => {
