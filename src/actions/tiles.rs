@@ -73,6 +73,7 @@ impl Tiles {
         if let Kind::Custom(custom) = &mut action.kind {
             custom.attach(&self.plugins);
         }
+        action.migrate_output();
         let id = TileId(self.next);
         self.next += 1;
         if action.disabled && !action.cancels() {
@@ -158,15 +159,24 @@ impl Tiles {
         }
         if let Kind::Custom(custom) = &mut action.kind {
             if !custom.plugin().is_some_and(Plugin::multiple_instances)
-                && let Some(index) = self.disabled.iter().rposition(|tile| matches!(&tile.action.kind, Kind::Custom(other) if other.id == custom.id))
+                && let Some(index) = self
+                    .disabled
+                    .iter()
+                    .rposition(|tile| matches!(&tile.action.kind, Kind::Custom(other) if other.id == custom.id))
             {
                 return Some(self.enable(index));
             }
-            let used: Vec<_> = self.list.iter().chain(&self.disabled).filter_map(|tile| {
-                let Kind::Custom(other) = &tile.action.kind else { return None };
-                (other.id == custom.id).then_some(other.instance)
-            }).collect();
-            custom.instance = if used.contains(&None) { Some((2..).find(|n| !used.contains(&Some(*n)))?) } else { None };
+            let used: Vec<_> = self
+                .list
+                .iter()
+                .chain(&self.disabled)
+                .filter_map(|tile| {
+                    let Kind::Custom(other) = &tile.action.kind else { return None };
+                    (other.id == custom.id).then_some(other.instance)
+                })
+                .collect();
+            custom.instance =
+                if used.contains(&None) { Some((2..).find(|n| !used.contains(&Some(*n)))?) } else { None };
         }
         let slot = action.slot();
         if !matches!(slot, Slot::Upload(_))

@@ -244,6 +244,7 @@ impl Shelf {
         let previous = std::mem::replace(&mut self.screen, screen);
         let (from, to) = (previous.page(), self.screen.page());
         if from != to {
+            self.menu.close();
             self.notices.update(cx, |notices, cx| notices.clear(cx));
         }
         if from != to && !matches!((from, to), (Page::Actions, Page::Edit) | (Page::Edit, Page::Actions)) {

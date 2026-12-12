@@ -58,12 +58,13 @@ impl Edge {
 
 impl Shelf {
     pub(super) fn perform(&mut self, tile: TileId, payload: Payload, cx: &mut Context<Self>) {
-        let Some(action) = self.tiles.get(tile).cloned() else {
+        let Some(mut action) = self.tiles.get(tile).cloned() else {
             return self.ingest(payload, cx);
         };
         if action.cancels() {
             return log::debug!("The cancel tile does nothing");
         }
+        action.use_default(self.store.settings().tile_output);
         let title = action.title();
         let label = action.job_label();
         let timeout = action.timeout();
@@ -213,7 +214,12 @@ impl Shelf {
                     Some(Show::Password(archives)) => self.open_password(archives, cx),
                     None => {}
                 }
-                if self.store.add_paths(outcome.created) > 0 {
+                let added = self.store.add_paths(outcome.created);
+                let text_added = outcome.text.is_some();
+                if let Some(item) = outcome.text {
+                    self.store.insert_text(item);
+                }
+                if added > 0 || text_added {
                     self.items_changed(cx);
                 }
                 log::info!("Action \"{title}\" finished: {}", outcome.message);
@@ -444,6 +450,26 @@ impl Shelf {
     pub fn set_icon_only(&mut self, tile: TileId, on: bool, cx: &mut Context<Self>) {
         if let Some(action) = self.tiles.get_mut(tile) {
             action.icon_only = on;
+            self.save_tiles(cx);
+        }
+    }
+
+    pub fn set_destination(&mut self, tile: TileId, destination: actions::Destination, cx: &mut Context<Self>) {
+        self.menu.close();
+        if let Some(action) = self.tiles.get_mut(tile) {
+            action.destination = destination;
+            self.save_tiles(cx);
+        }
+    }
+
+    pub fn set_hash_copy(&mut self, tile: TileId, choice: Option<actions::Algorithm>, cx: &mut Context<Self>) {
+        if let Some(action) = self.tiles.get_mut(tile)
+            && let actions::Kind::Hash { algorithm, .. } = &mut action.kind
+        {
+            action.skip_clipboard = choice.is_none();
+            if let Some(choice) = choice {
+                *algorithm = choice;
+            }
             self.save_tiles(cx);
         }
     }

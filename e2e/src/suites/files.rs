@@ -239,7 +239,7 @@ fn run(s: &mut Session) {
         if !status.success() || !picture.is_file() {
             return Err(skip("PowerShell couldn't draw the picture with text"));
         }
-        hidden(ctx, json!([{ "type": "ocr" }]))?;
+        hidden(ctx, json!([{ "type": "ocr", "destination": "clipboard" }]))?;
         win::clear_clipboard();
         drop_files(ctx, std::slice::from_ref(&picture))?;
         clipboard("recognized text on the clipboard", Duration::from_secs(20), |text| text.replace(' ', "").contains("48151623"))?;

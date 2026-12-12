@@ -106,6 +106,7 @@ fn plant_long_plugins(store: &Store) {
             "name": format!("{LONG_NAME} {id}"),
             "description": format!("{LONG_NAME} {LONG_NAME}"),
             "entry": "main.ps1",
+            "text_result": true,
             "settings": [
                 {"key": "token", "label": format!("{LONG_NAME} token"), "type": "secret"},
                 {"key": "keep", "label": format!("{LONG_NAME} {LONG_NAME}"), "type": "toggle"},
@@ -328,7 +329,7 @@ fn prepare(h: &mut Harness, scene: Scene) {
             h.send(Event::Hover(true));
         }
         Scene::Editor => {
-            let first = h.tile(0);
+            let first = h.tile_of(|kind| matches!(kind, actions::Kind::Zip)).expect("ZIP tile");
             h.act(|shelf, window, cx| {
                 shelf.toggle_page(Page::Actions, cx);
                 shelf.open_editor(first, Some(Field::Name), window, cx);
@@ -686,6 +687,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                         "brand",
                         "language",
                         "tile-input",
+                        "tile-output",
                         "check-updates",
                         "watch-folder",
                         "watched:0",
@@ -764,12 +766,13 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::Editor => {
             check.in_window("editor-page", false);
-            let parts = ["back", "field:0", "field:1", "icon-only", "save-action", "delete-action"];
+            let parts = ["back", "field:0", "field:1", "icon-only", "destination-row", "save-action", "delete-action"];
             for part in parts {
                 check.in_window(part, false);
             }
             check.apart(&names(parts, ""));
             check.inside("switch:icon-only", "icon-only", true);
+            check.inside("tile-destination", "destination-row", true);
         }
         Scene::Share | Scene::SharePending => {
             check.in_window("share-page", false);
@@ -921,7 +924,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::HashEditor => {
             check.in_window("editor-page", false);
-            let parts = names(["back", "field:0", "field:1", "save-action", "delete-action"], "");
+            let parts = names(["back", "field:0", "field:1", "hash-copy", "save-action", "delete-action"], "");
             for part in &parts {
                 check.in_window(part, false);
             }
@@ -929,7 +932,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::PluginEditor => {
             check.in_window("editor-page", false);
-            let mut parts = names(["field:0", "plugin-about"], "");
+            let mut parts = names(["field:0", "destination-row", "plugin-about"], "");
             parts.extend(names(0..4, "setting:"));
             parts.extend(names(["plugin-status", "save-action", "delete-action"], ""));
             for part in &parts {

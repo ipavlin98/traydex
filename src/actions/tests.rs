@@ -1,8 +1,8 @@
 use super::tiles::{load, reset, save};
 use super::*;
 use crate::i18n::Language;
-use crate::store::Payload;
 use crate::store::{ImageData, Scratch, save_virtual};
+use crate::store::{Payload, TileOutput};
 use crate::system::Offered;
 use crate::testing::{Call, Fake, Invocation, Sandbox, language, output, png};
 use std::fs::File;
@@ -24,6 +24,11 @@ impl Bench {
 
     fn run(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
         run(&Action::new(kind), payload, &Progress::default(), &self.storage, &self.fake)
+    }
+
+    fn to_clipboard(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
+        let action = Action { destination: Destination::To(TileOutput::Clipboard), ..Action::new(kind) };
+        run(&action, payload, &Progress::default(), &self.storage, &self.fake)
     }
 
     fn paths(&self, paths: &[&PathBuf]) -> Payload {
@@ -829,10 +834,62 @@ fn zip_of_one_file_lands_next_to_it() {
     let outcome = bench.run(Kind::Zip, bench.paths(&[&file])).expect("zip");
     let archive = bench.sandbox.join("docs/отчёт.zip");
     assert_eq!(outcome.created, std::slice::from_ref(&archive));
-    assert_eq!(outcome.clipboard, Some(archive.display().to_string()));
-    assert_eq!(outcome.message, tr().zipped);
+    assert!(outcome.clipboard.is_none());
+    assert_eq!(outcome.message, tr().zip_ready);
     assert_eq!(entries(&archive), ["отчёт.txt"]);
     assert_eq!(read_entry(&archive, "отчёт.txt"), "data");
+}
+
+#[test]
+fn previous_zip_switches_migrate_to_a_single_destination() {
+    let bench = Bench::new();
+    for (shelf, clipboard, expected) in [
+        (false, true, Destination::To(TileOutput::Clipboard)),
+        (true, false, Destination::To(TileOutput::Shelf)),
+        (false, false, Destination::Disk),
+    ] {
+        let data = serde_json::json!([{"type":"zip","skip_shelf":!shelf,"skip_clipboard":!clipboard}]);
+        fs::write(bench.storage.root().join("actions.json"), data.to_string()).expect("old settings");
+        let mut tiles = Tiles::new(bench.storage.clone());
+        tiles.load(&bench.fake).expect("load");
+        tiles.save().expect("save");
+        tiles.load(&bench.fake).expect("reload");
+        assert_eq!(tiles.actions().next().expect("zip").action.destination, expected);
+    }
+}
+
+#[test]
+fn zip_delivers_only_to_the_chosen_destinations() {
+    for (destination, shelf, copy) in [
+        (Destination::To(TileOutput::Shelf), true, false),
+        (Destination::To(TileOutput::Clipboard), false, true),
+        (Destination::To(TileOutput::Both), true, true),
+        (Destination::Disk, false, false),
+    ] {
+        let bench = Bench::new();
+        let file = bench.sandbox.file("report.txt", "data");
+        let action = Action { destination, ..Action::new(Kind::Zip) };
+        let outcome =
+            run(&action, bench.paths(&[&file]), &Progress::default(), &bench.storage, &bench.fake).expect("zip");
+        let archive = bench.sandbox.join("report.zip");
+        assert!(archive.is_file());
+        assert_eq!(!outcome.created.is_empty(), shelf);
+        assert_eq!(outcome.clipboard, copy.then(|| archive.display().to_string()));
+        assert_eq!(outcome.message == tr().zipped, copy);
+    }
+}
+
+#[test]
+fn hash_without_copy_still_shows_results() {
+    let bench = Bench::new();
+    let file = bench.sandbox.file("report.txt", "data");
+    let action = Action {
+        skip_clipboard: true,
+        ..Action::new(Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() })
+    };
+    let outcome = run(&action, bench.paths(&[&file]), &Progress::default(), &bench.storage, &bench.fake).expect("hash");
+    assert!(outcome.clipboard.is_none());
+    assert!(matches!(outcome.show, Some(Show::Hashes(digests, _)) if digests.len() == 1));
 }
 
 #[test]
@@ -1003,7 +1060,8 @@ fn imgur_upload_copies_the_image_link() {
 200"#,
         "",
     )));
-    let outcome = bench.run(Kind::Imgur { client_id: " abc ".into() }, bench.paths(&[&image])).expect("upload");
+    let outcome =
+        bench.to_clipboard(Kind::Imgur { client_id: " abc ".into() }, bench.paths(&[&image])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://i.imgur.com/x.png"));
     assert_eq!(outcome.message, tr().link_copied);
     let invocation = &bench.invocations()[0];
@@ -1043,7 +1101,7 @@ fn custom_upload_sends_form_fields_and_extracts_link() {
     };
     bench.respond(Ok(output(0, "{\"files\":[{\"url\":\"https://up.example/a\"}]}\n201", "")));
     bench.respond(Ok(output(0, "{\"files\":[]}\n200", "")));
-    let outcome = bench.run(Kind::Upload(upload), bench.paths(&[&first, &second])).expect("upload");
+    let outcome = bench.to_clipboard(Kind::Upload(upload), bench.paths(&[&first, &second])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://up.example/a"));
     assert_eq!(outcome.message, format!("{} · {}", tr().link_copied, fill(tr().skipped, 1)));
     let args = bench.invocations()[0].args();
@@ -1059,7 +1117,7 @@ fn upload_without_link_pointer_returns_plain_body() {
     let file = bench.sandbox.file("a.txt", "x");
     let upload = Upload { url: "https://paste.example".into(), field: "f".into(), ..Upload::default() };
     bench.respond(Ok(output(0, "  https://paste.example/abc \n200", "")));
-    let outcome = bench.run(Kind::Upload(upload), bench.paths(&[&file])).expect("upload");
+    let outcome = bench.to_clipboard(Kind::Upload(upload), bench.paths(&[&file])).expect("upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://paste.example/abc"));
 }
 
@@ -1393,7 +1451,7 @@ fn recognized_text_from_images_and_pdf_pages_goes_to_clipboard() {
         Ok("Page two".into()),
         Ok("Картинка".into()),
     ]);
-    let outcome = bench.run(ocr(""), bench.paths(&[&scan, &archive, &picture])).expect("ocr");
+    let outcome = bench.to_clipboard(ocr(""), bench.paths(&[&scan, &archive, &picture])).expect("ocr");
     let expected = "Page one\r\n\r\nPage two\r\n\r\nКартинка";
     assert_eq!(outcome.clipboard.as_deref(), Some(expected));
     assert_eq!(outcome.message, fill(tr().ocr_copied, expected.chars().count()));

@@ -45,12 +45,7 @@ pub(super) fn recognize(
     if text.is_empty() {
         bail!(tr().ocr_nothing);
     }
-    Ok(Outcome {
-        message: fill(tr().ocr_copied, text.chars().count()),
-        created: Vec::new(),
-        clipboard: Some(text),
-        show: None,
-    })
+    Ok(Outcome { message: fill(tr().ocr_copied, text.chars().count()), clipboard: Some(text), ..Outcome::default() })
 }
 
 fn legible(image: RgbaImage) -> RgbaImage {

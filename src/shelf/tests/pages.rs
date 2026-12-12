@@ -57,7 +57,7 @@ fn visible_success_shows_a_toast_that_fades(cx: &mut TestAppContext) {
     let file = h.sandbox.file("a.txt", "a");
     let zip = h.tile(0);
     h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![file]), cx));
-    assert_eq!(h.toast(), Some(tr().zipped.to_string()));
+    assert_eq!(h.toast(), Some(tr().zip_ready.to_string()));
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_))));
     h.elapse(Duration::from_millis(9900));
     assert!(h.toast().is_some(), "a success stays as long as an error");

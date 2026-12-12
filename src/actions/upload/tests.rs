@@ -1,4 +1,6 @@
 use super::*;
+use crate::actions::Destination;
+use crate::store::TileOutput;
 use crate::testing::Sandbox;
 
 #[test]
@@ -82,15 +84,24 @@ fn publish_skips_unsuitable_files_and_collects_links() {
     let other = sandbox.file("b.txt", "x");
     let folder = sandbox.folder("c");
     let accepts = Accepts { kind: crate::store::is_image, limit: 10, wrong: "images only" };
-    let outcome = publish(&[good.clone(), other, folder], &Progress::default(), accepts, |file| {
-        Ok(format!("https://x/{}", base(file)))
-    })
+    let outcome = publish(
+        &[good.clone(), other, folder],
+        &Progress::default(),
+        accepts,
+        Destination::To(TileOutput::Clipboard),
+        |file| Ok(format!("https://x/{}", base(file))),
+    )
     .expect("publish");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://x/a.png"));
     assert_eq!(outcome.message, format!("{} · {}", tr().link_copied, fill(tr().skipped, 2)));
     let none = Accepts { kind: crate::store::is_image, limit: 10, wrong: "images only" };
-    let failure =
-        publish(&[sandbox.join("missing.png")], &Progress::default(), none, |_| panic!("nothing must be uploaded"));
+    let failure = publish(
+        &[sandbox.join("missing.png")],
+        &Progress::default(),
+        none,
+        Destination::To(TileOutput::Clipboard),
+        |_| panic!("nothing must be uploaded"),
+    );
     assert_eq!(failure.err().expect("error").to_string(), "images only");
 }
 
@@ -98,7 +109,10 @@ fn publish_skips_unsuitable_files_and_collects_links() {
 fn publish_returns_first_failure_when_nothing_was_sent() {
     let sandbox = Sandbox::new();
     let files = [sandbox.file("a.txt", "x"), sandbox.file("b.txt", "x")];
-    let failure = publish(&files, &Progress::default(), Accepts::files(), |file| Err(anyhow!("failed {}", base(file))));
+    let failure =
+        publish(&files, &Progress::default(), Accepts::files(), Destination::To(TileOutput::Clipboard), |file| {
+            Err(anyhow!("failed {}", base(file)))
+        });
     assert_eq!(failure.err().expect("error").to_string(), "failed a.txt");
 }
 
@@ -107,7 +121,9 @@ fn publish_reports_progress_and_joins_links() {
     let sandbox = Sandbox::new();
     let files: Vec<PathBuf> = (0..3).map(|n| sandbox.file(&format!("{n}.txt"), "x")).collect();
     let progress = Progress::default();
-    let outcome = publish(&files, &progress, Accepts::files(), |file| Ok(base(file))).expect("publish");
+    let outcome =
+        publish(&files, &progress, Accepts::files(), Destination::To(TileOutput::Clipboard), |file| Ok(base(file)))
+            .expect("publish");
     assert_eq!(outcome.clipboard.as_deref(), Some("0.txt\r\n1.txt\r\n2.txt"));
     assert!((progress.get().fraction.expect("fraction") - 2. / 3.).abs() < 1e-6);
 }

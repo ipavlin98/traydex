@@ -1,4 +1,7 @@
-use super::{Custom, Fetch, Tool, base, compress, convert, normalized, ocr, offered, pdf, textual, video};
+use super::{
+    Custom, Destination, Fetch, OutputKind, Tool, base, compress, convert, normalized, ocr, offered, pdf, textual,
+    video,
+};
 use crate::i18n::{Strings, fill, tr};
 use crate::store;
 use crate::system::Offer;
@@ -37,6 +40,12 @@ pub struct Action {
     pub description: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icon_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_shelf: bool,
+    #[serde(default, skip_serializing_if = "Destination::inherited")]
+    pub destination: Destination,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_clipboard: bool,
     #[serde(flatten)]
     pub kind: Kind,
 }
@@ -232,6 +241,7 @@ impl Takes {
 }
 
 struct Spec {
+    output: OutputKind,
     icon: &'static str,
     verb: fn(&Strings) -> &'static str,
     activity: fn(&Strings) -> &'static str,
@@ -245,7 +255,20 @@ const BASIC_FIELDS: &[Field] = &[Field::Name, Field::Description];
 
 impl Spec {
     fn new(icon: &'static str, verb: fn(&Strings) -> &'static str, activity: fn(&Strings) -> &'static str) -> Self {
-        Self { icon, verb, activity, titled: false, tools: &[], fields: BASIC_FIELDS, takes: Takes::Anything }
+        Self {
+            output: OutputKind::Native,
+            icon,
+            verb,
+            activity,
+            titled: false,
+            tools: &[],
+            fields: BASIC_FIELDS,
+            takes: Takes::Anything,
+        }
+    }
+
+    fn output(self, output: OutputKind) -> Self {
+        Self { output, ..self }
     }
 
     fn takes(self, takes: Takes) -> Self {
@@ -270,21 +293,26 @@ impl Kind {
         match self {
             Kind::Move { .. } => Spec::new("folder", |s| s.verb_move, |s| s.job_move).titled(),
             Kind::Copy { .. } => Spec::new("folder", |s| s.verb_copy, |s| s.job_copy).titled(),
-            Kind::Zip => Spec::new("file-archive", |s| s.verb_zip, |s| s.job_zip),
+            Kind::Zip => Spec::new("file-archive", |s| s.verb_zip, |s| s.job_zip).output(OutputKind::Files),
             Kind::Jpeg => Spec::new("image", |s| s.verb_convert, |s| s.job_convert)
+                .output(OutputKind::Files)
                 .takes(Takes::Files(|path| convert::convertible(path, ImageFormat::Jpeg))),
             Kind::Png => Spec::new("image", |s| s.verb_convert, |s| s.job_convert)
+                .output(OutputKind::Files)
                 .takes(Takes::Files(|path| convert::convertible(path, ImageFormat::Png))),
             Kind::Gif => Spec::new("film", |s| s.verb_gif, |s| s.job_gif)
+                .output(OutputKind::Files)
                 .tools(&[Tool::Ffmpeg])
                 .takes(Takes::Files(video::is_video)),
             Kind::CopyPath => Spec::new("link", |s| s.verb_path, |s| s.job_path).takes(Takes::Disk),
             Kind::Phone => Spec::new("smartphone", |s| s.verb_phone, |s| s.job_phone).titled().takes(ANY_FILE),
             Kind::Imgur { .. } => Spec::new("upload", |s| s.verb_upload, |s| s.job_upload)
+                .output(OutputKind::Text)
                 .titled()
                 .fields(&[Field::Name, Field::Description, Field::ClientId])
                 .takes(Takes::Files(store::is_image)),
             Kind::Upload(_) => Spec::new("server", |s| s.verb_upload, |s| s.job_upload)
+                .output(OutputKind::Text)
                 .titled()
                 .fields(&[Field::Name, Field::Description, Field::Url, Field::File, Field::Header, Field::Link])
                 .takes(ANY_FILE),
@@ -300,22 +328,26 @@ impl Kind {
             Kind::Hash { .. } => Spec::new("hash", |s| s.verb_hash, |s| s.job_hash)
                 .fields(&[Field::Name, Field::Description, Field::ApiKey])
                 .takes(ANY_FILE),
-            Kind::Ocr { .. } => {
-                Spec::new("scan-text", |s| s.verb_ocr, |s| s.job_ocr).takes(Takes::Files(ocr::readable))
-            }
-            Kind::Compress { .. } => {
-                Spec::new("shrink", |s| s.verb_compress, |s| s.job_compress).takes(Takes::Files(compress::compressible))
-            }
-            Kind::Pdf => Spec::new("file-text", |s| s.verb_pdf, |s| s.job_pdf).takes(Takes::Files(pdf::printable)),
-            Kind::Unpack => {
-                Spec::new("unpack", |s| s.verb_unpack, |s| s.job_unpack).takes(Takes::Files(store::is_archive))
-            }
+            Kind::Ocr { .. } => Spec::new("scan-text", |s| s.verb_ocr, |s| s.job_ocr)
+                .output(OutputKind::Text)
+                .takes(Takes::Files(ocr::readable)),
+            Kind::Compress { .. } => Spec::new("shrink", |s| s.verb_compress, |s| s.job_compress)
+                .output(OutputKind::Files)
+                .takes(Takes::Files(compress::compressible)),
+            Kind::Pdf => Spec::new("file-text", |s| s.verb_pdf, |s| s.job_pdf)
+                .output(OutputKind::Files)
+                .takes(Takes::Files(pdf::printable)),
+            Kind::Unpack => Spec::new("unpack", |s| s.verb_unpack, |s| s.job_unpack)
+                .output(OutputKind::Files)
+                .takes(Takes::Files(store::is_archive)),
             Kind::Rename => Spec::new("rename", |s| s.verb_rename, |s| s.job_rename).takes(Takes::Disk),
             Kind::Qr => Spec::new("qr", |s| s.verb_qr, |s| s.job_qr).takes(Takes::Files(textual)),
             Kind::Ytdlp(_) => Spec::new("video", |s| s.verb_ytdlp, |s| s.job_ytdlp)
                 .tools(&[Tool::YtDlp, Tool::Ffmpeg, Tool::Deno])
                 .takes(Takes::Files(textual)),
-            Kind::Custom(_) => Spec::new("puzzle", |s| s.verb_run, |s| s.job_plugin).titled(),
+            Kind::Custom(custom) => Spec::new("puzzle", |s| s.verb_run, |s| s.job_plugin)
+                .output(if custom.routes_text() { OutputKind::Text } else { OutputKind::Native })
+                .titled(),
             Kind::Cancel => Spec::new("close", |s| s.drop_cancel_hint, |s| s.drop_cancel),
         }
     }
@@ -323,7 +355,16 @@ impl Kind {
 
 impl Action {
     pub fn new(kind: Kind) -> Self {
-        Self { name: String::new(), description: String::new(), icon_only: false, disabled: false, kind }
+        Self {
+            name: String::new(),
+            description: String::new(),
+            icon_only: false,
+            disabled: false,
+            skip_shelf: false,
+            destination: Destination::Default,
+            skip_clipboard: false,
+            kind,
+        }
     }
 
     pub fn default_title(&self) -> String {
@@ -388,6 +429,13 @@ impl Action {
             Kind::Run { program } => program.display().to_string(),
             Kind::Upload(upload) => store::host(&upload.url).into(),
             Kind::Search { url } => store::host(url).into(),
+            Kind::Hash { virustotal, .. } if self.skip_clipboard => {
+                if virustotal.trim().is_empty() {
+                    "SHA-256 · MD5".into()
+                } else {
+                    "SHA-256 · MD5 · VirusTotal".into()
+                }
+            }
             Kind::Hash { algorithm, virustotal } if virustotal.trim().is_empty() => algorithm.label().into(),
             Kind::Hash { algorithm, .. } => format!("{} · VirusTotal", algorithm.label()),
             Kind::Compress { format } => format.label().into(),
@@ -449,6 +497,10 @@ impl Action {
             | Kind::Ytdlp(_)
             | Kind::Cancel => true,
         }
+    }
+
+    pub fn output_kind(&self) -> OutputKind {
+        self.kind.spec().output
     }
 
     pub fn fields(&self) -> &'static [Field] {

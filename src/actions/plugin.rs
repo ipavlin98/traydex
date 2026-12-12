@@ -123,6 +123,8 @@ struct Manifest {
     #[serde(default)]
     settings: Vec<Setting>,
     #[serde(default)]
+    text_result: bool,
+    #[serde(default)]
     timeout: Option<u64>,
 }
 
@@ -381,6 +383,22 @@ impl Custom {
         self.plugin = plugins.iter().find(|plugin| plugin.id() == self.id).cloned();
     }
 
+    pub fn controls_shelf(&self, setting: &Setting) -> bool {
+        self.id == "fix-text" && setting.key == "shelf" && setting.input == Input::Toggle
+    }
+
+    pub(super) fn legacy_shelf(&self) -> bool {
+        self.plugin().is_some_and(|plugin| plugin.settings().iter().any(|setting| self.controls_shelf(setting)))
+    }
+
+    pub(super) fn routes_text(&self) -> bool {
+        self.plugin().is_some_and(|plugin| plugin.manifest.text_result) || self.legacy_shelf()
+    }
+
+    pub(super) fn take_saved_shelf(&mut self) -> bool {
+        self.legacy_shelf() && self.values.remove("shelf") == Some(Value::Bool(true))
+    }
+
     pub fn value(&self, setting: &Setting) -> Value {
         self.values.get(&setting.key).filter(|value| !value.is_null()).cloned().unwrap_or_else(|| setting.fallback())
     }
@@ -522,14 +540,14 @@ impl Feedback {
             None if !created.is_empty() => fill(tr().converted, created.len()),
             None => fill(tr().plugin_done, title),
         };
-        Ok(Outcome { message, created, clipboard: self.clipboard, show: None })
+        Ok(Outcome { message, created, clipboard: self.clipboard, ..Outcome::default() })
     }
 }
 
 fn invoke(
     plugin: &Plugin,
     custom: &Custom,
-    title: &str,
+    action: &super::Action,
     files: &[&PathBuf],
     output: &Path,
     progress: &Progress,
@@ -537,7 +555,10 @@ fn invoke(
 ) -> Result<Outcome> {
     let entry = plugin.entry();
     let runner = Runner::of(&entry).with_context(|| fill(tr().program_missing, entry.display()))?;
-    let values = custom.values(plugin);
+    let mut values = custom.values(plugin);
+    for setting in plugin.settings().iter().filter(|setting| custom.controls_shelf(setting)) {
+        values.insert(setting.key.clone(), Value::Bool(action.destination.output().shelf()));
+    }
     let language = i18n::current().code();
     let input = json!({
         "protocol": PROTOCOL,
@@ -570,12 +591,12 @@ fn invoke(
         }
         result => result?,
     };
-    feedback.finish(finished.status, &finished.stderr, title)
+    feedback.finish(finished.status, &finished.stderr, &action.title())
 }
 
 pub(super) fn run(
     custom: &Custom,
-    title: &str,
+    action: &super::Action,
     files: &[PathBuf],
     progress: &Progress,
     storage: &Storage,
@@ -586,7 +607,7 @@ pub(super) fn run(
     ensure!(!files.is_empty(), tr().plugin_unsuitable);
     let output = storage.allocate(OUTPUT)?;
     fs::create_dir_all(&output)?;
-    let result = invoke(plugin, custom, title, &files, &output, progress, system);
+    let result = invoke(plugin, custom, action, &files, &output, progress, system);
     let kept = result.as_ref().is_ok_and(|outcome| outcome.created.iter().any(|path| path.starts_with(&output)));
     if !kept {
         storage.release(&output);

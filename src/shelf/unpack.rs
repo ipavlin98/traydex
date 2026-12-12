@@ -62,7 +62,8 @@ impl Shelf {
         }
         let archives = unlocking.archives.clone();
         let action = self.tiles.find(&SLOT).and_then(|tile| self.tiles.get(tile)).cloned();
-        let action = action.unwrap_or_else(|| Action::new(Kind::Unpack));
+        let mut action = action.unwrap_or_else(|| Action::new(Kind::Unpack));
+        action.use_default(self.store.settings().tile_output);
         let (title, label) = (action.title(), action.job_label());
         let subject =
             archives.first().and_then(|archive| archive.file_name()).map(|name| name.to_string_lossy().into());
@@ -74,7 +75,7 @@ impl Shelf {
             subject,
             move |progress| actions::unlock(&archives, &password, progress, &storage),
             move |shelf, id, ended, cx| match ended {
-                Ended::Finished(result) => shelf.unlocked(id, title, result, cx),
+                Ended::Finished(result) => shelf.unlocked(id, title, &action, result, cx),
                 Ended::Stopped => {
                     if shelf.trying(id) {
                         shelf.set_attempt(Attempt::Ready, cx);
@@ -86,7 +87,14 @@ impl Shelf {
         self.set_attempt(Attempt::Trying(id), cx);
     }
 
-    fn unlocked(&mut self, job: JobId, title: String, result: anyhow::Result<Unlocked>, cx: &mut Context<Self>) {
+    fn unlocked(
+        &mut self,
+        job: JobId,
+        title: String,
+        action: &Action,
+        result: anyhow::Result<Unlocked>,
+        cx: &mut Context<Self>,
+    ) {
         let here = self.trying(job);
         let Unlocked { created, locked, .. } = match result {
             Ok(unlocked) => unlocked,
@@ -98,23 +106,21 @@ impl Shelf {
             }
         };
         let message = if created.is_empty() { String::new() } else { fill(tr().unpacked, created.len()) };
-        if self.store.add_paths(created) > 0 {
-            self.items_changed(cx);
-        }
-        let outcome = Outcome { message, created: Vec::new(), clipboard: None, show: None };
+        let outcome = action.deliver(Outcome { message, created, ..Outcome::default() }, self.store.storage());
         if locked.is_empty() {
             if here {
                 self.navigate(Screen::Shelf, cx);
             }
-            return self.finish(title, job, false, Ok(outcome), cx);
+            return self.finish(title, job, false, outcome, cx);
         }
         if !here {
+            self.finish(title.clone(), job, false, outcome, cx);
             return self.finish(title, job, false, Err(anyhow!(tr().wrong_password)), cx);
         }
         if let Screen::Password(unlocking) = &mut self.screen {
             unlocking.archives = locked;
             unlocking.attempt = Attempt::Wrong;
         }
-        self.finish(title, job, false, Ok(outcome), cx);
+        self.finish(title, job, false, outcome, cx);
     }
 }

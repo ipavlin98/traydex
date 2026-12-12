@@ -215,6 +215,53 @@ fn script_messages_drive_progress_clipboard_shelf_and_notice() {
 }
 
 #[test]
+fn fix_text_has_one_destination_and_never_loses_the_correction() {
+    use crate::actions::Destination;
+    use crate::store::TileOutput;
+    for (mode, shelf, copy) in
+        [(TileOutput::Shelf, true, false), (TileOutput::Clipboard, false, true), (TileOutput::Both, true, true)]
+    {
+        let bench = Bench::new();
+        let plugin = bench.plant(r#"{"id":"fix-text","name":"Fix","entry":"main.ps1","settings":[{"key":"shelf","label":"Shelf","type":"toggle"}]}"#);
+        let mut custom = Custom::new(plugin);
+        custom.set("shelf", Value::Bool(!shelf));
+        let action = Action { destination: Destination::To(mode), ..Action::new(Kind::Custom(custom)) };
+        let file = bench.sandbox.file("note.txt", "helo");
+        bench.fake.state().streamer = Some(Box::new(|invocation: &Invocation| {
+            let request: Value = serde_json::from_slice(invocation.input.as_deref().expect("stdin")).expect("json");
+            let mut lines = vec![r#"{"type":"clipboard","text":"hello"}"#];
+            if request["settings"]["shelf"] == true {
+                let folder = PathBuf::from(request["output"].as_str().expect("output"));
+                fs::write(folder.join("note.txt"), "hello").expect("result");
+                lines.push(r#"{"type":"add","path":"note.txt"}"#);
+            }
+            Ok(output(0, &lines.join("\n"), ""))
+        }));
+        let result =
+            run(&action, Payload::Paths(vec![file]), &Progress::default(), &bench.storage, &bench.fake).expect("run");
+        assert_eq!(bench.sent()["settings"]["shelf"], shelf);
+        assert_eq!(result.clipboard.as_deref(), copy.then_some("hello"));
+        assert_eq!(result.created.len(), usize::from(shelf));
+        if shelf {
+            assert_eq!(fs::read_to_string(&result.created[0]).expect("correction"), "hello");
+        }
+    }
+}
+
+#[test]
+fn text_plugin_keeps_a_readable_result_when_copying_is_off() {
+    let bench = Bench::new();
+    let plugin = bench.plant(r#"{"id":"correct","name":"Correct","entry":"main.ps1","text_result":true}"#);
+    bench.reply(0, &[r#"{"type":"clipboard","text":"Hello!"}"#], "");
+    let (result, _) = bench.run(&Custom::new(plugin), vec![bench.sandbox.file("note.txt", "hello")]);
+    let outcome = result.expect("run");
+    assert!(outcome.clipboard.is_none());
+    let item = outcome.text.expect("shelf result");
+    assert_eq!(item.text.as_deref(), Some("Hello!"));
+    assert_eq!(fs::read_to_string(item.path).expect("stored text"), "Hello!");
+}
+
+#[test]
 fn reported_error_or_failed_exit_fails_the_action_and_drops_its_output() {
     let _ru = language(Language::Russian);
     let bench = Bench::new();
