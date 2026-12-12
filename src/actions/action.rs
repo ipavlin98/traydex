@@ -497,6 +497,51 @@ impl Action {
         }
     }
 
+    pub(super) fn customized(&self, desktop: Option<&(PathBuf, String)>) -> bool {
+        if self.icon_only || !self.description.trim().is_empty() {
+            return true;
+        }
+        if let Kind::Copy { folder } = &self.kind
+            && let Some((path, name)) = desktop
+            && folder == path
+        {
+            return !self.name.trim().is_empty() && self.name != *name;
+        }
+        if !self.name.trim().is_empty() {
+            return true;
+        }
+        match &self.kind {
+            Kind::Copy { folder } | Kind::Move { folder } => !folder.as_os_str().is_empty(),
+            Kind::Run { program } => !program.as_os_str().is_empty(),
+            Kind::Search { url } => !url.trim().is_empty() && engine_name(url).is_none(),
+            Kind::Imgur { client_id } => !client_id.trim().is_empty(),
+            Kind::Upload(upload) => {
+                !upload.url.is_empty()
+                    || !matches!(upload.field.as_str(), "" | "file")
+                    || !upload.header.is_empty()
+                    || !upload.link.is_empty()
+                    || !upload.form.is_empty()
+            }
+            Kind::Hash { algorithm, virustotal } => *algorithm != Algorithm::default() || !virustotal.is_empty(),
+            Kind::Ocr { language } => !language.is_empty(),
+            Kind::Compress { format } => *format != Compression::default(),
+            Kind::Ytdlp(fetch) => *fetch != Fetch::default(),
+            Kind::Custom(custom) => custom.customized(),
+            Kind::Zip
+            | Kind::Jpeg
+            | Kind::Png
+            | Kind::Gif
+            | Kind::CopyPath
+            | Kind::Phone
+            | Kind::DataUri
+            | Kind::Pdf
+            | Kind::Unpack
+            | Kind::Rename
+            | Kind::Qr
+            | Kind::Cancel => false,
+        }
+    }
+
     pub fn cancels(&self) -> bool {
         matches!(self.kind, Kind::Cancel)
     }

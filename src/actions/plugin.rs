@@ -377,6 +377,16 @@ impl Custom {
         }
     }
 
+    pub(super) fn customized(&self) -> bool {
+        self.values.iter().any(|(key, value)| {
+            !value.is_null()
+                && self
+                    .plugin()
+                    .and_then(|plugin| plugin.settings().iter().find(|setting| &setting.key == key))
+                    .is_none_or(|setting| setting.fallback() != *value)
+        })
+    }
+
     pub fn set(&mut self, key: &str, value: Value) {
         self.values.insert(key.to_string(), value);
     }

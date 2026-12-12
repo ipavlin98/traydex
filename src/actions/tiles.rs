@@ -24,6 +24,7 @@ pub struct Tiles {
     storage: Storage,
     list: Vec<Tile>,
     disabled: Vec<Tile>,
+    desktop: Option<(PathBuf, String)>,
     next: u32,
     tools: HashMap<Tool, Presence>,
     plugins: Vec<Arc<Plugin>>,
@@ -36,6 +37,7 @@ impl Tiles {
             storage,
             list: Vec::new(),
             disabled: Vec::new(),
+            desktop: None,
             next: 0,
             tools: HashMap::new(),
             plugins: Vec::new(),
@@ -46,13 +48,13 @@ impl Tiles {
     pub fn load(&mut self, services: &dyn Services) -> Result<()> {
         self.plugins = plugin::scan(&self.storage);
         let actions = load(&self.storage, services)?;
-        self.replace(actions);
+        self.replace(actions, services);
         Ok(())
     }
 
     pub fn reset(&mut self, services: &dyn Services) -> Result<()> {
         let actions = reset(&self.storage, services)?;
-        self.replace(actions);
+        self.replace(actions, services);
         Ok(())
     }
 
@@ -61,12 +63,17 @@ impl Tiles {
         save(&self.storage, &actions)
     }
 
-    fn replace(&mut self, actions: Vec<Action>) {
+    fn replace(&mut self, actions: Vec<Action>, services: &dyn Services) {
+        self.desktop = services.desktop_folder().map(|path| {
+            let name = services.display_name(&path);
+            (path, name)
+        });
         self.list.clear();
         self.disabled.clear();
         for action in actions {
             self.insert(action);
         }
+        self.disabled.retain(|tile| tile.action.customized(self.desktop.as_ref()));
     }
 
     fn insert(&mut self, mut action: Action) -> TileId {
@@ -179,8 +186,10 @@ impl Tiles {
         let index = self.list.iter().position(|tile| tile.id == id && !tile.action.cancels())?;
         let mut tile = self.list.remove(index);
         let slot = tile.action.slot();
-        tile.action.disabled = true;
-        self.disabled.push(tile);
+        if tile.action.customized(self.desktop.as_ref()) {
+            tile.action.disabled = true;
+            self.disabled.push(tile);
+        }
         Some(slot)
     }
 

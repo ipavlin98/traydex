@@ -310,7 +310,8 @@ server tiles open their settings right away, with the caret in the field that ne
 (~100 MB, the gyan.dev build) into `%LOCALAPPDATA%\Traydex\tools` the first time it's added, unless ffmpeg is in
 `PATH`.
 
-Disabling a tile keeps its settings, including API keys, in the same `actions.json` file with `disabled: true`.
+Tiles with default settings are omitted from recovery, including old entries and tiles reset to defaults.
+Disabling a customized tile keeps its settings, including API keys, in the same `actions.json` file with `disabled: true`.
 Disabled tiles do not count toward the limit. Re-enabling a single tile or plugin restores its settings.
 Choosing the same folder, program or search engine when adding a tile also restores its saved configuration.
 Under *Disabled tiles*, click a saved configuration to restore it and open its editor. Use this for a specific

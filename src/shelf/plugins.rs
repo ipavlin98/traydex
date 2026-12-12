@@ -97,8 +97,9 @@ impl Shelf {
                     shelf.leave_editor(cx);
                 }
                 if let Some(tile) = shelf.tiles.disabled().iter().find(|tile| tile.action.slot() == slot) {
-                    shelf.forget_action(tile.id, cx);
+                    shelf.tiles.forget(tile.id);
                 }
+                shelf.save_tiles(cx);
                 shelf.tiles.set_plugins(plugins);
                 shelf.show_toast(fill(tr().plugin_uninstalled, plugin.name()), cx);
                 cx.notify();

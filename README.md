@@ -90,7 +90,7 @@ shelf.
 Choose which tiles to show, change their order and configure each one: target folder, search engine, upload server
 and so on. All available actions are listed [below](#quick-actions).
 
-Disabling a tile keeps its settings, including API keys. Re-enable it or choose a saved configuration under *Disabled tiles*.
+Only tiles with custom settings or saved credentials appear in the recovery list. Re-enable it or choose a saved configuration under *Disabled tiles*.
 
 <table>
 <tr>
