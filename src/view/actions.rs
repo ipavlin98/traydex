@@ -462,8 +462,17 @@ impl Shelf {
             .iter()
             .map(|plugin| {
                 let custom = Custom::new(plugin.clone());
-                let mark = if self.has_action(&Slot::Custom(custom.id.clone())) { Mark::Added } else { Mark::Empty };
-                let tip = if plugin.description().is_empty() {
+                let count = self.tiles().plugin_tiles(plugin.id()).count();
+                let mark = if plugin.multiple_instances() {
+                    Mark::Count(count)
+                } else if count > 0 {
+                    Mark::Added
+                } else {
+                    Mark::Empty
+                };
+                let tip = if plugin.multiple_instances() {
+                    format!("{}\n{}", plugin.description(), tr().plugin_add_instance).trim().to_string()
+                } else if plugin.description().is_empty() {
                     tr().verb_run.to_string()
                 } else {
                     plugin.description().to_string()

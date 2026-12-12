@@ -1,4 +1,4 @@
-use super::{Action, ENGINES, Kind, Plugin, Presence, Slot, Tool, plugin};
+use super::{Action, Custom, ENGINES, Kind, Plugin, Presence, Slot, Tool, plugin};
 use crate::store::Storage;
 use crate::system::Services;
 use anyhow::Result;
@@ -109,9 +109,37 @@ impl Tiles {
         self.len() >= MAX_TILES
     }
 
-    pub fn add(&mut self, action: Action) -> Option<TileId> {
-        if self.full() || self.taken(&action.slot(), None) {
+    pub fn plugin_tiles<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (TileId, &'a Custom)> {
+        self.list.iter().filter_map(move |tile| {
+            let Kind::Custom(custom) = &tile.action.kind else { return None };
+            (custom.id == id).then_some((tile.id, custom))
+        })
+    }
+
+    pub fn existing(&self, action: &Action) -> Option<TileId> {
+        if let Kind::Custom(custom) = &action.kind {
+            if custom.plugin().is_some_and(Plugin::multiple_instances) {
+                return None;
+            }
+            return self.plugin_tiles(&custom.id).next().map(|(id, _)| id);
+        }
+        self.find(&action.slot())
+    }
+
+    pub fn remove_plugin_tiles(&mut self, id: &str) -> bool {
+        let before = self.list.len();
+        self.list.retain(|tile| !matches!(&tile.action.kind, Kind::Custom(custom) if custom.id == id));
+        before != self.list.len()
+    }
+
+    pub fn add(&mut self, mut action: Action) -> Option<TileId> {
+        if self.full() || self.existing(&action).is_some() {
             return None;
+        }
+        if let Kind::Custom(custom) = &mut action.kind {
+            let used: Vec<_> = self.plugin_tiles(&custom.id).map(|(_, other)| other.instance).collect();
+            custom.instance =
+                if used.contains(&None) { Some((2..).find(|n| !used.contains(&Some(*n)))?) } else { None };
         }
         let cancel_last = self.list.last().is_some_and(|tile| tile.action.cancels());
         let id = self.insert(action);

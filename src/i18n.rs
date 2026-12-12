@@ -579,6 +579,7 @@ pub struct Strings {
     pub plugin_timeout: &'static str,
     pub uninstall: &'static str,
     pub plugin_uninstall: &'static str,
+    pub plugin_add_instance: &'static str,
     pub plugin_uninstall_confirm: &'static str,
     pub plugin_uninstalled: &'static str,
     pub plugin_uninstall_failed: &'static str,

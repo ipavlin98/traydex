@@ -236,6 +236,9 @@ pack the folder as `.tdx` and drop it on Traydex to install. See [docs/plugins.m
 in [examples/plugins](examples/plugins). The complete description of every feature is in the
 [manual](docs/manual.md).
 
+If the author enables `"multiple_instances": true` in `action.json`, drop the same bundle again or click the plugin
+under *Plugins* to add another tile with its own settings.
+
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. Build instructions and code rules are in

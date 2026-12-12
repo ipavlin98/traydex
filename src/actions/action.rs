@@ -207,7 +207,7 @@ pub enum Slot {
     Program(String),
     Search(String),
     Upload(String),
-    Custom(String),
+    Custom(String, Option<u32>),
 }
 
 #[derive(Clone, Copy)]
@@ -351,7 +351,7 @@ impl Action {
             Kind::Rename => tr().add_rename.into(),
             Kind::Qr => tr().add_qr.into(),
             Kind::Ytdlp(_) => tr().add_ytdlp.into(),
-            Kind::Custom(custom) => custom.plugin().map_or_else(|| custom.id.clone(), |plugin| plugin.name().into()),
+            Kind::Custom(custom) => custom.title(),
             Kind::Cancel => tr().drop_cancel.into(),
         }
     }
@@ -490,7 +490,7 @@ impl Action {
             Kind::Rename => Slot::Single(Single::Rename),
             Kind::Qr => Slot::Single(Single::Qr),
             Kind::Ytdlp(_) => Slot::Single(Single::Ytdlp),
-            Kind::Custom(custom) => Slot::Custom(custom.id.clone()),
+            Kind::Custom(custom) => Slot::Custom(custom.id.clone(), custom.instance),
             Kind::Cancel => Slot::Single(Single::Cancel),
         }
     }

@@ -372,14 +372,16 @@ impl Shelf {
     }
 
     pub fn toggle_action(&mut self, action: Action, focus: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tile) = self.tiles.find(&action.slot()) {
+        if let Some(tile) = self.tiles.existing(&action) {
             return self.remove_action(tile, cx);
         }
-        let ready = self.ready(&action);
+        let configure = focus.is_some()
+            || !self.ready(&action)
+            || matches!(&action.kind, actions::Kind::Custom(custom) if custom.plugin().is_some_and(actions::Plugin::multiple_instances));
         let Some(tile) = self.add_action(action, cx) else {
             return;
         };
-        if focus.is_some() || !ready {
+        if configure {
             self.open_editor(tile, focus, window, cx);
         }
     }

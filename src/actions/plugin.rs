@@ -109,6 +109,8 @@ impl Accepts {
 
 #[derive(Debug, Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    multiple_instances: bool,
     id: String,
     name: String,
     #[serde(default)]
@@ -196,6 +198,10 @@ impl Plugin {
 
     pub fn description(&self) -> &str {
         self.manifest.description.trim()
+    }
+
+    pub fn multiple_instances(&self) -> bool {
+        self.manifest.multiple_instances
     }
 
     pub fn settings(&self) -> &[Setting] {
@@ -338,6 +344,8 @@ pub fn uninstall(plugin: &Plugin) -> Result<()> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Custom {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) instance: Option<u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     values: BTreeMap<String, Value>,
     #[serde(skip)]
@@ -354,7 +362,15 @@ fn filled(value: &Value) -> bool {
 
 impl Custom {
     pub fn new(plugin: Arc<Plugin>) -> Self {
-        Self { id: plugin.id().to_string(), values: BTreeMap::new(), plugin: Some(plugin) }
+        Self { id: plugin.id().to_string(), instance: None, values: BTreeMap::new(), plugin: Some(plugin) }
+    }
+
+    pub(super) fn title(&self) -> String {
+        let name = self.plugin().map_or(self.id.as_str(), Plugin::name);
+        match self.instance {
+            Some(number) => format!("{name} ({number})"),
+            None => name.to_string(),
+        }
     }
 
     pub fn plugin(&self) -> Option<&Plugin> {

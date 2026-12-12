@@ -364,6 +364,12 @@ minute, and files over the limit are marked "request limit reached".
 A plugin is your own tile backed by a script. How to write, pack and install one is described in
 [plugins.md](plugins.md).
 
+By default, reinstalling a plugin opens its existing tile. If the author enables `multiple_instances`, each
+installation adds a tile with fresh defaults. You can also click the plugin under *Plugins* to add one. The
+counter shows how many tiles use it. The usual 36-tile limit applies. Give tiles descriptive names to tell
+different prompts or accounts apart. Removing a tile affects only that tile. Uninstalling the plugin removes
+all its tiles and their settings after confirmation.
+
 ## Explorer context menu
 
 The item lives in `HKCU\Software\Classes\*\shell\Traydex` and `HKCU\Software\Classes\Directory\shell\Traydex`, so no

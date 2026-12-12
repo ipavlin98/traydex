@@ -41,7 +41,8 @@ fn dropped_bundle_installs_a_plugin_while_other_files_land_on_the_shelf(cx: &mut
     assert_eq!(h.titles(), ["note.txt"], "the bundle itself isn't kept on the shelf");
     let installed: Vec<String> = h.read(|shelf| shelf.plugins().iter().map(|plugin| plugin.id().to_string()).collect());
     assert_eq!(installed, ["resize"]);
-    let tile = h.read(|shelf| shelf.tiles.find(&actions::Slot::Custom("resize".into()))).expect("the tile is added");
+    let tile =
+        h.read(|shelf| shelf.tiles.find(&actions::Slot::Custom("resize".into(), None))).expect("the tile is added");
     assert_eq!(h.read(|shelf| shelf.editor().map(|editor| editor.tile)), Some(tile), "its settings open at once");
     assert_eq!(h.toast(), Some(fill(tr().plugin_installed, "Уменьшить фото")));
 }
@@ -56,6 +57,70 @@ fn reinstalled_plugin_opens_the_settings_of_its_existing_tile(cx: &mut TestAppCo
     h.send(Event::Drop(Payload::Paths(vec![bundle])));
     assert_eq!(h.read(|shelf| shelf.tiles.len()), tiles, "no second tile");
     assert_eq!(h.read(|shelf| shelf.editor().map(|editor| editor.tile)), Some(tile));
+}
+
+fn resize_bundle(h: &Harness, multiple: bool) -> PathBuf {
+    let bundle = h.sandbox.join(format!("resize-{multiple}.tdx"));
+    let mut manifest: Value = serde_json::from_str(MANIFEST).expect("manifest");
+    manifest["multiple_instances"] = json!(multiple);
+    let data = serde_json::to_vec(&manifest).expect("manifest bytes");
+    archive(&bundle, &[("action.json", &data), ("main.ps1", b"exit 0")]);
+    bundle
+}
+
+#[gpui::test]
+fn plugin_instances_keep_separate_settings_across_reordering_reload_and_removal(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let bundle = resize_bundle(&h, true);
+    h.send(Event::Drop(Payload::Paths(vec![bundle.clone()])));
+    let first = h.editing().expect("first tile");
+    h.act(|shelf, _, cx| shelf.set_value(first, "quality", json!("90"), cx));
+    h.send(Event::Drop(Payload::Paths(vec![bundle])));
+    let second = h.editing().expect("second tile");
+    assert_ne!(first, second);
+    let fresh = saved_tiles(&h).pop().expect("new tile");
+    assert_eq!(fresh.title(), "Уменьшить фото (2)");
+    assert!(serde_json::to_value(fresh).expect("tile")["values"].is_null());
+    h.act(|shelf, _, cx| {
+        shelf.set_value(second, "quality", json!("50"), cx);
+        shelf.move_tile(second, first, cx);
+    });
+    let settings = || {
+        saved_tiles(&h)
+            .into_iter()
+            .filter(|a| matches!(a.kind, actions::Kind::Custom(_)))
+            .map(|a| (a.title(), serde_json::to_value(a).expect("tile")["values"]["quality"].clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(settings(), [("Уменьшить фото (2)".into(), json!("50")), ("Уменьшить фото".into(), json!("90"))]);
+    h.act(|shelf, _, cx| shelf.remove_action(first, cx));
+    let single = resize_bundle(&h, false);
+    h.send(Event::Drop(Payload::Paths(vec![single])));
+    assert_eq!(h.editing(), Some(second));
+    assert_eq!(h.read(|shelf| shelf.tiles.plugin_tiles("resize").count()), 1);
+    assert_eq!(
+        serde_json::to_value(saved_tiles(&h).pop().expect("remaining tile")).expect("tile")["values"]["quality"],
+        "50"
+    );
+}
+
+#[gpui::test]
+fn plugin_batch_and_card_add_instances_and_uninstall_removes_them_all(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let before = h.read(|shelf| shelf.tiles.len());
+    let bundle = resize_bundle(&h, true);
+    h.send(Event::Drop(Payload::Paths(vec![bundle.clone(), bundle])));
+    assert_eq!(h.read(|shelf| shelf.tiles.plugin_tiles("resize").count()), 2);
+    h.act(|shelf, window, cx| {
+        let plugin = shelf.plugin("resize").expect("plugin").clone();
+        shelf.toggle_action(Action::new(actions::Kind::Custom(Custom::new(plugin))), None, window, cx);
+    });
+    assert!(h.editing().is_some());
+    assert_eq!(h.read(|shelf| shelf.tiles.plugin_tiles("resize").count()), 3);
+    h.act(|shelf, _, cx| shelf.ask_uninstall("resize", cx));
+    h.act(|shelf, window, cx| shelf.confirm(window, cx));
+    assert_eq!(saved_tiles(&h).len(), before);
+    assert!(h.read(|shelf| shelf.plugins().is_empty()));
 }
 
 #[gpui::test]

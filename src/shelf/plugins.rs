@@ -1,5 +1,5 @@
 use super::{Confirm, Screen, Shelf};
-use crate::actions::{self, Action, Custom, Input, Kind, Plugin, Slot, TileId};
+use crate::actions::{self, Action, Custom, Input, Kind, Plugin, TileId};
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use gpui::*;
@@ -50,6 +50,7 @@ impl Shelf {
                     }
                     many => {
                         shelf.show(Screen::Actions, cx);
+                        shelf.add_plugin_instances(many, cx);
                         shelf.show_toast(fill(tr().plugins_installed, many.len()), cx);
                     }
                 }
@@ -59,6 +60,22 @@ impl Shelf {
                 cx.notify();
             },
         );
+    }
+
+    fn add_plugin_instances(&mut self, installed: &[Arc<Plugin>], cx: &mut Context<Self>) {
+        let before = self.tiles.len();
+        for bundle in installed {
+            let Some(plugin) = self.plugin(bundle.id()).filter(|p| p.multiple_instances()).cloned() else {
+                continue;
+            };
+            if self.tiles.add(Action::new(Kind::Custom(Custom::new(plugin)))).is_none() {
+                self.fail(fill(tr().tiles_full, actions::MAX_TILES), cx);
+                break;
+            }
+        }
+        if self.tiles.len() != before {
+            self.save_tiles(cx);
+        }
     }
 
     pub(crate) fn plugin(&self, id: &str) -> Option<&Arc<Plugin>> {
@@ -91,8 +108,9 @@ impl Shelf {
                     Err(error) => return shelf.fail(format!("{error:#}"), cx),
                 };
                 log::info!("Plugin \"{}\" uninstalled", plugin.id());
-                if let Some(tile) = shelf.tiles.find(&Slot::Custom(plugin.id().to_string())) {
-                    shelf.remove_action(tile, cx);
+                if shelf.tiles.remove_plugin_tiles(plugin.id()) {
+                    shelf.leave_editor(cx);
+                    shelf.save_tiles(cx);
                 }
                 shelf.tiles.set_plugins(plugins);
                 shelf.show_toast(fill(tr().plugin_uninstalled, plugin.name()), cx);
@@ -107,14 +125,14 @@ impl Shelf {
             return self.show(Screen::Actions, cx);
         };
         let action = Action::new(Kind::Custom(Custom::new(plugin)));
-        let tile = match self.tiles.find(&action.slot()) {
-            Some(tile) => Some(tile),
-            None if self.tiles.full() => None,
-            None => self.add_action(action, cx),
-        };
-        match tile {
-            Some(tile) => self.edit(tile, cx),
-            None => self.show(Screen::Actions, cx),
+        if let Some(tile) = self.tiles.existing(&action) {
+            return self.edit(tile, cx);
+        }
+        if self.tiles.full() {
+            self.show(Screen::Actions, cx);
+        }
+        if let Some(tile) = self.add_action(action, cx) {
+            self.edit(tile, cx);
         }
     }
 
