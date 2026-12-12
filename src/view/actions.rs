@@ -14,6 +14,7 @@ use crate::i18n::{self, fill, tr};
 use crate::input::TextInput;
 use crate::keys::Command;
 use crate::shelf::{Hovered, Page, SafeListener, Shelf};
+use crate::system::PathPicker;
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
 use serde_json::Value;
@@ -413,7 +414,7 @@ impl Shelf {
                 context,
             )
             .on_click(cx.safe_listener(|shelf, _, _, cx| {
-                shelf.pick_action(tr().pick_folder, true, |folder| Kind::Move { folder }, cx)
+                shelf.pick_action(tr().pick_folder, PathPicker::Folder, |folder| Kind::Move { folder }, cx)
             })),
             chip(
                 t,
@@ -425,7 +426,7 @@ impl Shelf {
                 context,
             )
             .on_click(cx.safe_listener(|shelf, _, _, cx| {
-                shelf.pick_action(tr().pick_program, false, |program| Kind::Run { program }, cx)
+                shelf.pick_action(tr().pick_program, PathPicker::Program, |program| Kind::Run { program }, cx)
             })),
             chip(
                 t,

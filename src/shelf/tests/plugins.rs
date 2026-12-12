@@ -1,7 +1,7 @@
 use super::*;
 use crate::actions::Custom;
 use crate::design::size;
-use crate::system::{Offer, Offered};
+use crate::system::{Offer, Offered, PathPicker};
 use crate::testing::{archive, plant_plugin};
 use serde_json::{Value, json};
 
@@ -238,6 +238,20 @@ fn disabled_plugin_ignores_values_reset_to_the_manifest_defaults(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn plugin_file_setting_accepts_a_text_file(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        plant_plugin(store.storage(), &MANIFEST.replace("folder", "file"));
+    });
+    let tile = add_plugin_tile(&mut h);
+    let prompt = h.sandbox.file("english.txt", "Translate");
+    h.fake.state().picked.push_back(Ok(Some(prompt.clone())));
+    h.act(|shelf, _, cx| shelf.pick_value(tile, "target".into(), false, cx));
+    assert!(h.fake.calls().contains(&Call::Pick(tr().pick_file.into(), PathPicker::File)));
+    let saved = saved_tiles(&h).pop().expect("saved tile");
+    assert_eq!(serde_json::to_value(saved).expect("json")["values"]["target"], json!(prompt));
+}
+
+#[gpui::test]
 fn plugin_settings_get_editor_fields_and_are_saved(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, with_plugin);
     let tile = add_plugin_tile(&mut h);
@@ -255,6 +269,7 @@ fn plugin_settings_get_editor_fields_and_are_saved(cx: &mut TestAppContext) {
     h.fake.state().picked.push_back(Ok(Some(folder.clone())));
     h.act(|shelf, _, cx| shelf.pick_value(tile, "target".into(), true, cx));
 
+    assert!(h.fake.calls().contains(&Call::Pick(tr().pick_folder.into(), PathPicker::Folder)));
     let (_, target) = fields.get(1).expect("target field").clone();
     assert_eq!(h.cx.update(|_, cx| target.read(cx).text().to_string()), folder.display().to_string());
     let saved = saved_tiles(&h).pop().expect("saved tile");

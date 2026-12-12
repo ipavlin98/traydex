@@ -37,7 +37,7 @@ impl Shelf {
         let services = self.services.clone();
         self.dialog(
             cx,
-            move || services.pick(tr().watch_pick, true),
+            move || services.pick(tr().watch_pick, crate::system::PathPicker::Folder),
             |shelf, result, cx| match result {
                 Ok(Some(folder)) => {
                     if shelf.store.watch(folder) {
