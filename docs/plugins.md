@@ -73,6 +73,12 @@ For Python, `PYTHONUTF8=1` is set.
 
 ## Output
 
+For plugins returning a single text result, set `"text_result": true` in `action.json` and emit a
+`clipboard` message with the result. Traydex displays a destination picker in the tile editor and delivers the
+text to the shelf, clipboard or both. Leave the field out for plugins that manage their own output.
+The original `fix-text` plugin is supported without reinstalling it. Its `shelf` toggle follows the destination
+picker and its generated files serve as the shelf result.
+
 Print JSON lines to stdout, one per event; any other output is ignored:
 
 | Line | Effect |

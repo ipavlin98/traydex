@@ -4,6 +4,7 @@ mod convert;
 mod files;
 mod hash;
 mod ocr;
+mod output;
 mod pdf;
 mod phone;
 mod plugin;
@@ -17,6 +18,7 @@ mod ytdlp;
 
 pub use action::{Action, Algorithm, Compression, ENGINES, Field, Kind, Single, Slot, Upload, engine_name};
 pub use hash::{Digest, Lookup, Verdict};
+pub use output::{Destination, OutputKind};
 pub use phone::{qr_png, serve};
 pub use plugin::{
     BUNDLE, Custom, Input, Plugin, Setting, install as install_plugin, scan as scan_plugins,
@@ -141,7 +143,9 @@ pub fn pending(action: &Action, payload: &Payload) -> Option<Pending> {
     }
 }
 
+#[derive(Default)]
 pub struct Outcome {
+    pub text: Option<store::Item>,
     pub message: String,
     pub created: Vec<PathBuf>,
     pub clipboard: Option<String>,
@@ -150,7 +154,7 @@ pub struct Outcome {
 
 impl Outcome {
     fn note(message: String) -> Self {
-        Self { message, created: Vec::new(), clipboard: None, show: None }
+        Self { message, ..Self::default() }
     }
 
     fn showing(show: Show) -> Self {
@@ -251,7 +255,7 @@ pub fn run(
         log::info!("Temporary inputs stay for the launched program or the phone until the next start");
         scratch.keep();
     }
-    result
+    action.deliver(result?, storage)
 }
 
 fn execute(
@@ -279,13 +283,17 @@ fn execute(
                 ..Upload::default()
             };
             let accepts = Accepts { kind: store::is_image, limit: IMGUR_LIMIT, wrong: tr().needs_images };
-            publish(files, progress, accepts, |file| upload.send(file, progress, system))
+            publish(files, progress, accepts, action.destination, |file| upload.send(file, progress, system))
         }
-        Kind::Upload(upload) => publish(files, progress, Accepts::files(), |file| upload.send(file, progress, system)),
+        Kind::Upload(upload) => {
+            publish(files, progress, Accepts::files(), action.destination, |file| upload.send(file, progress, system))
+        }
         Kind::Run { program } => launch(program, files, &action.title(), system),
         Kind::Search { url } => search(url, files, progress, storage, system),
         Kind::DataUri => data_uri(files),
-        Kind::Hash { algorithm, virustotal } => hashes(files, *algorithm, virustotal, progress),
+        Kind::Hash { algorithm, virustotal } => {
+            hashes(files, (!action.skip_clipboard).then_some(*algorithm), virustotal, progress)
+        }
         Kind::Ocr { language } => recognize(files, language, progress, system),
         Kind::Compress { format } => compress(files, *format, progress, storage),
         Kind::Pdf => pdf(files, progress, storage, system),
@@ -293,7 +301,7 @@ fn execute(
         Kind::Rename => rename::prepare(files),
         Kind::Qr => qr(files),
         Kind::Ytdlp(_) => ytdlp::probe(files, progress, storage, system),
-        Kind::Custom(custom) => plugin::run(custom, &action.title(), files, progress, storage, system),
+        Kind::Custom(custom) => plugin::run(custom, action, files, progress, storage, system),
         Kind::Cancel => Ok(Outcome::note(String::new())),
     }
 }
@@ -451,7 +459,7 @@ impl Report {
         if self.skipped > 0 {
             message = format!("{message} · {}", fill(tr().skipped, self.skipped));
         }
-        Ok(Outcome { message, created: self.created, clipboard: None, show: None })
+        Ok(Outcome { message, created: self.created, ..Outcome::default() })
     }
 }
 

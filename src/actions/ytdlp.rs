@@ -472,7 +472,7 @@ pub fn download_media(
         }
     };
     by_name(&mut files);
-    Ok(Outcome { message: fill(tr().converted, files.len()), created: files, clipboard: None, show: None })
+    Ok(Outcome { message: fill(tr().converted, files.len()), created: files, ..Outcome::default() })
 }
 
 #[cfg(test)]

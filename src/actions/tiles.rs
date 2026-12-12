@@ -63,6 +63,7 @@ impl Tiles {
         if let Kind::Custom(custom) = &mut action.kind {
             custom.attach(&self.plugins);
         }
+        action.migrate_output();
         let id = TileId(self.next);
         self.next += 1;
         self.list.push(Tile { id, action });

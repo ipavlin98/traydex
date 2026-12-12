@@ -111,21 +111,16 @@ impl Shelf {
             Kind::Hash { algorithm, .. } => options(
                 t,
                 tr().hash_copy_label,
-                [Algorithm::Sha256, Algorithm::Md5]
+                [None, Some(Algorithm::Sha256), Some(Algorithm::Md5)]
                     .into_iter()
                     .map(|choice| {
-                        segment(t, choice.label(), choice.label(), algorithm == choice).on_click(cx.safe_listener(
-                            move |shelf, _, _, cx| {
-                                shelf.edit_kind(tile, cx, |kind| {
-                                    if let Kind::Hash { algorithm, .. } = kind {
-                                        *algorithm = choice;
-                                    }
-                                })
-                            },
-                        ))
+                        let label = choice.map_or(tr().hash_manual, Algorithm::label);
+                        segment(t, label, label, choice == (!action.skip_clipboard).then_some(algorithm))
+                            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_hash_copy(tile, choice, cx)))
                     })
                     .collect(),
-            ),
+            )
+            .marked("hash-copy"),
             Kind::Compress { format } => options(
                 t,
                 tr().compress_format,
@@ -159,7 +154,7 @@ impl Shelf {
         })
     }
 
-    fn icon_only_row(&self, t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
+    fn icon_only_row(t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
         div()
             .marked("icon-only")
             .flex()
@@ -202,6 +197,7 @@ impl Shelf {
         let rows: Vec<Div> = plugin
             .settings()
             .iter()
+            .filter(|setting| !custom.controls_shelf(setting))
             .enumerate()
             .map(|(index, setting)| self.setting_row(t, tile, custom, (index, setting), cx))
             .collect();
@@ -365,7 +361,10 @@ impl Shelf {
             })
             .collect();
         let labels = editor.inputs.iter().position(|(field, _)| *field == Field::Description).map_or(0, |at| at + 1);
-        fields.insert(labels.min(fields.len()), self.icon_only_row(t, tile, action.icon_only, cx));
+        fields.insert(labels, Self::icon_only_row(t, tile, action.icon_only, cx));
+        if let Some(row) = self.destination_row(t, tile, action, window, cx) {
+            fields.insert(labels + 1, row);
+        }
         let extras = self.extras(t, tile, action, width - EDITOR_CHROME, cx);
         let ready = self.ready(action);
         let content = page("editor")

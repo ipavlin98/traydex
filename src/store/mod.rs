@@ -11,6 +11,7 @@ pub use files::{is_archive, is_image, restore_note, save_virtual, set_aside, vac
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
 pub use settings::{
     Brand, Corner, DEFAULT_SIZE, Lock, MIN_SIZE, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput,
+    TileOutput,
 };
 pub use snapshot::Snapshot;
 pub use storage::{Scratch, Storage, id};
@@ -170,6 +171,19 @@ pub enum ImageData {
 }
 
 impl Item {
+    pub fn saved_text(storage: &Storage, text: String) -> Result<Self> {
+        Ok(Self {
+            id: ItemId::new(),
+            kind: kind_of(&text),
+            title: title_of(&text),
+            path: save_note(storage, &text)?,
+            text: Some(text),
+            managed: true,
+            named: false,
+            pinned: false,
+        })
+    }
+
     pub fn icon(&self) -> &'static str {
         match self.kind {
             Kind::File if is_archive(&self.path) => "file-archive",
@@ -579,22 +593,14 @@ impl Store {
         if text.trim().is_empty() || self.items.iter().any(|i| i.text.as_ref() == Some(&text)) {
             return Ok(0);
         }
-        let path = save_note(&self.storage, &text)?;
-        self.items.insert(
-            self.front(),
-            Item {
-                id: ItemId::new(),
-                kind: kind_of(&text),
-                title: title_of(&text),
-                path,
-                text: Some(text),
-                managed: true,
-                named: false,
-                pinned: false,
-            },
-        );
-        self.touch(Unsaved::Now);
+        let item = Item::saved_text(&self.storage, text)?;
+        self.insert_text(item);
         Ok(1)
+    }
+
+    pub fn insert_text(&mut self, item: Item) {
+        self.items.insert(self.front(), item);
+        self.touch(Unsaved::Now);
     }
 
     pub fn add_note(&mut self) -> ItemId {

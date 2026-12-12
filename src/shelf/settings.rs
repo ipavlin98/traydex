@@ -1,7 +1,7 @@
 use super::{Page, Screen, Shelf};
 use crate::i18n::{self, Language, fill, tr};
 use crate::keys::{Command, Scope, Shortcut};
-use crate::store::{self, Brand, Corner, Preference, Settings, ShakeLevel, TileInput};
+use crate::store::{self, Brand, Corner, Preference, Settings, ShakeLevel, TileInput, TileOutput};
 use crate::theme::ThemeColors;
 use gpui::*;
 use std::time::Duration;
@@ -14,6 +14,8 @@ pub enum Dropdown {
     Scale,
     Language,
     TileInput,
+    TileOutput,
+    Destination,
     Brand,
     Theme,
 }
@@ -331,6 +333,11 @@ impl Shelf {
     pub fn set_tile_input(&mut self, input: TileInput, cx: &mut Context<Self>) {
         self.menu.close();
         self.update_settings(|settings| settings.tile_input = input, cx);
+    }
+
+    pub fn set_tile_output(&mut self, output: TileOutput, cx: &mut Context<Self>) {
+        self.menu.close();
+        self.update_settings(|settings| settings.tile_output = output, cx);
     }
 
     pub fn set_brand(&mut self, brand: Brand, cx: &mut Context<Self>) {

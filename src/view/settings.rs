@@ -3,11 +3,12 @@ use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font, unmatched,
 };
+use crate::actions::{Action, Destination, OutputKind, TileId};
 use crate::design::{glyph, line, radius, rem, size, space, text};
 use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
-use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TRANSPARENCIES, TileInput};
+use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TRANSPARENCIES, TileInput, TileOutput};
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 use std::path::Path;
@@ -85,6 +86,8 @@ fn dropdown_name(menu: Dropdown) -> &'static str {
         Dropdown::Scale => "scale",
         Dropdown::Language => "language",
         Dropdown::TileInput => "tile-input",
+        Dropdown::TileOutput => "tile-output",
+        Dropdown::Destination => "tile-destination",
         Dropdown::Brand => "brand",
         Dropdown::Theme => "theme",
     }
@@ -105,6 +108,14 @@ fn lock_reason(lock: Lock) -> &'static str {
         Lock::AutoShowOff => tr().auto_show_locked,
         Lock::NoCorner => tr().corner_drag_locked,
         Lock::ShowsAtOnce => tr().corner_drag_at_once,
+    }
+}
+
+fn output_label(output: TileOutput) -> &'static str {
+    match output {
+        TileOutput::Shelf => tr().output_shelf,
+        TileOutput::Clipboard => tr().input_clipboard,
+        TileOutput::Both => tr().output_both,
     }
 }
 
@@ -359,6 +370,76 @@ impl Shelf {
         self.dropdown(t, picker, window, cx)
     }
 
+    fn tile_output_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let picker = Picker {
+            menu: Dropdown::TileOutput,
+            current: self.store().settings().tile_output,
+            options: TileOutput::ALL.to_vec(),
+            label: |output| output_label(*output).into(),
+            font: None,
+            pick: Self::set_tile_output,
+        };
+        self.dropdown(t, picker, window, cx)
+    }
+
+    pub(super) fn destination_row(
+        &self,
+        t: Theme,
+        tile: TileId,
+        action: &Action,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let kind = action.output_kind();
+        if kind == OutputKind::Native {
+            return None;
+        }
+        let mut options = vec![Destination::Default];
+        options.extend(TileOutput::ALL.map(Destination::To));
+        if kind == OutputKind::Files {
+            options.push(Destination::Disk);
+        }
+        let picker = Picker {
+            menu: Dropdown::Destination,
+            current: (tile, action.destination),
+            options: options.into_iter().map(|value| (tile, value)).collect(),
+            label: |(_, choice)| match choice {
+                Destination::Default => tr().output_default.into(),
+                Destination::Disk => tr().output_disk.into(),
+                Destination::To(output) => output_label(*output).into(),
+            },
+            font: None,
+            pick: |shelf, (tile, choice), cx| shelf.set_destination(tile, choice, cx),
+        };
+        let default = self.store().settings().tile_output;
+        let caption = if action.destination == Destination::Default {
+            format!("{} · {}", tr().output_result, output_label(default))
+        } else {
+            tr().output_result.to_string()
+        };
+        let description = div().flex_1().min_w_0().flex().flex_col().gap(rem(space::XS)).child(caption).when(
+            kind == OutputKind::Files,
+            |d| {
+                d.child(
+                    div()
+                        .text_size(rem(text::SMALL))
+                        .line_height(rem(line::SMALL))
+                        .text_color(t.muted)
+                        .child(tr().output_files_hint),
+                )
+            },
+        );
+        Some(
+            div()
+                .marked("destination-row")
+                .flex()
+                .items_center()
+                .gap(rem(space::APART))
+                .child(description)
+                .child(self.dropdown(t, picker, window, cx)),
+        )
+    }
+
     fn shortcut(&self, t: Theme, command: Command, cx: &mut Context<Self>) -> Div {
         let keys = self.keys(command);
         if !command.editable() {
@@ -602,6 +683,13 @@ impl Shelf {
                 setting(t, query, tr().tile_input, Some(tr().tile_input_hint)),
                 Preference::TileInput,
                 self.tile_input_picker(t, window, cx),
+                cx,
+            ))
+            .child(self.option(
+                t,
+                setting(t, query, tr().tile_output, Some(tr().tile_output_hint)),
+                Preference::TileOutput,
+                self.tile_output_picker(t, window, cx),
                 cx,
             ))
             .child(self.option(
