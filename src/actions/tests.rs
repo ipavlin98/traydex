@@ -491,6 +491,33 @@ fn order(tiles: &Tiles) -> Vec<TileId> {
 }
 
 #[test]
+fn disabled_hash_restores_its_key_and_options_after_reload() {
+    let bench = Bench::new();
+    let mut tiles = empty_tiles(&bench);
+    let hash = || Action::new(Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() });
+    let configured = Action {
+        name: "Check".into(),
+        icon_only: true,
+        ..Action::new(Kind::Hash { algorithm: Algorithm::Md5, virustotal: "test-key".into() })
+    };
+    let id = tiles.add(configured).expect("add hash");
+    tiles.remove(id).expect("disable hash");
+    tiles.save().expect("save");
+    let mut loaded = Tiles::new(bench.storage.clone());
+    loaded.load(&bench.fake).expect("reload");
+    assert!(loaded.is_empty());
+    let restored = loaded.add(hash()).expect("enable hash");
+    let action = loaded.get(restored).expect("hash");
+    assert!(matches!(&action.kind, Kind::Hash { algorithm: Algorithm::Md5, virustotal } if virustotal == "test-key"));
+    assert_eq!(action.name, "Check");
+    assert!(action.icon_only);
+    loaded.remove(restored).expect("disable again");
+    loaded.reset(&bench.fake).expect("reset");
+    let fresh = loaded.add(hash()).expect("fresh hash");
+    assert!(matches!(&loaded.get(fresh).expect("hash").kind, Kind::Hash { virustotal, .. } if virustotal.is_empty()));
+}
+
+#[test]
 fn moved_tile_takes_the_place_of_the_target_and_persists() {
     let bench = Bench::new();
     let mut tiles = empty_tiles(&bench);

@@ -23,6 +23,7 @@ pub struct Tile {
 pub struct Tiles {
     storage: Storage,
     list: Vec<Tile>,
+    disabled: Vec<Tile>,
     next: u32,
     tools: HashMap<Tool, Presence>,
     plugins: Vec<Arc<Plugin>>,
@@ -31,7 +32,15 @@ pub struct Tiles {
 
 impl Tiles {
     pub fn new(storage: Storage) -> Self {
-        Self { storage, list: Vec::new(), next: 0, tools: HashMap::new(), plugins: Vec::new(), scan: 0 }
+        Self {
+            storage,
+            list: Vec::new(),
+            disabled: Vec::new(),
+            next: 0,
+            tools: HashMap::new(),
+            plugins: Vec::new(),
+            scan: 0,
+        }
     }
 
     pub fn load(&mut self, services: &dyn Services) -> Result<()> {
@@ -48,12 +57,13 @@ impl Tiles {
     }
 
     pub fn save(&self) -> Result<()> {
-        let actions: Vec<Action> = self.list.iter().map(|tile| tile.action.clone()).collect();
+        let actions: Vec<Action> = self.list.iter().chain(&self.disabled).map(|tile| tile.action.clone()).collect();
         save(&self.storage, &actions)
     }
 
     fn replace(&mut self, actions: Vec<Action>) {
         self.list.clear();
+        self.disabled.clear();
         for action in actions {
             self.insert(action);
         }
@@ -65,12 +75,20 @@ impl Tiles {
         }
         let id = TileId(self.next);
         self.next += 1;
-        self.list.push(Tile { id, action });
+        if action.disabled && !action.cancels() {
+            self.disabled.push(Tile { id, action });
+        } else {
+            self.list.push(Tile { id, action });
+        }
         id
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Tile> {
         self.list.iter()
+    }
+
+    pub fn disabled(&self) -> &[Tile] {
+        &self.disabled
     }
 
     pub fn actions(&self) -> impl Iterator<Item = &Tile> {
@@ -127,9 +145,11 @@ impl Tiles {
     }
 
     pub fn remove_plugin_tiles(&mut self, id: &str) -> bool {
-        let before = self.list.len();
-        self.list.retain(|tile| !matches!(&tile.action.kind, Kind::Custom(custom) if custom.id == id));
-        before != self.list.len()
+        let before = self.list.len() + self.disabled.len();
+        for tiles in [&mut self.list, &mut self.disabled] {
+            tiles.retain(|tile| !matches!(&tile.action.kind, Kind::Custom(custom) if custom.id == id));
+        }
+        before != self.list.len() + self.disabled.len()
     }
 
     pub fn add(&mut self, mut action: Action) -> Option<TileId> {
@@ -137,16 +157,47 @@ impl Tiles {
             return None;
         }
         if let Kind::Custom(custom) = &mut action.kind {
-            let used: Vec<_> = self.plugin_tiles(&custom.id).map(|(_, other)| other.instance).collect();
-            custom.instance =
-                if used.contains(&None) { Some((2..).find(|n| !used.contains(&Some(*n)))?) } else { None };
+            if !custom.plugin().is_some_and(Plugin::multiple_instances)
+                && let Some(index) = self.disabled.iter().rposition(|tile| matches!(&tile.action.kind, Kind::Custom(other) if other.id == custom.id))
+            {
+                return Some(self.enable(index));
+            }
+            let used: Vec<_> = self.list.iter().chain(&self.disabled).filter_map(|tile| {
+                let Kind::Custom(other) = &tile.action.kind else { return None };
+                (other.id == custom.id).then_some(other.instance)
+            }).collect();
+            custom.instance = if used.contains(&None) { Some((2..).find(|n| !used.contains(&Some(*n)))?) } else { None };
         }
+        let slot = action.slot();
+        if !matches!(slot, Slot::Upload(_))
+            && let Some(index) = self.disabled.iter().rposition(|tile| tile.action.slot() == slot)
+        {
+            return Some(self.enable(index));
+        }
+        Some(self.append(action))
+    }
+
+    pub fn restore(&mut self, id: TileId) -> Option<TileId> {
+        let index = self.disabled.iter().position(|tile| tile.id == id)?;
+        if self.full() || self.taken(&self.disabled.get(index)?.action.slot(), None) {
+            return None;
+        }
+        Some(self.enable(index))
+    }
+
+    fn enable(&mut self, index: usize) -> TileId {
+        let mut action = self.disabled.remove(index).action;
+        action.disabled = false;
+        self.append(action)
+    }
+
+    fn append(&mut self, action: Action) -> TileId {
         let cancel_last = self.list.last().is_some_and(|tile| tile.action.cancels());
         let id = self.insert(action);
         if cancel_last && let Some(before) = self.list.len().checked_sub(2) {
             self.list.swap(before, before + 1);
         }
-        Some(id)
+        id
     }
 
     pub fn move_to(&mut self, id: TileId, target: TileId) -> bool {
@@ -161,9 +212,21 @@ impl Tiles {
         true
     }
 
-    pub fn remove(&mut self, id: TileId) -> Option<Action> {
+    pub fn remove(&mut self, id: TileId) -> Option<Slot> {
         let index = self.list.iter().position(|tile| tile.id == id && !tile.action.cancels())?;
-        Some(self.list.remove(index).action)
+        let mut tile = self.list.remove(index);
+        let slot = tile.action.slot();
+        tile.action.disabled = true;
+        self.disabled.push(tile);
+        Some(slot)
+    }
+
+    pub fn forget(&mut self, id: TileId) -> bool {
+        let Some(index) = self.disabled.iter().position(|tile| tile.id == id) else {
+            return false;
+        };
+        self.disabled.remove(index);
+        true
     }
 
     pub fn detect_tools(storage: &Storage, services: &dyn Services) -> HashMap<Tool, Presence> {
@@ -191,7 +254,7 @@ impl Tiles {
     pub fn set_plugins(&mut self, plugins: Vec<Arc<Plugin>>) {
         self.scan += 1;
         self.plugins = plugins;
-        for tile in &mut self.list {
+        for tile in self.list.iter_mut().chain(&mut self.disabled) {
             if let Kind::Custom(custom) = &mut tile.action.kind {
                 custom.attach(&self.plugins);
             }
@@ -230,15 +293,19 @@ pub(super) fn load(storage: &Storage, system: &dyn Services) -> Result<Vec<Actio
         }
         anyhow::Error::from(error)
     })?;
+    let count = actions.len();
     let mut seen = Vec::new();
     actions.retain(|action| {
+        if action.disabled {
+            return true;
+        }
         let slot = action.slot();
         let fresh = !seen.contains(&slot);
         seen.push(slot);
         fresh
     });
-    if actions.len() < seen.len() {
-        log::info!("Removed {} duplicate tiles", seen.len() - actions.len());
+    if actions.len() < count {
+        log::info!("Removed {} duplicate tiles", count - actions.len());
         save(storage, &actions)?;
     }
     if !actions.iter().any(Action::cancels) {

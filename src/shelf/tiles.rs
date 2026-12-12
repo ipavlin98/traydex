@@ -375,13 +375,10 @@ impl Shelf {
         if let Some(tile) = self.tiles.existing(&action) {
             return self.remove_action(tile, cx);
         }
-        let configure = focus.is_some()
-            || !self.ready(&action)
-            || matches!(&action.kind, actions::Kind::Custom(custom) if custom.plugin().is_some_and(actions::Plugin::multiple_instances));
         let Some(tile) = self.add_action(action, cx) else {
             return;
         };
-        if configure {
+        if focus.is_some() || self.tiles.get(tile).is_some_and(|action| !self.ready(action) || matches!(&action.kind, actions::Kind::Custom(custom) if custom.plugin().is_some_and(actions::Plugin::multiple_instances))) {
             self.open_editor(tile, focus, window, cx);
         }
     }
@@ -536,12 +533,35 @@ impl Shelf {
     }
 
     pub fn remove_action(&mut self, tile: TileId, cx: &mut Context<Self>) {
-        let Some(action) = self.tiles.remove(tile) else {
+        let Some(slot) = self.tiles.remove(tile) else {
             return;
         };
-        self.jobs.read(cx).cancel_installs(&action.slot());
+        self.jobs.read(cx).cancel_installs(&slot);
         self.leave_editor(cx);
         self.save_tiles(cx);
+    }
+
+    pub fn restore_action(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_when_full(cx) {
+            return;
+        }
+        if let Some(tile) = self.tiles.restore(id) {
+            self.save_tiles(cx);
+            self.open_editor(tile, None, window, cx);
+        } else {
+            self.fail(tr().tile_already_active, cx);
+        }
+    }
+
+    pub fn ask_forget(&mut self, id: TileId, cx: &mut Context<Self>) {
+        self.confirming = Some(super::Confirm::Forget(id));
+        cx.notify();
+    }
+
+    pub(super) fn forget_action(&mut self, id: TileId, cx: &mut Context<Self>) {
+        if self.tiles.forget(id) {
+            self.save_tiles(cx);
+        }
     }
 
     pub(super) fn reset_tiles(&mut self, cx: &mut Context<Self>) {

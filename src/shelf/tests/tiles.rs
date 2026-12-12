@@ -206,6 +206,42 @@ fn tiles_are_added_once_and_persisted(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn disabled_servers_restore_individually_and_forgetting_requires_confirmation(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let server = |name: &str| {
+        actions::Kind::Upload(actions::Upload {
+            url: format!("https://{name}.example/upload"),
+            header: format!("Authorization: {name}"),
+            ..Default::default()
+        })
+    };
+    let first = add_tile(&mut h, server("first"));
+    let second = add_tile(&mut h, server("second"));
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Actions, cx);
+        shelf.remove_action(first, cx);
+        shelf.remove_action(second, cx);
+        shelf.ask_forget(first, cx);
+        shelf.cancel_confirm(cx);
+    });
+    h.act(|shelf, window, cx| shelf.restore_action(first, window, cx));
+    assert!(
+        saved_tiles(&h)
+            .iter()
+            .any(|a| matches!(&a.kind, actions::Kind::Upload(u) if u.header == "Authorization: first"))
+    );
+    h.act(|shelf, window, cx| {
+        shelf.leave_editor(cx);
+        shelf.ask_forget(second, cx);
+        shelf.confirm(window, cx);
+    });
+    let mut loaded = actions::Tiles::new(h.sandbox.storage());
+    loaded.load(&*h.fake).expect("reload");
+    assert!(loaded.disabled().is_empty());
+    assert_eq!(loaded.actions().filter(|tile| matches!(tile.action.kind, actions::Kind::Upload(_))).count(), 1);
+}
+
+#[gpui::test]
 fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     add_tile(&mut h, actions::Kind::Pdf);
