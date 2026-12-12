@@ -305,10 +305,18 @@ over at 2 MB, and four previous files are kept. The *Logging* section of Setting
 The page with the lightning icon in the title bar lists your tiles and has the *Add a tile* buttons. First come
 folder (picked in the standard dialog), program, web search and custom server, which can be added as many times as
 you like; then ZIP, JPEG, PNG and the rest, one of each. An added tile is highlighted in that list: single tiles get
-a check mark (clicking again removes the tile), repeatable ones show how many you've added. Imgur, search and custom
+a check mark (clicking again disables the tile), repeatable ones show how many you've added. Imgur, search and custom
 server tiles open their settings right away, with the caret in the field that needs filling; GIF downloads ffmpeg
 (~100 MB, the gyan.dev build) into `%LOCALAPPDATA%\Traydex\tools` the first time it's added, unless ffmpeg is in
 `PATH`.
+
+Disabling a tile keeps its settings, including API keys, in the same `actions.json` file with `disabled: true`.
+Disabled tiles do not count toward the limit. Re-enabling a single tile or plugin restores its settings.
+Choosing the same folder, program or search engine when adding a tile also restores its saved configuration.
+Under *Disabled tiles*, click a saved configuration to restore it and open its editor. Use this for a specific
+upload server, since adding a new server starts with a blank address and no credentials. The trash button in this
+section deletes the saved configuration after confirmation. Resetting all settings also clears disabled tiles,
+and uninstalling a plugin clears its tile settings.
 
 Clicking a tile in the list opens its settings: the name, keys and addresses are entered right in Traydex and saved
 immediately, and secret keys are masked. Here you also choose whether a folder tile moves or copies, and which

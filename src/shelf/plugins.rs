@@ -91,8 +91,13 @@ impl Shelf {
                     Err(error) => return shelf.fail(format!("{error:#}"), cx),
                 };
                 log::info!("Plugin \"{}\" uninstalled", plugin.id());
-                if let Some(tile) = shelf.tiles.find(&Slot::Custom(plugin.id().to_string())) {
-                    shelf.remove_action(tile, cx);
+                let slot = Slot::Custom(plugin.id().to_string());
+                if let Some(id) = shelf.tiles.find(&slot) {
+                    shelf.tiles.remove(id);
+                    shelf.leave_editor(cx);
+                }
+                if let Some(tile) = shelf.tiles.disabled().iter().find(|tile| tile.action.slot() == slot) {
+                    shelf.forget_action(tile.id, cx);
                 }
                 shelf.tiles.set_plugins(plugins);
                 shelf.show_toast(fill(tr().plugin_uninstalled, plugin.name()), cx);

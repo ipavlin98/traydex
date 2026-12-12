@@ -131,6 +131,7 @@ impl Shelf {
                 Confirm::Clear if self.clear_loses_files() => (tr().remove_confirm.into(), tr().delete, 0),
                 Confirm::Clear if self.keeps_pinned() => (tr().clear_confirm_pinned.into(), tr().clear, 0),
                 Confirm::Clear => (tr().clear_confirm.into(), tr().clear, 0),
+                Confirm::Forget(_) => (tr().forget_tile_confirm.into(), tr().delete, 5),
                 Confirm::Reset => (tr().reset_all_confirm.into(), tr().reset, 1),
                 Confirm::Uninstall(id) => {
                     let name = self.plugin(id).map_or("", |plugin| plugin.name());
@@ -144,7 +145,7 @@ impl Shelf {
             };
             let (cancel, look) = match confirm {
                 Confirm::Update(_) => (tr().later, Look::Primary),
-                Confirm::Clear | Confirm::Reset | Confirm::Uninstall(_) | Confirm::Remove(_) => {
+                Confirm::Clear | Confirm::Forget(_) | Confirm::Reset | Confirm::Uninstall(_) | Confirm::Remove(_) => {
                     (tr().cancel, Look::Danger)
                 }
             };

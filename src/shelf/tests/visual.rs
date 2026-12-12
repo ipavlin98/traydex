@@ -312,7 +312,13 @@ fn prepare(h: &mut Harness, scene: Scene) {
             shelf.toggle_page(Page::Settings, cx);
             shelf.toggle_picker(Paint::Accent, cx);
         }),
-        Scene::Actions => h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx)),
+        Scene::Actions => {
+            let hash = add_tile(h, hash_tile());
+            h.act(|shelf, _, cx| {
+                shelf.remove_action(hash, cx);
+                shelf.toggle_page(Page::Actions, cx);
+            });
+        }
         Scene::FullActions => {
             fill_with_long_names(h);
             h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
@@ -705,6 +711,12 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::Actions | Scene::FullActions => {
             check.in_window("actions-page", false);
+            if matches!(scene, Scene::Actions) {
+                check.in_window("disabled-tiles", false);
+                check.inside("chip:restore:0", "disabled-tiles", true);
+                check.inside("forget-tile:0", "chip:restore:0", true);
+                check.apart(&names(["plugins", "disabled-tiles", "action-row:0"], ""));
+            }
             check.in_window("status-bar", true);
             check.at_bottom("status-bar");
             let rows = check.present(names(0..actions::MAX_TILES, "action-row:"));

@@ -183,6 +183,10 @@ fn plugin_settings_get_editor_fields_and_are_saved(cx: &mut TestAppContext) {
     let saved = saved_tiles(&h).pop().expect("saved tile");
     let json = serde_json::to_value(&saved).expect("json");
     assert_eq!(json["values"], json!({"quality": "90 %", "keep": true, "target": folder}));
+    h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
+    add_plugin_tile(&mut h);
+    let restored = serde_json::to_value(saved_tiles(&h).pop().expect("restored tile")).expect("json");
+    assert_eq!(restored["values"], json["values"]);
 }
 
 #[gpui::test]

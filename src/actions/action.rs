@@ -29,6 +29,8 @@ pub fn engine_name(url: &str) -> Option<&'static str> {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Action {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -321,7 +323,7 @@ impl Kind {
 
 impl Action {
     pub fn new(kind: Kind) -> Self {
-        Self { name: String::new(), description: String::new(), icon_only: false, kind }
+        Self { name: String::new(), description: String::new(), icon_only: false, disabled: false, kind }
     }
 
     pub fn default_title(&self) -> String {

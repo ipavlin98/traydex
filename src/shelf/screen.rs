@@ -14,6 +14,7 @@ pub enum Confirm {
     Clear,
     Reset,
     Uninstall(String),
+    Forget(TileId),
     Update(Release),
     Remove(HashSet<ItemId>),
 }
