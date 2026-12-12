@@ -1,4 +1,4 @@
-use super::Host;
+use super::{child, corner, download, drag, media, ole, preview, registry, relay, shell, window};
 use crate::keys::{Command, Shortcut};
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
@@ -14,13 +14,13 @@ use windows::core::GUID;
 
 pub struct Native;
 
-pub(super) fn rect(frame: Frame) -> RECT {
+fn rect(frame: Frame) -> RECT {
     RECT { left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom }
 }
 
-impl Embedded for Host {
+impl Embedded for preview::Host {
     fn place(&self, frame: Frame) {
-        Host::place(self, rect(frame));
+        preview::Host::place(self, rect(frame));
     }
 }
 
@@ -34,135 +34,131 @@ impl Desktop for Native {
     }
 
     fn visible(&self) -> bool {
-        super::visible()
+        window::visible()
     }
 
     fn show(&self, activate: bool) {
-        super::show(activate);
+        window::show(activate);
     }
 
     fn hide(&self) {
-        super::hide();
+        window::hide();
     }
 
     fn focus(&self) {
-        super::focus();
+        preview::focus();
     }
 
     fn pointer_inside(&self) -> bool {
-        super::pointer_inside()
+        window::pointer_inside()
     }
 
     fn buttons_down(&self) -> bool {
-        super::buttons_down()
+        drag::buttons_down()
     }
 
     fn exporting(&self) -> bool {
-        super::exporting()
+        ole::exporting()
     }
 
     fn prepare(&self, width: f32, height: f32) {
-        super::prepare(width, height);
+        window::prepare(width, height);
     }
 
     fn place(&self, position: Option<(i32, i32)>) {
-        super::place(position);
+        window::place(position);
     }
 
     fn place_near_cursor(&self) {
-        super::place_near_cursor();
+        window::place_near_cursor();
     }
 
     fn resize(&self, width: f32, height: f32) {
-        super::resize(width, height);
+        window::resize(width, height);
     }
 
     fn set_alpha(&self, alpha: f32) {
-        super::set_alpha(alpha);
-    }
-
-    fn reset_position(&self) {
-        super::reset_position();
+        window::set_alpha(alpha);
     }
 
     fn set_min_size(&self, width: f32, height: f32) {
-        super::set_min_size(width, height);
+        window::set_min_size(width, height);
     }
 
     fn set_caption(&self, caption: Caption) {
-        super::set_caption(caption);
+        window::set_caption(caption);
     }
 
     fn set_automatic(&self, enabled: bool) {
-        super::set_automatic(enabled);
+        drag::set_automatic(enabled);
     }
 
     fn set_shake(&self, level: ShakeLevel) {
-        super::set_shake(level);
+        drag::set_shake(level);
     }
 
     fn set_corner(&self, corner: Option<Corner>) {
-        super::set_corner(corner);
+        corner::set_corner(corner);
     }
 
     fn set_corner_drag(&self, enabled: bool) {
-        super::set_corner_drag(enabled);
+        corner::set_corner_drag(enabled);
     }
 
     fn set_tray(&self, visible: bool) {
-        super::set_tray(visible);
+        relay::set_tray(visible);
     }
 
     fn set_reject(&self, reject: bool) {
-        super::set_reject(reject);
+        ole::set_reject(reject);
     }
 
     fn bind(&self, command: Command, shortcut: Shortcut) -> bool {
-        super::bind(command, shortcut)
+        relay::bind(command, shortcut)
     }
 
     fn capture(&self, enabled: bool) {
-        super::capture(enabled);
+        relay::capture(enabled);
     }
 
     fn stop_watch(&self) {
-        super::stop_watch();
+        relay::stop();
     }
 
     fn notify(&self, text: &str) {
-        super::notify(text);
+        relay::notify(text);
     }
 
     fn set_autostart(&self, enabled: bool) -> Result<()> {
-        super::set_autostart(enabled)
+        registry::set_autostart(enabled)
     }
 
     fn set_context_menu(&self, enabled: bool, label: &str) -> Result<()> {
-        super::set_context_menu(enabled, label)
+        registry::set_context_menu(enabled, label)
     }
 
     fn open(&self, item: &Item) {
-        super::open(item);
+        shell::open(item);
     }
 
     fn reveal(&self, item: &Item) {
-        super::reveal(item);
+        shell::reveal(item);
     }
 
     fn copy(&self, items: Vec<Item>) -> Result<()> {
-        super::copy(items)
+        ole::copy(items)
     }
 
     fn paste(&self, storage: &Storage) -> Result<Payload> {
-        super::paste(storage)
+        ole::paste(storage)
     }
 
     fn drag(&self, items: Vec<Item>) -> Result<()> {
-        super::drag(items)
+        ole::drag(items)
     }
 
     fn flush_clipboard(&self) {
-        super::flush_clipboard();
+        ole::flush_clipboard();
     }
 
     fn embed(
@@ -173,7 +169,7 @@ impl Desktop for Native {
         background: u32,
         text: u32,
     ) -> Result<Box<dyn Embedded>> {
-        Ok(Box::new(Host::open(GUID::from_u128(handler.0), path, rect(frame), background, text)?))
+        Ok(Box::new(preview::Host::open(GUID::from_u128(handler.0), path, rect(frame), background, text)?))
     }
 }
 
@@ -183,47 +179,47 @@ impl Services for Native {
     }
 
     fn shell_open(&self, target: &str) {
-        super::shell_open(target);
+        shell::shell_open(target);
     }
 
     fn pick(&self, title: &str, folders: bool) -> Result<Option<PathBuf>> {
-        super::pick(title, folders)
+        shell::pick(title, folders)
     }
 
     fn pick_files(&self, title: &str) -> Result<Vec<PathBuf>> {
-        super::pick_files(title)
+        shell::pick_files(title)
     }
 
     fn display_name(&self, path: &Path) -> String {
-        super::display_name(path)
+        shell::display_name(path)
     }
 
     fn downloads_folder(&self) -> Result<PathBuf> {
-        super::shell::downloads()
+        shell::downloads()
     }
 
     fn desktop_folder(&self) -> Option<PathBuf> {
-        super::desktop()
+        shell::desktop()
     }
 
     fn transfer(&self, files: &[PathBuf], folder: &Path, copy: bool) -> Result<()> {
-        super::transfer(files, folder, copy)
+        shell::transfer(files, folder, copy)
     }
 
     fn recycle(&self, paths: &[PathBuf]) -> Result<()> {
-        super::recycle(paths)
+        shell::recycle(paths)
     }
 
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
-        super::thumbnail(path, size)
+        preview::thumbnail(path, size)
     }
 
     fn preview_handler(&self, path: &Path) -> Option<Handler> {
-        super::preview_handler(path).map(|clsid| Handler(clsid.to_u128()))
+        preview::preview_handler(path).map(|clsid| Handler(clsid.to_u128()))
     }
 
     fn type_name(&self, path: &Path) -> Option<String> {
-        super::type_name(path)
+        preview::type_name(path)
     }
 
     fn launch(&self, command: &mut process::Command) -> io::Result<()> {
@@ -236,7 +232,7 @@ impl Services for Native {
         input: Option<Vec<u8>>,
         progress: &Progress,
     ) -> io::Result<Output> {
-        super::child::output(command, input, progress)
+        child::output(command, input, progress)
     }
 
     fn stream(
@@ -246,11 +242,11 @@ impl Services for Native {
         progress: &Progress,
         line: &mut dyn FnMut(&str),
     ) -> io::Result<Output> {
-        super::child::stream(command, input, progress, line)
+        child::stream(command, input, progress, line)
     }
 
     fn download(&self, url: &str, target: &Path, progress: &Progress) -> Result<()> {
-        super::download(url, target, progress)
+        download::download(url, target, progress)
     }
 
     fn serve(&self, files: Vec<PathBuf>) -> Result<Server> {
@@ -274,18 +270,18 @@ impl Services for Native {
     }
 
     fn recognize(&self, image: &RgbaImage, language: &str) -> Result<String> {
-        super::recognize(image, language)
+        media::recognize(image, language)
     }
 
     fn ocr_languages(&self) -> Vec<(String, String)> {
-        super::ocr_languages()
+        media::ocr_languages()
     }
 
     fn render_pdf(&self, path: &Path, each: &mut (dyn FnMut(RgbaImage) -> Result<()> + Send)) -> Result<()> {
-        super::render_pdf(path, each)
+        media::render_pdf(path, each)
     }
 
     fn font(&self) -> Option<PathBuf> {
-        super::font()
+        media::font()
     }
 }

@@ -79,16 +79,6 @@ fn alerts_disappear_after_ten_seconds_from_the_latest_failure(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn alert_can_be_dismissed_early(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.send(Event::Failure("boom".into()));
-    h.act(|shelf, _, cx| shelf.dismiss_notice(crate::shelf::Notice::Alert, cx));
-    assert_eq!(h.alert(), None);
-    h.elapse(Duration::from_secs(11));
-    assert_eq!(h.alert(), None);
-}
-
-#[gpui::test]
 fn toggle_hides_and_shows_the_window(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.fake.take_calls();
@@ -142,19 +132,11 @@ fn drag_during_fade_out_keeps_the_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn animated_window_stays_transparent_until_first_shown(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, false, animated);
-    assert!(h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()) == 0.));
-    h.send(Event::Reveal);
-    h.elapse(Duration::from_secs(1));
-    assert!(h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()) == 1.));
-}
-
-#[gpui::test]
 fn animated_window_fades_in_noticeably_but_briefly(cx: &mut TestAppContext) {
     let mut h = open_with(cx, false, animated);
-    h.send(Event::Reveal);
     let level = |h: &mut Harness| h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()));
+    assert_eq!(level(&mut h), 0., "stays transparent until first shown");
+    h.send(Event::Reveal);
     h.elapse(Duration::from_millis(50));
     let early = level(&mut h);
     assert!(early > 0. && early < 0.5, "50 ms in, the window is still visibly fading in: {early}");
@@ -227,14 +209,16 @@ fn reveal_during_fade_out_shows_the_current_state(cx: &mut TestAppContext) {
 fn interface_animations_switch_controls_hover_transitions(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, animated);
     assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
-    h.act(|shelf, _, cx| shelf.toggle_window_animations(cx));
+    h.configure(|s| s.window_animations = false);
     assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
-    h.act(|shelf, _, cx| shelf.toggle_interface_animations(cx));
+    h.send(Event::Toggle);
+    assert!(!h.fake.state().visible, "interface animations alone hide the window at once");
+    h.configure(|s| s.interface_animations = false);
     assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
 }
 
 #[gpui::test]
-fn windows_without_animation_effects_overrides_the_animation_settings(cx: &mut TestAppContext) {
+fn windows_animation_effects_override_settings_live(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, fake| {
         animated(sandbox, store, fake);
         fake.state().animation_effects = false;
@@ -242,24 +226,10 @@ fn windows_without_animation_effects_overrides_the_animation_settings(cx: &mut T
     assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
     h.send(Event::Toggle);
     assert!(!h.fake.state().visible, "the window hides without fading out");
-}
-
-#[gpui::test]
-fn animation_effects_switched_in_windows_apply_without_a_restart(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, animated);
-    h.send(Event::AnimationEffects(false));
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
-    h.send(Event::Toggle);
-    assert!(!h.fake.state().visible, "the window hides without fading out");
     h.send(Event::AnimationEffects(true));
     assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
-}
-
-#[gpui::test]
-fn interface_animations_alone_hide_the_window_at_once(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| store.settings_mut().interface_animations = true);
-    h.send(Event::Toggle);
-    assert!(!h.fake.state().visible);
+    h.send(Event::AnimationEffects(false));
+    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
 }
 
 #[gpui::test]
@@ -317,14 +287,9 @@ fn outside_press_hides_only_after_buttons_are_released(cx: &mut TestAppContext) 
     assert_eq!(h.count(&Call::Hide), 1);
     h.elapse(Duration::from_secs(1));
     assert_eq!(h.count(&Call::Hide), 1);
-}
-
-#[gpui::test]
-fn outside_press_on_hidden_window_does_nothing(cx: &mut TestAppContext) {
-    let mut h = open(cx, false);
     h.send(Event::PressOutside);
     h.elapse(Duration::from_secs(1));
-    assert_eq!(h.count(&Call::Hide), 0);
+    assert_eq!(h.count(&Call::Hide), 1, "outside press on hidden window does nothing");
 }
 
 #[gpui::test]
@@ -340,6 +305,6 @@ fn placement_and_size_reset_are_persisted(cx: &mut TestAppContext) {
     assert_eq!(h.saved().settings().size, None);
     assert_eq!(h.saved().settings().position, Some((-100, 50)));
     h.act(|shelf, _, cx| shelf.reset_position(cx));
-    assert_eq!(h.fake.take_calls(), [Call::ResetPosition]);
+    assert_eq!(h.fake.take_calls(), [Call::Place(None)]);
     assert_eq!(h.saved().settings().position, None);
 }

@@ -6,7 +6,7 @@ fn larger_scale_is_saved_and_grows_the_minimum_window(cx: &mut TestAppContext) {
     let (width, height) = h.min_size();
     h.act(|shelf, _, cx| {
         shelf.toggle_menu(Dropdown::Scale, cx);
-        shelf.set_scale(125, cx);
+        shelf.update_settings(|s| s.scale = 125, cx);
     });
     assert_eq!(h.saved().settings().scale, 125);
     assert_eq!(h.read(|shelf| shelf.menu.open()), None, "picking a scale closes the menu");
@@ -18,7 +18,11 @@ fn larger_scale_is_saved_and_grows_the_minimum_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn shortcut_recording_validates_and_assigns(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.act(|shelf, _, cx| shelf.record(Command::Toggle, cx));
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Settings, cx);
+        shelf.record(Command::Toggle, cx);
+    });
+    h.render();
     assert_eq!(h.fake.calls().last(), Some(&Call::Capture(true)));
     let held = shortcut(true, VK_CONTROL);
     h.send(Event::Recording(held));
@@ -47,7 +51,11 @@ fn shortcut_recording_validates_and_assigns(cx: &mut TestAppContext) {
 #[gpui::test]
 fn system_shortcuts_need_modifiers_and_a_free_hotkey(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.act(|shelf, _, cx| shelf.record(Command::Toggle, cx));
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Settings, cx);
+        shelf.record(Command::Toggle, cx);
+    });
+    h.render();
     h.send(Event::Recorded(shortcut(false, VK_Q)));
     assert_eq!(h.alert().as_deref(), Some(tr().shortcut_needs_modifier));
     let busy = shortcut(true, VK_Q);
@@ -55,7 +63,11 @@ fn system_shortcuts_need_modifiers_and_a_free_hotkey(cx: &mut TestAppContext) {
     h.send(Event::Recorded(busy));
     assert_eq!(h.alert(), Some(fill(tr().hotkey_busy, busy.text())));
     assert_eq!(h.saved().settings().shortcuts.get(Command::Toggle), Command::Toggle.default_shortcut());
-    h.act(|shelf, _, cx| shelf.record(Command::Toggle, cx));
+    h.act(|shelf, _, cx| {
+        shelf.toggle_page(Page::Settings, cx);
+        shelf.record(Command::Toggle, cx);
+    });
+    h.render();
     let free = Shortcut { alt: true, ..shortcut(true, VK_T) };
     h.send(Event::Recorded(free));
     assert!(h.fake.calls().contains(&Call::Bind(Command::Toggle, free)));
@@ -98,17 +110,22 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.fake.take_calls();
     h.act(|shelf, _, cx| {
-        shelf.set_shake(ShakeLevel::High, cx);
-        shelf.toggle_automatic(cx);
-        shelf.set_corner(Some(Corner::BottomRight), cx);
-        shelf.toggle_autostart(cx);
-        shelf.toggle_context_menu(cx);
         shelf.set_theme(ThemeChoice::Named("Dark".into()), cx);
-        shelf.set_transparency(40, cx);
-        shelf.toggle_blur(cx);
-        shelf.toggle_window_animations(cx);
-        shelf.toggle_interface_animations(cx);
-        shelf.toggle_tray_icon(cx);
+        shelf.update_settings(
+            |s| {
+                s.set_shake(ShakeLevel::High);
+                s.automatic = false;
+                s.corner = Some(Corner::BottomRight);
+                s.autostart = false;
+                s.context_menu = false;
+                s.transparency = 40;
+                s.toggle_blur();
+                s.window_animations = true;
+                s.interface_animations = true;
+                s.tray_icon = false;
+            },
+            cx,
+        );
     });
     let calls = h.fake.calls();
     for expected in [
@@ -145,9 +162,9 @@ fn failed_registry_changes_keep_previous_settings(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.fake.state().autostart_error = Some("denied".into());
     h.fake.state().menu_error = Some("blocked".into());
-    h.act(|shelf, _, cx| shelf.toggle_autostart(cx));
+    h.configure(|s| s.autostart = false);
     assert_eq!(h.alert(), Some(fill(tr().autostart_change_failed, "denied")));
-    h.act(|shelf, _, cx| shelf.toggle_context_menu(cx));
+    h.configure(|s| s.context_menu = false);
     assert_eq!(h.alert(), Some(fill(tr().context_menu_failed, "blocked")));
     let saved = h.saved();
     assert!(saved.settings().autostart && saved.settings().context_menu);
@@ -227,7 +244,7 @@ fn reset_settings_restores_defaults_everywhere(cx: &mut TestAppContext) {
         Call::Autostart(true),
         Call::Bind(Command::Toggle, Command::Toggle.default_shortcut()),
         Call::Resize(width, height),
-        Call::ResetPosition,
+        Call::Place(None),
     ] {
         assert!(calls.contains(&expected), "{expected:?}");
     }
@@ -270,7 +287,7 @@ fn language_change_updates_shell_menu_label(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| shelf.toggle_menu(Dropdown::Language, cx));
     assert!(h.read(|shelf| shelf.menu.open() == Some(Dropdown::Language)));
-    h.act(|shelf, _, cx| shelf.set_language(Language::Russian, cx));
+    h.configure(|s| s.language = Some(Language::Russian));
     let label = tr().context_menu_verb.to_string();
     assert_eq!(
         h.fake.calls().iter().rfind(|call| matches!(call, Call::ContextMenu(true, _))),
@@ -303,7 +320,7 @@ fn title_shows_the_chosen_brand_and_separates_the_page_only_after_it(cx: &mut Te
     ] {
         h.act(|shelf, _, cx| {
             shelf.toggle_menu(Dropdown::Brand, cx);
-            shelf.set_brand(brand, cx);
+            shelf.update_settings(|s| s.brand = brand, cx);
         });
         assert_eq!(h.saved().settings().brand, brand);
         assert_eq!(h.read(|shelf| shelf.menu.open()), None, "picking closes the menu");
@@ -317,14 +334,14 @@ fn chosen_colors_stay_with_their_theme_and_a_new_background_resets_the_text(cx: 
     let hex = |text: &str| crate::theme::Hex::parse(text).expect("a color");
     h.act(|shelf, _, cx| {
         shelf.set_theme(ThemeChoice::Named("dracula".into()), cx);
-        shelf.set_accent(Some(hex("#22c55e")), cx);
+        shelf.set_paint(Paint::Accent, Some(hex("#22c55e")), cx);
         shelf.toggle_picker(Paint::Text, cx);
         shelf.pick_shade(crate::theme::Hsv { hue: 0., saturation: 0., value: 0.5 }, cx);
     });
     let colors = h.saved().settings().theme_colors("dracula");
     assert_eq!((colors.accent, colors.text), (Some(hex("#22c55e")), Some(hex("#808080"))));
     assert_eq!(h.read(|shelf| shelf.theme().text), hex("#808080").color());
-    h.act(|shelf, _, cx| shelf.set_background(Some(hex("#ffffff")), cx));
+    h.act(|shelf, _, cx| shelf.set_paint(Paint::Background, Some(hex("#ffffff")), cx));
     let colors = h.saved().settings().theme_colors("dracula");
     assert_eq!((colors.background, colors.text), (Some(hex("#ffffff")), None), "the text follows the new background");
     assert!(h.read(|shelf| shelf.themes().picking()).is_none(), "picking a preset closes the picker");
@@ -332,8 +349,8 @@ fn chosen_colors_stay_with_their_theme_and_a_new_background_resets_the_text(cx: 
     assert_eq!(h.read(|shelf| shelf.theme().accent), crate::theme::Theme::system(gpui::WindowAppearance::Light).accent);
     h.act(|shelf, _, cx| {
         shelf.set_theme(ThemeChoice::Named("dracula".into()), cx);
-        shelf.set_accent(None, cx);
-        shelf.set_background(None, cx);
+        shelf.set_paint(Paint::Accent, None, cx);
+        shelf.set_paint(Paint::Background, None, cx);
     });
     assert!(h.saved().settings().theme_colors.is_empty(), "back to the theme's own colors leaves nothing saved");
 }
@@ -341,10 +358,10 @@ fn chosen_colors_stay_with_their_theme_and_a_new_background_resets_the_text(cx: 
 #[gpui::test]
 fn restoring_a_setting_brings_back_its_default_and_reaches_the_system(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.act(|shelf, _, cx| {
-        shelf.toggle_tray_icon(cx);
-        shelf.set_scale(125, cx);
-        shelf.set_transparency(30, cx);
+    h.configure(|s| {
+        s.tray_icon = false;
+        s.scale = 125;
+        s.transparency = 30;
     });
     assert!(!h.read(|shelf| shelf.store().settings().is_default(store::Preference::TrayIcon)));
     h.fake.take_calls();
@@ -368,13 +385,13 @@ fn restoring_the_theme_drops_only_the_colors_of_the_chosen_theme(cx: &mut TestAp
         !h.read(|shelf| shelf.setting_changed(store::Preference::Theme)),
         "choosing another theme alone is not a change to restore"
     );
-    h.act(|shelf, _, cx| shelf.set_accent(red, cx));
+    h.act(|shelf, _, cx| shelf.set_paint(Paint::Accent, red, cx));
     assert!(
         h.read(|shelf| shelf.setting_changed(store::Preference::Theme)),
         "own colors count as a change of the theme"
     );
     h.act(|shelf, _, cx| shelf.set_theme(ThemeChoice::System, cx));
-    h.act(|shelf, _, cx| shelf.set_accent(red, cx));
+    h.act(|shelf, _, cx| shelf.set_paint(Paint::Accent, red, cx));
     h.act(|shelf, _, cx| shelf.set_theme(ThemeChoice::Named("dracula".into()), cx));
     h.act(|shelf, _, cx| shelf.restore_setting(store::Preference::Theme, cx));
     let saved = h.saved();

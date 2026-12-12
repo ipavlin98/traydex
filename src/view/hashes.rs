@@ -1,6 +1,7 @@
 use super::faded;
 use super::widgets::{
-    Look, Marked, Tip, copy_button, disabled_button, hint, icon, measure, page, skeleton_line, text_button,
+    Look, Marked, Tip, copy_button, disabled_button, external_link, hint, icon, measure, page, skeleton_line,
+    text_button,
 };
 use crate::actions::{Pending, Verdict};
 use crate::design::{glyph, line, radius, rem, size, space, text, units};
@@ -18,8 +19,6 @@ const LINE_INSET: f32 = (size::BUTTON - LINE) / 2.;
 const SECTION_GAP: f32 = space::L;
 const ROW_GAP: f32 = space::M;
 const VERDICT_TEXT: f32 = text::SMALL;
-const REPORT_GAP: f32 = space::XS;
-const REPORT_ICON: f32 = glyph::XS;
 const TITLE_ICON: f32 = glyph::M;
 const VERDICT_ICON: f32 = TITLE_ICON;
 const HASH_LINE: usize = 32;
@@ -159,7 +158,7 @@ impl Shelf {
             Verdict::Checking | Verdict::Unknown | Verdict::Failed(_) => ("shield", t.faint, t.muted),
         };
         let reported = verdict.reported();
-        let link = measure(window, tr().vt_report, VERDICT_TEXT) + REPORT_GAP + REPORT_ICON + ROW_GAP;
+        let link = measure(window, tr().vt_report, VERDICT_TEXT) + space::XS + glyph::XS + ROW_GAP;
         let room = if reported { room - link.ceil() } else { room };
         let summary = verdict.summary();
         let clipped = measure(window, &summary, VERDICT_TEXT) > room;
@@ -173,17 +172,7 @@ impl Shelf {
             )
             .when(reported, |d| {
                 d.child(
-                    div()
-                        .id(("hash-report", index))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap(rem(REPORT_GAP))
-                        .text_color(t.accent_text)
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .child(tr().vt_report)
-                        .child(icon("open", t.accent_text, REPORT_ICON))
+                    external_link(t, ("hash-report", index), tr().vt_report)
                         .on_click(cx.safe_listener(move |shelf, _, _, _| shelf.open_link(report.clone()))),
                 )
             })

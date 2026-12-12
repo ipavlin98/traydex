@@ -12,7 +12,6 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{PtInRect, ScreenToClient};
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::Rpc::{I_RpcBindingInqLocalClientPID, RPC_S_OK};
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
@@ -231,24 +230,6 @@ fn hdrop(items: &[Item]) -> Vec<u8> {
     files
 }
 
-fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
-    unsafe {
-        let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1))?;
-        let ptr = GlobalLock(handle);
-        if ptr.is_null() {
-            let _ = GlobalFree(Some(handle));
-            return Err(windows::core::Error::from_thread());
-        }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as _, bytes.len());
-        let _ = GlobalUnlock(handle);
-        Ok(STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: handle },
-            pUnkForRelease: std::mem::ManuallyDrop::new(None),
-        })
-    }
-}
-
 impl IDataObject_Impl for Data_Impl {
     fn GetData(&self, fmt: *const FORMATETC) -> windows::core::Result<STGMEDIUM> {
         guarded(Err(E_UNEXPECTED.into()), || {
@@ -257,7 +238,7 @@ impl IDataObject_Impl for Data_Impl {
             }
             let cf = unsafe { (*fmt).cfFormat };
             let bytes = self.render(cf).ok_or(windows::core::Error::from(DV_E_FORMATETC))?;
-            medium_from_bytes(&bytes)
+            super::medium_from_bytes(&bytes)
         })
     }
 

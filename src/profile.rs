@@ -113,10 +113,6 @@ impl Profile {
         if self.testing() { "TraydexTest" } else { "Traydex" }
     }
 
-    pub fn autostart_name(&self) -> &'static str {
-        self.name()
-    }
-
     pub fn command(&self, exe: &str, rest: &str) -> String {
         match &self.place {
             Place::Test(root) => format!("\"{exe}\" {TEST_FLAG} \"{}\" {rest}", root.display()),

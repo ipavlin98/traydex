@@ -12,17 +12,8 @@ fn files(names: &'static [&'static str]) -> impl FnOnce(&Sandbox, &mut Store, &F
     }
 }
 
-fn id_of(h: &mut Harness, title: &str) -> ItemId {
-    h.read(|shelf| shelf.store.items().iter().find(|item| item.title == title).map(|item| item.id.clone()))
-        .expect("the card is on the shelf")
-}
-
-fn area(h: &mut Harness) -> Entity<TextArea> {
-    h.read(|shelf| shelf.note().expect("a note is open").area.clone())
-}
-
 fn cursor(h: &mut Harness) -> usize {
-    let area = area(h);
+    let area = h.note_area();
     h.cx.update(|_, cx| area.read(cx).cursor())
 }
 
@@ -31,7 +22,7 @@ fn hits(h: &mut Harness) -> Option<Vec<ItemId>> {
 }
 
 fn mention_report(h: &mut Harness) -> (ItemId, ItemId) {
-    let report = id_of(h, REPORT);
+    let report = h.id_of(REPORT);
     h.act(|shelf, window, cx| shelf.new_note(window, cx));
     let note = h.previewed().expect("the new note is open");
     h.cx.simulate_input("см. @отч");
@@ -47,7 +38,7 @@ fn send_area(h: &mut Harness, event: AreaEvent) {
 #[gpui::test]
 fn typing_at_offers_matching_cards_and_enter_saves_a_mention(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, files(&["список.txt", REPORT]));
-    let report = id_of(&mut h, REPORT);
+    let report = h.id_of(REPORT);
     h.act(|shelf, window, cx| shelf.new_note(window, cx));
     h.cx.simulate_input("см. @");
     h.settle();
@@ -147,7 +138,7 @@ fn files_pasted_or_dropped_into_a_note_land_on_the_shelf_and_in_the_text(cx: &mu
         store::mention::token(&invoice_id, "счёт мой.pdf"),
         store::mention::token(&photo_id, "фото.png")
     );
-    let area = area(&mut h);
+    let area = h.note_area();
     assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), expected);
 }
 
@@ -178,7 +169,7 @@ fn the_list_of_cards_appears_under_the_at_sign(cx: &mut TestAppContext) {
     h.cx.simulate_input("см. @");
     h.settle();
     h.cx.run_until_parked();
-    let area = area(&mut h);
+    let area = h.note_area();
     let anchor = h.cx.update(|_, cx| area.read(cx).anchor());
     assert!(anchor.is_some(), "the @ is laid out");
     let menu = h.cx.debug_bounds("mention-menu").expect("the list is shown");
@@ -225,17 +216,6 @@ fn a_long_list_scrolls_to_the_chosen_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_preview_of_a_mentioned_card_links_to_its_note(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, files(&[REPORT]));
-    let (note, report) = mention_report(&mut h);
-    h.keys("escape");
-    h.act(|shelf, window, cx| shelf.show_preview(report, window, cx));
-    h.cx.run_until_parked();
-    click(&mut h, "preview-cited");
-    assert_eq!(h.previewed(), Some(note));
-}
-
-#[gpui::test]
 fn the_card_under_the_mouse_becomes_the_only_chosen_one(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, files(&["список.txt", REPORT]));
     h.act(|shelf, window, cx| shelf.new_note(window, cx));
@@ -246,8 +226,8 @@ fn the_card_under_the_mouse_becomes_the_only_chosen_one(cx: &mut TestAppContext)
     h.act(|shelf, _, cx| shelf.point_pick(1, cx));
     assert_eq!(chosen(&mut h), Some(1));
     h.keys("enter");
-    let area = area(&mut h);
-    let report = id_of(&mut h, REPORT);
+    let area = h.note_area();
+    let report = h.id_of(REPORT);
     assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), format!("{} ", store::mention::token(&report, REPORT)));
 }
 

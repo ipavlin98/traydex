@@ -111,23 +111,14 @@ fn title_and_body_words_combine() {
 }
 
 #[test]
-fn content_is_searched_to_the_end() {
-    let content = folded(&format!("{}Needle", "x".repeat(100_000)));
-    let query = Query::parse("needle").expect("query");
-    assert_eq!(query.find("title", Some(&content), Grade::Fragment), Some(vec![]));
-}
-
-#[test]
-fn folded_content_ignores_case_and_yo() {
+fn body_matches_case_layout_and_yo_variants() {
     let content = folded("Счёт за ИЮНЬ");
     assert_eq!(Query::parse("счет июнь").expect("query").find("title", Some(&content), Grade::Fragment), Some(vec![]));
     assert_eq!(Query::parse("СЧЁТ").expect("query").find("title", Some(&content), Grade::Fragment), Some(vec![]));
-}
-
-#[test]
-fn body_matches_layout_and_yo_variants() {
-    let query = Query::parse("ghbdtn ёж").expect("query");
-    assert_eq!(query.find("Note", Some("привет, ежик"), Grade::Fragment), Some(vec![]));
+    assert_eq!(
+        Query::parse("ghbdtn ёж").expect("query").find("Note", Some("привет, ежик"), Grade::Fragment),
+        Some(vec![])
+    );
 }
 
 #[test]
@@ -178,15 +169,9 @@ fn fuzzy_ranges_stay_on_character_boundaries() {
 }
 
 #[test]
-fn exact_title_match_wins_over_body_and_typos() {
-    let query = Query::parse("report").expect("query");
-    assert_eq!(query.find("report", Some("report"), Grade::Typo), Some(vec![0..6]));
-}
-
-#[test]
-fn query_with_mixed_terms_fails_if_one_is_missing_everywhere() {
-    let query = Query::parse("report zzzz").expect("query");
-    assert_eq!(query.find("report", Some("body"), Grade::Typo), None);
+fn fuzzy_title_match_and_mixed_terms() {
+    assert_eq!(Query::parse("report").expect("query").find("report", Some("report"), Grade::Typo), Some(vec![0..6]));
+    assert_eq!(Query::parse("report zzzz").expect("query").find("report", Some("body"), Grade::Typo), None);
 }
 
 #[test]

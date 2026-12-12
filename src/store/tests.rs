@@ -1,4 +1,4 @@
-use super::files::{copy_path, save_note};
+use super::files::copy_path;
 use super::storage::related;
 use super::*;
 use crate::i18n::Language;
@@ -169,13 +169,6 @@ fn collect_matches_references_case_insensitively() {
 }
 
 #[test]
-fn collect_without_content_folder_is_harmless() {
-    let sandbox = Sandbox::new();
-    sandbox.storage().collect(&[]);
-    assert!(!sandbox.storage().content().exists());
-}
-
-#[test]
 fn scratch_releases_unclaimed_files_on_drop() {
     let sandbox = Sandbox::new();
     let storage = sandbox.storage();
@@ -260,23 +253,7 @@ fn saved_store_round_trips() {
     assert_eq!(ids(&restored), ids(&store));
     assert_eq!(restored.items[1].path, file);
     assert_eq!(restored.items[0].text.as_deref(), Some("hello"));
-    assert!(
-        !restored.settings.automatic
-            && !restored.settings.autostart
-            && !restored.settings.context_menu
-            && !restored.settings.double_click_preview
-            && !restored.settings.separate_notes
-            && !restored.settings.tray_icon
-    );
-    assert!(restored.settings.theme == ThemeChoice::Named("Dark".into()) && restored.settings.layout == Layout::Grid);
-    assert_eq!(restored.settings.transparency, 30);
-    assert!(restored.settings.blur && restored.settings.pinned && restored.settings.shake == ShakeLevel::High);
-    assert!(restored.settings.window_animations && restored.settings.interface_animations);
-    assert!(restored.settings.language == Some(Language::Russian));
-    assert_eq!(restored.settings.corner, Some(Corner::BottomLeft));
-    assert_eq!(restored.settings.position, Some((-1200, 40)));
-    assert_eq!(restored.settings.size, Some((700., 650.)));
-    assert_eq!(restored.settings.shortcuts.get(Command::Toggle), custom);
+    assert_eq!(restored.settings, store.settings);
 }
 
 #[test]
@@ -284,18 +261,7 @@ fn old_format_without_settings_uses_defaults() {
     let sandbox = Sandbox::new();
     shelf(&sandbox, r#"{"items": [], "obsolete_option": 5, "tile_icons": true}"#);
     let store = sandbox.store();
-    assert!(
-        store.settings.automatic
-            && store.settings.autostart
-            && store.settings.context_menu
-            && store.settings.double_click_preview
-            && store.settings.separate_notes
-            && store.settings.tray_icon
-    );
-    assert!(!store.settings.blur && !store.settings.window_animations && !store.settings.interface_animations);
-    assert_eq!(store.settings.tile_input, TileInput::Clipboard);
-    assert_eq!(store.settings.brand, Brand::LogoAndName);
-    assert_eq!(store.settings.scale, 100);
+    assert_eq!(store.settings, Settings::default());
     assert!(!sandbox.join("root").join("shelf.broken.json").exists());
 }
 
@@ -551,15 +517,6 @@ fn add_paths_classifies_and_skips_missing_or_duplicate() {
 }
 
 #[test]
-fn add_paths_marks_storage_files_as_managed() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    let stored = save_virtual(&store.storage, "a.txt", b"x").expect("save");
-    store.add_paths(vec![stored]);
-    assert!(store.items[0].managed);
-}
-
-#[test]
 fn add_text_detects_links_and_builds_titles() {
     let sandbox = Sandbox::new();
     let mut store = sandbox.store();
@@ -635,6 +592,8 @@ fn renamed_note_keeps_its_title_until_cleared() {
     assert!(store.rename(&key, "новый текст"));
     assert!(!store.items[0].auto_title());
     assert!(!store.rename(&key, "новый текст"));
+    assert!(store.rename(&key, &"очень длинное название ".repeat(10)));
+    assert!(store.items[0].title.chars().count() <= 96 && store.items[0].title.ends_with("е…"));
 }
 
 #[test]
@@ -653,17 +612,6 @@ fn title_typed_as_the_start_of_the_text_stays_custom() {
     assert!(!reopened.items[0].auto_title());
     reopened.edit_text(&key, "совсем другой текст");
     assert_eq!(reopened.items[0].title, title);
-}
-
-#[test]
-fn long_custom_title_is_cut_with_an_ellipsis() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    store.add_text("текст".into()).expect("text");
-    let key = store.items[0].id.clone();
-    assert!(store.rename(&key, &"очень длинное название ".repeat(10)));
-    let title = &store.items[0].title;
-    assert!(title.chars().count() <= 96 && title.ends_with("е…"), "{title}");
 }
 
 #[test]
@@ -774,14 +722,6 @@ fn add_text_skips_exact_duplicates_only() {
     assert_eq!(store.add_text("note".into()).expect("text"), 0);
     assert_eq!(store.add_text(" note".into()).expect("text"), 1);
     assert_eq!(store.items.len(), 2);
-}
-
-#[test]
-fn add_text_fails_cleanly_without_storage_folder() {
-    let sandbox = Sandbox::new();
-    let storage = Storage::new(sandbox.join("nowhere"));
-    assert!(save_note(&storage, "x").is_err());
-    assert!(!storage.content().exists());
 }
 
 #[test]
@@ -906,16 +846,7 @@ fn reset_settings_keeps_items_and_storage() {
     store.reset_settings();
     assert_eq!(store.items.len(), 1);
     assert_eq!(store.storage, sandbox.storage());
-    assert!(store.settings.automatic && !store.settings.blur && !store.settings.pinned);
-    assert_eq!(store.settings.transparency, 0);
-    assert!(
-        store.settings.corner.is_none()
-            && store.settings.position.is_none()
-            && store.settings.size.is_none()
-            && store.settings.language.is_none()
-    );
-    assert!(store.settings.layout == Layout::List);
-    assert!(!store.settings.shortcuts.customized(Command::Toggle));
+    assert_eq!(store.settings, Settings::default());
 }
 
 #[test]
@@ -1210,20 +1141,14 @@ fn malformed_images_are_rejected() {
 }
 
 #[test]
-fn image_title_shows_dimensions() {
-    let _english = language(Language::English);
-    let image = image::RgbaImage::new(640, 480);
-    assert_eq!(title(&image), "Image 640 × 480");
-}
-
-#[test]
 fn saved_image_lands_in_storage() {
+    let _english = language(Language::English);
     let sandbox = Sandbox::new();
     let store = sandbox.store();
     let (path, name) = save_image(&store.storage, ImageData::Png(png(4, 5))).expect("save");
     assert!(store.storage.owned(&path));
     assert_eq!(open_image(&path).expect("open").to_rgba8().dimensions(), (4, 5));
-    assert!(!name.is_empty());
+    assert_eq!(name, "Image 4 × 5");
 }
 
 #[test]

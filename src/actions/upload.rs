@@ -116,12 +116,6 @@ fn check(status: &str, body: &str) -> Result<()> {
     }
 }
 
-fn request(command: &mut Command, body: Vec<u8>, progress: &Progress, system: &dyn Services) -> Result<String> {
-    let (body, status) = exchange(command, body, progress, system)?;
-    check(&status, &body)?;
-    Ok(body)
-}
-
 pub(super) fn base64(data: &[u8]) -> String {
     let mut text = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -229,7 +223,8 @@ impl Upload {
         if !self.header.trim().is_empty() {
             command.arg("-H").arg(self.header.trim());
         }
-        let body = request(command.arg(self.url.trim()), fs::read(file)?, progress, system)?;
+        let (body, status) = exchange(command.arg(self.url.trim()), fs::read(file)?, progress, system)?;
+        check(&status, &body)?;
         if self.link.trim().is_empty() {
             return Ok(body.trim().to_string());
         }

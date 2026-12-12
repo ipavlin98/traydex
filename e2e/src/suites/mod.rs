@@ -167,7 +167,6 @@ pub fn execute(ctx: &Ctx, suite: &'static Suite, timeout: u64) -> Vec<Entry> {
 }
 
 pub fn isolation(
-    ctx: &Ctx,
     files: &[(PathBuf, Option<(u64, SystemTime)>)],
     registry: &[(String, String, Option<String>)],
     real: bool,
@@ -183,7 +182,6 @@ pub fn isolation(
         seconds: 0.,
         artifacts: Vec::new(),
     };
-    let _ = ctx;
     let mut changed = Vec::new();
     for (key, name, before) in registry {
         let after = win::reg_read(key, name);

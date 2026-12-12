@@ -93,7 +93,7 @@ impl Shelf {
             .child(div().size(rem(BAR_BUTTON)).flex().items_center().justify_center().child(icon(
                 "grip",
                 if lit { t.muted } else { t.faint },
-                16.,
+                glyph::M,
             )))
     }
 

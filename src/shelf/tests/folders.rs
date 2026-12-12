@@ -7,16 +7,6 @@ fn watch(h: &mut Harness, folder: &Path) {
     h.act(|shelf, _, cx| shelf.watch_folder(cx));
 }
 
-fn sorted_titles(h: &mut Harness) -> Vec<String> {
-    let mut titles = h.titles();
-    titles.sort();
-    titles
-}
-
-fn key_of(h: &mut Harness, title: &str) -> ItemId {
-    h.read(|shelf| shelf.store.items().iter().find(|item| item.title == title).expect("item on the shelf").id.clone())
-}
-
 #[gpui::test]
 fn watched_folder_puts_its_files_on_the_shelf_and_follows_the_disk(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
@@ -24,12 +14,12 @@ fn watched_folder_puts_its_files_on_the_shelf_and_follows_the_disk(cx: &mut Test
     h.sandbox.file("Мои загрузки/Фото/кот.png", "png");
     let folder = h.sandbox.join("Мои загрузки");
     watch(&mut h, &folder);
-    assert_eq!(sorted_titles(&mut h), ["Фото", "отчёт 1.pdf"]);
+    assert_eq!(h.sorted_titles(), ["Фото", "отчёт 1.pdf"]);
     assert_eq!(h.saved().watched().iter().map(|watched| watched.path().to_path_buf()).collect::<Vec<_>>(), [folder]);
     h.sandbox.file("Мои загрузки/новый.txt", "new");
     std::fs::remove_file(h.sandbox.join("Мои загрузки/отчёт 1.pdf")).expect("delete");
     h.elapse(SCAN);
-    assert_eq!(sorted_titles(&mut h), ["Фото", "новый.txt"]);
+    assert_eq!(h.sorted_titles(), ["Фото", "новый.txt"]);
     assert_eq!(h.saved().items().len(), 2);
 }
 
@@ -40,7 +30,7 @@ fn file_removed_from_the_shelf_stays_off_while_it_remains_in_the_folder(cx: &mut
     h.sandbox.file("watched/b.txt", "b");
     let folder = h.sandbox.join("watched");
     watch(&mut h, &folder);
-    let key = key_of(&mut h, "b.txt");
+    let key = h.id_of("b.txt");
     h.act(|shelf, _, cx| shelf.remove(&key, cx));
     h.elapse(SCAN);
     assert_eq!(h.titles(), ["a.txt"]);
@@ -70,12 +60,12 @@ fn unwatching_removes_the_folder_items_except_pinned_and_stops_adding(cx: &mut T
     h.act(|shelf, _, cx| shelf.ingest(Payload::Paths(vec![elsewhere]), cx));
     let folder = h.sandbox.join("watched");
     watch(&mut h, &folder);
-    let pinned = key_of(&mut h, "a.txt");
+    let pinned = h.id_of("a.txt");
     h.act(|shelf, _, cx| shelf.toggle_stuck(&pinned, cx));
     h.act(|shelf, _, cx| shelf.unwatch_folder(&folder, cx));
-    assert_eq!(sorted_titles(&mut h), ["a.txt", "c.txt"]);
+    assert_eq!(h.sorted_titles(), ["a.txt", "c.txt"]);
     assert!(h.saved().watched().is_empty());
     h.sandbox.file("watched/d.txt", "d");
     h.elapse(SCAN);
-    assert_eq!(sorted_titles(&mut h), ["a.txt", "c.txt"]);
+    assert_eq!(h.sorted_titles(), ["a.txt", "c.txt"]);
 }

@@ -1,7 +1,6 @@
 use super::*;
-use crate::actions::{Action, Kind, run};
-use crate::store::Payload;
-use crate::testing::{Fake, Sandbox};
+use crate::actions::Kind;
+use crate::actions::tests::Bench;
 use sevenz_rust2::encoder_options::AesEncoderOptions;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 use std::collections::BTreeMap;
@@ -14,23 +13,9 @@ const HIDDEN_RAR: &[u8] = include_bytes!("hidden.rar");
 const RAR_PASSWORD: &str = "secret";
 const PASSWORD: &str = "пароль 123";
 
-struct Bench {
-    sandbox: Sandbox,
-    fake: Fake,
-    storage: Storage,
-}
-
 impl Bench {
-    fn new() -> Self {
-        let sandbox = Sandbox::new();
-        let fake = Fake::new(&sandbox);
-        let storage = sandbox.store().storage().clone();
-        Self { sandbox, fake, storage }
-    }
-
-    fn run(&self, files: &[&PathBuf]) -> Result<Outcome> {
-        let payload = Payload::Paths(files.iter().map(|file| (*file).clone()).collect());
-        run(&Action::new(Kind::Unpack), payload, &Progress::default(), &self.storage, &self.fake)
+    fn unpack(&self, files: &[&PathBuf]) -> Result<Outcome> {
+        self.run(Kind::Unpack, self.paths(files))
     }
 
     fn unlock(&self, archives: &[&PathBuf], password: &str) -> Unlocked {
@@ -116,7 +101,7 @@ const FILES: [(&str, &str); 3] = [("Отчёт.txt", "квартал"), ("Пап
 fn archive_unpacks_into_a_folder_named_after_it_next_to_it() {
     let bench = Bench::new();
     let archive = bench.zip("Фото с отпуска.zip", &FILES, None);
-    let outcome = bench.run(&[&archive]).expect("unpack");
+    let outcome = bench.unpack(&[&archive]).expect("unpack");
     let folder = bench.sandbox.join("Фото с отпуска");
     assert_eq!(outcome.created, std::slice::from_ref(&folder));
     assert_eq!(tree(&folder), expected(&FILES));
@@ -130,13 +115,13 @@ fn single_top_level_entry_is_not_wrapped_in_another_folder() {
     let bench = Bench::new();
     let taken = bench.sandbox.file("docs/old.txt", "old");
     let nested = bench.zip("docs.zip", &[("docs/a.txt", "a"), ("docs/sub/b.txt", "b")], None);
-    let outcome = bench.run(&[&nested]).expect("folder");
+    let outcome = bench.unpack(&[&nested]).expect("folder");
     let folder = bench.sandbox.join("docs (2)");
     assert_eq!(outcome.created, std::slice::from_ref(&folder));
     assert_eq!(tree(&folder), expected(&[("a.txt", "a"), ("sub/b.txt", "b")]));
     assert_eq!(fs::read_to_string(&taken).expect("untouched"), "old");
     let lonely = bench.zip("report.zip", &[("report.pdf", "%PDF")], None);
-    let outcome = bench.run(&[&lonely]).expect("file");
+    let outcome = bench.unpack(&[&lonely]).expect("file");
     assert_eq!(outcome.created, [bench.sandbox.join("report.pdf")]);
     assert_eq!(fs::read_to_string(bench.sandbox.join("report.pdf")).expect("file"), "%PDF");
     assert_eq!(bench.top(), ["docs", "docs (2)", "docs.zip", "report.pdf", "report.zip"], "no staging folders remain");
@@ -153,7 +138,7 @@ fn entries_cannot_escape_the_target_folder() {
         ("ok.txt", "5"),
     ];
     let archive = bench.zip("trap.zip", &names, None);
-    let outcome = bench.run(&[&archive]).expect("unpack");
+    let outcome = bench.unpack(&[&archive]).expect("unpack");
     let folder = bench.sandbox.join("trap");
     assert_eq!(outcome.created, std::slice::from_ref(&folder));
     assert_eq!(tree(&folder), expected(&[("C_/Windows/x.txt", "4"), ("ok.txt", "5")]));
@@ -164,7 +149,7 @@ fn entries_cannot_escape_the_target_folder() {
 fn password_protected_zip_waits_for_the_right_password() {
     let bench = Bench::new();
     let archive = bench.zip("secret.zip", &FILES, Some(PASSWORD));
-    let outcome = bench.run(&[&archive]).expect("asks");
+    let outcome = bench.unpack(&[&archive]).expect("asks");
     assert_eq!(locked(&outcome), std::slice::from_ref(&archive));
     assert!(outcome.created.is_empty() && outcome.message.is_empty());
     assert_eq!(bench.top(), ["secret.zip"], "nothing is written before the password");
@@ -182,7 +167,7 @@ fn password_protected_7z_waits_for_the_right_password_with_and_without_hidden_na
     for hidden in [false, true] {
         let bench = Bench::new();
         let archive = bench.seven("архив.7z", &FILES, Some(PASSWORD), hidden);
-        let outcome = bench.run(&[&archive]).expect("asks");
+        let outcome = bench.unpack(&[&archive]).expect("asks");
         assert_eq!(locked(&outcome), std::slice::from_ref(&archive), "hidden names: {hidden}");
         assert_eq!(bench.unlock(&[&archive], "wrong").locked, std::slice::from_ref(&archive), "hidden names: {hidden}");
         assert_eq!(bench.top(), ["архив.7z"], "hidden names: {hidden}");
@@ -196,7 +181,7 @@ fn password_protected_7z_waits_for_the_right_password_with_and_without_hidden_na
 fn plain_7z_unpacks() {
     let bench = Bench::new();
     let archive = bench.seven("plain.7z", &FILES, None, false);
-    let outcome = bench.run(&[&archive]).expect("unpack");
+    let outcome = bench.unpack(&[&archive]).expect("unpack");
     assert_eq!(tree(&outcome.created[0]), expected(&FILES));
 }
 
@@ -205,12 +190,12 @@ fn rar_unpacks_and_asks_for_passwords_of_data_and_names() {
     let bench = Bench::new();
     let contents = expected(&[("Привет.txt", "привет"), ("inner/b.txt", "b")]);
     let plain = bench.sandbox.file("plain.rar", PLAIN_RAR);
-    let outcome = bench.run(&[&plain]).expect("plain");
+    let outcome = bench.unpack(&[&plain]).expect("plain");
     assert_eq!(outcome.created, [bench.sandbox.join("docs")]);
     assert_eq!(tree(&outcome.created[0]), contents);
     for (name, bytes) in [("locked.rar", LOCKED_RAR), ("hidden.rar", HIDDEN_RAR)] {
         let archive = bench.sandbox.file(name, bytes);
-        assert_eq!(locked(&bench.run(&[&archive]).expect("asks")), std::slice::from_ref(&archive), "{name}");
+        assert_eq!(locked(&bench.unpack(&[&archive]).expect("asks")), std::slice::from_ref(&archive), "{name}");
         assert_eq!(bench.unlock(&[&archive], "wrong").locked, std::slice::from_ref(&archive), "{name}");
         let right = bench.unlock(&[&archive], RAR_PASSWORD);
         assert_eq!(tree(&right.created[0]), contents, "{name}");
@@ -236,14 +221,14 @@ fn compressed_tarballs_and_single_compressed_files_unpack() {
     let zst = bench.sandbox.file("bundle.tzst", zstd::encode_all(tarball.as_slice(), 0).expect("zstd"));
     let plain = bench.sandbox.file("bundle.tar", &tarball);
     for (archive, folder) in [(&gz, "bundle"), (&zst, "bundle (2)"), (&plain, "bundle (3)")] {
-        let outcome = bench.run(&[archive]).expect("tarball");
+        let outcome = bench.unpack(&[archive]).expect("tarball");
         assert_eq!(outcome.created, [bench.sandbox.join(folder)]);
         assert_eq!(tree(&outcome.created[0]), expected(&FILES), "{folder}");
     }
     let mut bzip = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::default());
     bzip.write_all("строка".as_bytes()).expect("bzip2");
     let single = bench.sandbox.file("notes.txt.bz2", bzip.finish().expect("bzip2"));
-    let outcome = bench.run(&[&single]).expect("single");
+    let outcome = bench.unpack(&[&single]).expect("single");
     assert_eq!(outcome.created, [bench.sandbox.join("notes.txt")]);
     assert_eq!(fs::read_to_string(&outcome.created[0]).expect("text"), "строка");
 }
@@ -253,10 +238,10 @@ fn files_that_are_not_archives_are_skipped_or_refused() {
     let bench = Bench::new();
     let text = bench.sandbox.file("a.txt", "просто текст");
     let renamed = bench.sandbox.file("fake.zip", "not a zip");
-    let error = bench.run(&[&text, &renamed]).err().expect("refused").to_string();
+    let error = bench.unpack(&[&text, &renamed]).err().expect("refused").to_string();
     assert_eq!(error, tr().unpack_needs);
     let archive = bench.zip("real.zip", &FILES, None);
-    let outcome = bench.run(&[&text, &archive]).expect("partly");
+    let outcome = bench.unpack(&[&text, &archive]).expect("partly");
     assert_eq!(outcome.message, format!("{} · {}", fill(tr().unpacked, 1), fill(tr().skipped, 1)));
 }
 
@@ -265,7 +250,7 @@ fn plain_and_locked_archives_dropped_together() {
     let bench = Bench::new();
     let open = bench.zip("open.zip", &FILES, None);
     let closed = bench.zip("closed.zip", &FILES, Some(PASSWORD));
-    let outcome = bench.run(&[&open, &closed]).expect("mixed");
+    let outcome = bench.unpack(&[&open, &closed]).expect("mixed");
     assert_eq!(outcome.created, [bench.sandbox.join("open")]);
     assert_eq!(locked(&outcome), [closed]);
     assert_eq!(outcome.message, fill(tr().unpacked, 1));

@@ -38,15 +38,11 @@ impl Shelf {
         self.dialog(
             cx,
             move || services.pick(tr().watch_pick, true),
-            |shelf, result, cx| match result {
-                Ok(Some(folder)) => {
-                    if shelf.store.watch(folder) {
-                        shelf.schedule_scans(cx);
-                        cx.notify();
-                    }
+            |shelf, folder, cx| {
+                if shelf.store.watch(folder) {
+                    shelf.schedule_scans(cx);
+                    cx.notify();
                 }
-                Ok(None) => {}
-                Err(error) => shelf.fail(error.to_string(), cx),
             },
         );
     }

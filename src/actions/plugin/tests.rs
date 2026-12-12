@@ -1,9 +1,10 @@
 use super::*;
+use crate::actions::tests::Bench;
 use crate::actions::{Action, Kind, Outcome, Tiles, run};
 use crate::i18n::Language;
 use crate::store::Payload;
 use crate::system::Offered;
-use crate::testing::{Call, Fake, Invocation, Sandbox, archive, language, output, plant_plugin};
+use crate::testing::{Invocation, archive, language, output, plant_plugin};
 
 const MANIFEST_JSON: &str = r#"{
     "id": "resize",
@@ -17,20 +18,7 @@ const MANIFEST_JSON: &str = r#"{
     ]
 }"#;
 
-struct Bench {
-    sandbox: Sandbox,
-    fake: Fake,
-    storage: Storage,
-}
-
 impl Bench {
-    fn new() -> Self {
-        let sandbox = Sandbox::new();
-        let fake = Fake::new(&sandbox);
-        let storage = sandbox.storage();
-        Self { sandbox, fake, storage }
-    }
-
     fn plant(&self, manifest: &str) -> Arc<Plugin> {
         plant_plugin(&self.storage, manifest);
         scan(&self.storage).into_iter().next().expect("planted plugin")
@@ -47,7 +35,7 @@ impl Bench {
         self.fake.state().streamer = Some(Box::new(move |_: &Invocation| Ok(output(code, &lines.join("\n"), stderr))));
     }
 
-    fn run(&self, custom: &Custom, files: Vec<PathBuf>) -> (Result<Outcome>, Progress) {
+    fn exec(&self, custom: &Custom, files: Vec<PathBuf>) -> (Result<Outcome>, Progress) {
         let progress = Progress::default();
         let action = Action::new(Kind::Custom(custom.clone()));
         let result = run(&action, Payload::Paths(files), &progress, &self.storage, &self.fake);
@@ -55,14 +43,7 @@ impl Bench {
     }
 
     fn invocation(&self) -> Invocation {
-        self.fake
-            .calls()
-            .into_iter()
-            .find_map(|call| match call {
-                Call::Output(invocation) => Some(invocation),
-                _ => None,
-            })
-            .expect("the script was started")
+        self.invocations().into_iter().next().expect("the script was started")
     }
 
     fn sent(&self) -> Value {
@@ -164,7 +145,7 @@ fn script_gets_files_and_settings_through_stdin_and_environment_only() {
     let photo = bench.sandbox.file("папка с пробелом/фото 1.PNG", "png");
     let note = bench.sandbox.file("заметка.txt", "text");
     bench.reply(0, &[], "");
-    let (result, _) = bench.run(&configured(plugin), vec![note, photo.clone()]);
+    let (result, _) = bench.exec(&configured(plugin), vec![note, photo.clone()]);
     result.expect("run");
 
     let sent = bench.sent();
@@ -204,14 +185,14 @@ fn script_messages_drive_progress_clipboard_shelf_and_notice() {
         ];
         Ok(output(0, &lines.join("\r\n"), ""))
     }));
-    let (result, progress) = bench.run(&configured(plugin), vec![photo]);
+    let (result, progress) = bench.exec(&configured(plugin), vec![photo]);
     let outcome = result.expect("run");
     assert_eq!(outcome.message, "Сжато 2 фото");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://example.com/фото"));
     let names: Vec<String> = outcome.created.iter().map(|path| base(path)).collect();
     assert_eq!(names, ["small.png", "готовый.png"]);
     assert!(outcome.created.iter().all(|path| path.is_file()));
-    assert_eq!(progress.get().fraction, Some(1.), "progress is clamped to the end");
+    assert_eq!(progress.fraction(), Some(1.), "progress is clamped to the end");
 }
 
 #[test]
@@ -253,7 +234,7 @@ fn text_plugin_keeps_a_readable_result_when_copying_is_off() {
     let bench = Bench::new();
     let plugin = bench.plant(r#"{"id":"correct","name":"Correct","entry":"main.ps1","text_result":true}"#);
     bench.reply(0, &[r#"{"type":"clipboard","text":"Hello!"}"#], "");
-    let (result, _) = bench.run(&Custom::new(plugin), vec![bench.sandbox.file("note.txt", "hello")]);
+    let (result, _) = bench.exec(&Custom::new(plugin), vec![bench.sandbox.file("note.txt", "hello")]);
     let outcome = result.expect("run");
     assert!(outcome.clipboard.is_none());
     let item = outcome.text.expect("shelf result");
@@ -274,7 +255,7 @@ fn reported_error_or_failed_exit_fails_the_action_and_drops_its_output() {
     ];
     for (code, lines, stderr, expected) in cases {
         bench.reply(code, lines, stderr);
-        let (result, _) = bench.run(&custom, vec![photo.clone()]);
+        let (result, _) = bench.exec(&custom, vec![photo.clone()]);
         let error = result.err().map(|error| error.to_string());
         assert_eq!(error.as_deref(), Some(expected.as_str()));
         let content = fs::read_dir(bench.storage.content()).map_or(0, |entries| entries.count());
@@ -289,7 +270,7 @@ fn files_the_plugin_does_not_accept_never_start_it() {
     let custom = configured(bench.plant(MANIFEST_JSON));
     let note = bench.sandbox.file("a.txt", "text");
     let folder = bench.sandbox.folder("Фото.png");
-    let (result, _) = bench.run(&custom, vec![note, folder]);
+    let (result, _) = bench.exec(&custom, vec![note, folder]);
     assert_eq!(result.err().map(|error| error.to_string()).as_deref(), Some(tr().plugin_unsuitable));
     assert!(bench.fake.calls().is_empty());
 }

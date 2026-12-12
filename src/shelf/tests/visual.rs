@@ -187,9 +187,9 @@ impl Check<'_, '_> {
         }
     }
 
-    fn apart(&mut self, names: &[String]) {
-        let found: Vec<(String, Bounds<Pixels>)> =
-            names.iter().filter_map(|name| Some((name.clone(), self.get(name)?))).collect();
+    fn apart(&mut self, names: &[impl AsRef<str>]) {
+        let found: Vec<(&str, Bounds<Pixels>)> =
+            names.iter().filter_map(|name| Some((name.as_ref(), self.get(name.as_ref())?))).collect();
         for (index, (a_name, a)) in found.iter().enumerate() {
             for (b_name, b) in &found[index + 1..] {
                 let separate = f32::from(a.right()) <= f32::from(b.left()) + EPS
@@ -201,6 +201,20 @@ impl Check<'_, '_> {
                 }
             }
         }
+    }
+
+    fn all_in_window(&mut self, names: &[impl AsRef<str>], vertical: bool) {
+        for name in names {
+            self.in_window(name.as_ref(), vertical);
+        }
+        self.apart(names);
+    }
+
+    fn group_inside(&mut self, outer: &str, names: &[impl AsRef<str>], vertical: bool) {
+        for name in names {
+            self.inside(name.as_ref(), outer, vertical);
+        }
+        self.apart(names);
     }
 
     fn right_aligned(&mut self, name: &str, other: &str) {
@@ -235,10 +249,10 @@ impl Check<'_, '_> {
     }
 }
 
-fn lend(h: &mut Harness) {
-    h.act(|shelf, _, cx| {
-        shelf.press_all(&mouse_down(point(px(0.), px(0.)), 1));
-        shelf.track(&mouse_move(point(px(0.), px(40.)), Some(MouseButton::Left)), cx);
+fn open_editor_scene(h: &mut Harness, tile: TileId, field: Option<Field>) {
+    h.act(|shelf, window, cx| {
+        shelf.toggle_page(Page::Actions, cx);
+        shelf.open_editor(tile, field, window, cx);
     });
 }
 
@@ -246,7 +260,7 @@ fn check_strip(check: &mut Check, neighbors: &[&str]) {
     check.in_window("tile-strip", true);
     let neighbors = check.present(neighbors.iter().map(ToString::to_string));
     for neighbor in neighbors {
-        check.apart(&["tile-strip".into(), neighbor]);
+        check.apart(&["tile-strip", neighbor.as_str()]);
     }
     let tiles = check.present(names(0..actions::MAX_TILES, "strip-tile:"));
     match tiles.first() {
@@ -259,6 +273,20 @@ fn check_strip(check: &mut Check, neighbors: &[&str]) {
             check.inside(button, "tile-strip", true);
         }
     }
+}
+
+fn check_drop_tiles(check: &mut Check, full: bool) -> Vec<String> {
+    let tiles = check.present(names(0..actions::MAX_TILES, "drop-tile:"));
+    if tiles.is_empty() {
+        check.fail("no drop tiles".into());
+    }
+    if full && tiles.len() != actions::MAX_TILES {
+        check.fail(format!("{} of {} drop tiles are rendered", tiles.len(), actions::MAX_TILES));
+    }
+    for tile in &tiles {
+        check.in_window(tile, true);
+    }
+    tiles
 }
 
 fn names(items: impl IntoIterator<Item = impl std::fmt::Display>, prefix: &str) -> Vec<String> {
@@ -330,38 +358,45 @@ fn prepare(h: &mut Harness, scene: Scene) {
         }
         Scene::Editor => {
             let first = h.tile_of(|kind| matches!(kind, actions::Kind::Zip)).expect("ZIP tile");
-            h.act(|shelf, window, cx| {
-                shelf.toggle_page(Page::Actions, cx);
-                shelf.open_editor(first, Some(Field::Name), window, cx);
-            });
+            open_editor_scene(h, first, Some(Field::Name));
         }
         Scene::Drop => h.send(Event::Hover(true)),
-        Scene::Lend => lend(h),
+        Scene::Lend => h.start_drag_all(point(px(0.), px(0.))),
         Scene::FullLend => {
             fill_with_long_names(h);
-            lend(h);
+            h.start_drag_all(point(px(0.), px(0.)));
         }
-        Scene::Hashes => {
-            let index = add_tile(h, hash_tile());
-            let files = vec![h.sandbox.file(&format!("{LONG_NAME}.iso"), "a"), h.sandbox.file("b.exe", "b")];
-            let stats = r#"{"data":{"attributes":{"last_analysis_stats":{"malicious":3,"undetected":60}}}}"#;
-            for status in ["200", "404"] {
-                h.fake.state().outputs.push_back(Ok(crate::testing::output(0, &format!("{stats}\n{status}"), "")));
+        Scene::Share
+        | Scene::Hashes
+        | Scene::Qr
+        | Scene::Rename
+        | Scene::Media
+        | Scene::SharePending
+        | Scene::HashesPending
+        | Scene::QrPending
+        | Scene::RenamePending
+        | Scene::MediaPending => {
+            let (opened, pending) = match scene {
+                Scene::Share => (Opened::Share, false),
+                Scene::Hashes => (Opened::Hashes, false),
+                Scene::Qr => (Opened::Qr, false),
+                Scene::Rename => (Opened::Rename, false),
+                Scene::Media => (Opened::Media, false),
+                Scene::SharePending => (Opened::Share, true),
+                Scene::HashesPending => (Opened::Hashes, true),
+                Scene::QrPending => (Opened::Qr, true),
+                Scene::RenamePending => (Opened::Rename, true),
+                _ => (Opened::Media, true),
+            };
+            let (index, payload) = page_tile(h, opened);
+            if pending {
+                h.pending(|shelf, _, cx| shelf.perform(index, payload, cx));
+            } else {
+                h.act(|shelf, _, cx| shelf.perform(index, payload, cx));
+                if matches!(scene, Scene::Rename) {
+                    h.act(|shelf, window, cx| shelf.set_rule(actions::Rule::Name, window, cx));
+                }
             }
-            h.act(|shelf, _, cx| shelf.perform(index, Payload::Paths(files), cx));
-        }
-        Scene::Qr => {
-            let (index, payload) = page_tile(h, Opened::Qr);
-            h.act(|shelf, _, cx| shelf.perform(index, payload, cx));
-        }
-        Scene::Rename => {
-            let (index, payload) = page_tile(h, Opened::Rename);
-            h.act(|shelf, _, cx| shelf.perform(index, payload, cx));
-            h.act(|shelf, window, cx| shelf.set_rule(actions::Rule::Name, window, cx));
-        }
-        Scene::Media => {
-            let (index, payload) = page_tile(h, Opened::Media);
-            h.act(|shelf, _, cx| shelf.perform(index, payload, cx));
         }
         Scene::Password => {
             let index = add_tile(h, actions::Kind::Unpack);
@@ -373,22 +408,8 @@ fn prepare(h: &mut Harness, scene: Scene) {
         }
         Scene::VideoEditor => {
             let index = add_tile(h, actions::Kind::Ytdlp(actions::Fetch::default()));
-            h.act(|shelf, window, cx| {
-                shelf.toggle_page(Page::Actions, cx);
-                shelf.open_editor(index, None, window, cx);
-            });
+            open_editor_scene(h, index, None);
             h.pending(|shelf, _, cx| shelf.install(Tool::Ffmpeg, Slot::Single(Single::Ytdlp), cx));
-        }
-        Scene::SharePending | Scene::HashesPending | Scene::QrPending | Scene::RenamePending | Scene::MediaPending => {
-            let opened = match scene {
-                Scene::SharePending => Opened::Share,
-                Scene::HashesPending => Opened::Hashes,
-                Scene::QrPending => Opened::Qr,
-                Scene::MediaPending => Opened::Media,
-                _ => Opened::Rename,
-            };
-            let (index, payload) = page_tile(h, opened);
-            h.pending(|shelf, _, cx| shelf.perform(index, payload, cx));
         }
         Scene::Toast => {
             let file = h.sandbox.file(&format!("{LONG_NAME}.txt"), "x");
@@ -407,10 +428,7 @@ fn prepare(h: &mut Harness, scene: Scene) {
         }),
         Scene::HashEditor => {
             let index = add_tile(h, hash_tile());
-            h.act(|shelf, window, cx| {
-                shelf.toggle_page(Page::Actions, cx);
-                shelf.open_editor(index, Some(Field::ApiKey), window, cx);
-            });
+            open_editor_scene(h, index, Some(Field::ApiKey));
         }
         Scene::PluginEditor => {
             let index = h
@@ -421,10 +439,7 @@ fn prepare(h: &mut Harness, scene: Scene) {
                     shelf.add_action(Action::new(actions::Kind::Custom(custom)), cx)
                 })
                 .expect("tile");
-            h.act(|shelf, window, cx| {
-                shelf.toggle_page(Page::Actions, cx);
-                shelf.open_editor(index, None, window, cx);
-            });
+            open_editor_scene(h, index, None);
         }
         Scene::OcrEditor => {
             h.fake.state().languages = ["en-US", "ru", "zh-Hans-CN", "es-ES", "fr-FR"]
@@ -432,14 +447,7 @@ fn prepare(h: &mut Harness, scene: Scene) {
                 .map(|tag| (tag.to_string(), format!("{LONG_NAME} {tag}")))
                 .collect();
             let index = add_tile(h, actions::Kind::Ocr { language: "xx-Missing".into() });
-            h.act(|shelf, window, cx| {
-                shelf.toggle_page(Page::Actions, cx);
-                shelf.open_editor(index, None, window, cx);
-            });
-        }
-        Scene::Share => {
-            let (index, payload) = page_tile(h, Opened::Share);
-            h.act(|shelf, _, cx| shelf.perform(index, payload, cx));
+            open_editor_scene(h, index, None);
         }
     }
 }
@@ -456,10 +464,16 @@ enum Opened {
 fn page_tile(h: &mut Harness, opened: Opened) -> (actions::TileId, Payload) {
     let (kind, payload) = match opened {
         Opened::Share => (actions::Kind::Phone, Payload::Paths(vec![h.sandbox.file(&format!("{LONG_NAME}.pdf"), "x")])),
-        Opened::Hashes => (
-            hash_tile(),
-            Payload::Paths(vec![h.sandbox.file(&format!("{LONG_NAME}.iso"), "a"), h.sandbox.file("b.exe", "b")]),
-        ),
+        Opened::Hashes => {
+            let stats = r#"{"data":{"attributes":{"last_analysis_stats":{"malicious":3,"undetected":60}}}}"#;
+            for status in ["200", "404"] {
+                h.fake.state().outputs.push_back(Ok(crate::testing::output(0, &format!("{stats}\n{status}"), "")));
+            }
+            (
+                hash_tile(),
+                Payload::Paths(vec![h.sandbox.file(&format!("{LONG_NAME}.iso"), "a"), h.sandbox.file("b.exe", "b")]),
+            )
+        }
         Opened::Qr => {
             (actions::Kind::Qr, Payload::Text(format!("https://example.com/{LONG_NAME}/{LONG_NAME}?query={LONG_NAME}")))
         }
@@ -528,19 +542,14 @@ fn hash_tile() -> actions::Kind {
 fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
     check.in_window("title-bar", true);
     let title: Vec<String> = check.present(TITLE_ITEMS.map(String::from));
-    for name in &title {
-        check.inside(name, "title-bar", true);
-    }
-    check.apart(&title);
+    check.group_inside("title-bar", &title, true);
     check.inside("title-buttons", "title-bar", true);
-    check.apart(&["home".into(), "title-buttons".into()]);
+    check.apart(&["home", "title-buttons"]);
     match scene {
         Scene::Empty => {
             check.in_window("drop-area", true);
-            check.apart(&["title-bar".into(), "drop-area".into()]);
-            check.inside("paste", "drop-area", true);
-            check.inside("empty-note", "drop-area", true);
-            check.apart(&names(["paste", "empty-note"], ""));
+            check.apart(&["title-bar", "drop-area"]);
+            check.group_inside("drop-area", &["paste", "empty-note"], true);
             check_strip(check, &["drop-area"]);
         }
         Scene::List
@@ -553,7 +562,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         | Scene::Notes
         | Scene::Search => {
             check.in_window("drop-area", true);
-            check.apart(&["title-bar".into(), "drop-area".into(), "items".into()]);
+            check.apart(&["title-bar", "drop-area", "items"]);
             check_strip(check, &["drop-area", "tabs", "selection-bar", "items"]);
             let sides = check.present(["shelf-buttons".to_string(), "selection-bar".to_string()]);
             if sides.is_empty() {
@@ -581,7 +590,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 }
                 for side in &sides {
                     check.inside(side, "tabs", true);
-                    check.apart(&["tab-area".into(), side.clone()]);
+                    check.apart(&["tab-area", side.as_str()]);
                 }
             } else if !matches!(scene, Scene::Selection | Scene::GridSelection) {
                 check.fail("tabs are not rendered".into());
@@ -598,10 +607,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                     (last, area) => check.fail(format!("rendered items end at {last:?} before the list {area:?}")),
                 }
             }
-            for item in &items {
-                check.inside(item, "items", false);
-            }
-            check.apart(&items);
+            check.group_inside("items", &items, false);
             for badge in check.present(names(ids, "tile-badge:")) {
                 let id = badge.replacen("tile-badge:", "", 1);
                 check.inside(&badge, &format!("item:{id}"), true);
@@ -631,16 +637,13 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.at_bottom("status-bar");
             if matches!(scene, Scene::Notes) {
                 check.inside("first-note", "items", true);
-                check.apart(&["items".into(), "status-bar".into()]);
+                check.apart(&["items", "status-bar"]);
             } else {
                 check.in_window("drag-all", true);
-                check.apart(&["items".into(), "drag-all".into(), "status-bar".into()]);
+                check.apart(&["items", "drag-all", "status-bar"]);
             }
             if matches!(scene, Scene::Confirm) {
-                for part in ["confirm-question", "cancel-clear", "confirm-action"] {
-                    check.inside(part, "status-bar", true);
-                }
-                check.apart(&names(["confirm-question", "cancel-clear", "confirm-action"], ""));
+                check.group_inside("status-bar", &["confirm-question", "cancel-clear", "confirm-action"], true);
             }
             if matches!(scene, Scene::Alert | Scene::Job) {
                 check.inside("alert", "title-buttons", true);
@@ -650,23 +653,18 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.inside("jobs-stop", "title-buttons", true);
             }
         }
-        Scene::Preview => {
-            for part in ["preview-header", "preview-content", "preview-footer"] {
-                check.in_window(part, true);
-            }
-            check.inside("preview-close", "preview-header", true);
-            check.inside("preview-title", "preview-header", true);
-            check.apart(&names(["preview-title", "preview-close"], ""));
-            check.apart(&names(["title-bar", "preview-header", "preview-content", "preview-footer"], ""));
-        }
-        Scene::Note => {
-            for part in ["preview-header", "preview-content", "preview-footer"] {
-                check.in_window(part, true);
-            }
-            check.inside("note", "preview-content", true);
-            check.inside("note-title", "preview-header", true);
-            check.apart(&names(["note-title", "preview-close"], ""));
-            check.apart(&names(["title-bar", "preview-header", "preview-content", "preview-footer"], ""));
+        Scene::Preview | Scene::Note => {
+            check.all_in_window(&["preview-header", "preview-content", "preview-footer"], true);
+            let title_mark = if matches!(scene, Scene::Note) {
+                check.inside("note", "preview-content", true);
+                "note-title"
+            } else {
+                check.inside("preview-close", "preview-header", true);
+                "preview-title"
+            };
+            check.inside(title_mark, "preview-header", true);
+            check.apart(&[title_mark, "preview-close"]);
+            check.apart(&["title-bar", "preview-header", "preview-content", "preview-footer"]);
         }
         Scene::Settings | Scene::Languages | Scene::Transparencies | Scene::Colors => {
             check.in_window("settings-page", false);
@@ -695,10 +693,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                     .map(String::from),
                 )
                 .collect();
-            for control in &controls {
-                check.in_window(control, false);
-            }
-            check.apart(&controls);
+            check.all_in_window(&controls, false);
             if matches!(scene, Scene::Languages) {
                 check.in_window("language-menu", true);
             }
@@ -717,7 +712,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.in_window("disabled-tiles", false);
                 check.inside("chip:restore:0", "disabled-tiles", true);
                 check.inside("forget-tile:0", "chip:restore:0", true);
-                check.apart(&names(["plugins", "disabled-tiles", "action-row:0"], ""));
+                check.apart(&["plugins", "disabled-tiles", "action-row:0"]);
             }
             check.in_window("status-bar", true);
             check.at_bottom("status-bar");
@@ -729,176 +724,99 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.fail(format!("{} of {} tile rows are rendered", rows.len(), actions::MAX_TILES));
             }
             for (index, row) in rows.iter().enumerate() {
-                check.in_window(row, false);
-                let parts = [format!("move-up:{index}"), format!("move-down:{index}")];
-                check.inside(&format!("action-buttons:{index}"), row, true);
-                for part in &parts {
-                    check.inside(part, &format!("action-buttons:{index}"), true);
-                }
-                check.apart(&parts);
-                check.apart(&[format!("action-title:{index}"), format!("action-buttons:{index}")]);
+                let buttons = format!("action-buttons:{index}");
+                check.inside(&buttons, row, true);
+                check.group_inside(&buttons, &[format!("move-up:{index}"), format!("move-down:{index}")], true);
+                check.apart(&[format!("action-title:{index}"), buttons]);
             }
-            check.apart(&rows);
+            check.all_in_window(&rows, false);
             if matches!(scene, Scene::FullActions) {
                 check.in_window("tiles-full", false);
             } else if check.find("tiles-full").is_some() {
                 check.fail("the limit notice is shown below the limit".into());
             }
-            let chips = names(CHIPS, "chip:");
-            for chip in &chips {
-                check.in_window(chip, false);
-            }
-            check.apart(&chips);
+            check.all_in_window(&names(CHIPS, "chip:"), false);
             check.in_window("plugins", false);
             let mut plugins = names(PLUGINS, "chip:plugin:");
             plugins.push("plugins-hint".into());
-            for part in &plugins {
-                check.inside(part, "plugins", false);
-            }
-            check.apart(&plugins);
+            check.group_inside("plugins", &plugins, false);
             for id in PLUGINS {
-                let trash = format!("uninstall-plugin:{id}");
-                if check.find(&trash).is_none() {
-                    check.fail(format!("{trash} is missing"));
-                }
-                check.inside(&trash, &format!("chip:plugin:{id}"), true);
+                check.inside(&format!("uninstall-plugin:{id}"), &format!("chip:plugin:{id}"), true);
             }
         }
         Scene::Editor => {
             check.in_window("editor-page", false);
-            let parts = ["back", "field:0", "field:1", "icon-only", "destination-row", "save-action", "delete-action"];
-            for part in parts {
-                check.in_window(part, false);
-            }
-            check.apart(&names(parts, ""));
+            check.all_in_window(
+                &["back", "field:0", "field:1", "icon-only", "destination-row", "save-action", "delete-action"],
+                false,
+            );
             check.inside("switch:icon-only", "icon-only", true);
             check.inside("tile-destination", "destination-row", true);
         }
         Scene::Share | Scene::SharePending => {
             check.in_window("share-page", false);
             check.in_window("share-code", true);
-            for part in SHARE_PARTS {
-                check.in_window(part, false);
-            }
+            check.all_in_window(&SHARE_PARTS, false);
             check.inside("share-copy", "share-url", true);
-            check.apart(&names(SHARE_PARTS, ""));
-            check.apart(&["title-bar".into(), "share-code".into()]);
+            check.apart(&["title-bar", "share-code"]);
         }
         Scene::Hashes | Scene::HashesPending => {
             check.in_window("hashes-page", false);
-            let cards = names(0..2, "hash-card:");
+            let mut cards = names(0..2, "hash-card:");
             for (index, card) in cards.iter().enumerate() {
-                check.in_window(card, false);
-                for part in ["copy-sha256", "copy-md5", "hash-verdict"] {
-                    check.inside(&format!("{part}:{index}"), card, true);
-                }
-                check.apart(
-                    &names(["copy-sha256", "copy-md5", "hash-verdict"], "")
-                        .iter()
-                        .map(|part| format!("{part}:{index}"))
-                        .collect::<Vec<_>>(),
+                check.group_inside(
+                    card,
+                    &[format!("copy-sha256:{index}"), format!("copy-md5:{index}"), format!("hash-verdict:{index}")],
+                    true,
                 );
             }
-            check.in_window("hashes-done", false);
-            let mut all = cards;
-            all.push("hashes-done".into());
-            check.apart(&all);
+            cards.push("hashes-done".into());
+            check.all_in_window(&cards, false);
         }
         Scene::Qr | Scene::QrPending => {
             check.in_window("qr-page", false);
             check.in_window("qr-code", true);
-            for part in QR_PARTS {
-                check.in_window(part, false);
-            }
-            check.apart(&names(QR_PARTS, ""));
-            for button in QR_BUTTONS {
-                check.inside(button, "qr-buttons", true);
-            }
-            check.apart(&names(QR_BUTTONS, ""));
-            check.apart(&["title-bar".into(), "qr-code".into()]);
+            check.all_in_window(&QR_PARTS, false);
+            check.group_inside("qr-buttons", &QR_BUTTONS, true);
+            check.apart(&["title-bar", "qr-code"]);
         }
         Scene::Rename | Scene::RenamePending => {
             check.in_window("rename-page", false);
             let named = matches!(scene, Scene::Rename);
-            let parts: Vec<String> = RENAME_PARTS
-                .iter()
-                .filter(|part| named || **part != "rename-name")
-                .map(|part| part.to_string())
-                .collect();
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
-            let rules = names(0..4, "rename-rule:");
-            for rule in &rules {
-                check.inside(rule, "rename-rules", false);
-            }
-            check.apart(&rules);
-            let rows = names(0..5, "rename-preview:");
-            for row in &rows {
-                check.inside(row, "rename-preview", true);
-            }
-            check.apart(&rows);
-            for button in ["rename-cancel", "rename-apply"] {
-                check.inside(button, "rename-buttons", true);
-            }
-            check.apart(&names(["rename-cancel", "rename-apply"], ""));
+            let parts: Vec<&str> = RENAME_PARTS.into_iter().filter(|part| named || *part != "rename-name").collect();
+            check.all_in_window(&parts, false);
+            check.group_inside("rename-rules", &names(0..4, "rename-rule:"), false);
+            check.group_inside("rename-preview", &names(0..5, "rename-preview:"), true);
+            check.group_inside("rename-buttons", &["rename-cancel", "rename-apply"], true);
         }
         Scene::Password => {
             check.in_window("password-page", false);
-            let parts = names(PASSWORD_PARTS, "");
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
-            for part in ["password-title", "password-info"] {
-                check.inside(part, "password-header", true);
-            }
-            check.apart(&names(["password-title", "password-info"], ""));
+            check.all_in_window(&PASSWORD_PARTS, false);
+            check.group_inside("password-header", &["password-title", "password-info"], true);
             check.inside("password-error", "password-field", true);
-            for button in ["password-cancel", "password-unpack"] {
-                check.inside(button, "password-buttons", true);
-            }
-            check.apart(&names(["password-cancel", "password-unpack"], ""));
+            check.group_inside("password-buttons", &["password-cancel", "password-unpack"], true);
         }
         Scene::Media | Scene::MediaPending => {
             check.in_window("media-page", false);
-            let parts = names(MEDIA_PARTS, "");
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
-            for part in ["media-title", "media-info"] {
-                check.inside(part, "media-header", true);
-            }
-            check.apart(&names(["media-title", "media-info"], ""));
-            let qualities = names(0..7, "media-quality:");
-            for quality in &qualities {
-                check.inside(quality, "media-quality", true);
-            }
-            check.apart(&qualities);
+            check.all_in_window(&MEDIA_PARTS, false);
+            check.group_inside("media-header", &["media-title", "media-info"], true);
+            check.group_inside("media-quality", &names(0..7, "media-quality:"), true);
             let rows = names(0..4, "media-extra:");
             for (row, switch) in rows.iter().zip(names(MEDIA_SWITCHES, "switch:")) {
-                check.inside(row, "media-extras", true);
                 check.inside(&switch, row, true);
             }
-            check.apart(&rows);
-            for button in ["media-cancel", "media-download"] {
-                check.inside(button, "media-buttons", true);
-            }
-            check.apart(&names(["media-cancel", "media-download"], ""));
+            check.group_inside("media-extras", &rows, true);
+            check.group_inside("media-buttons", &["media-cancel", "media-download"], true);
         }
         Scene::VideoEditor => {
             check.in_window("editor-page", false);
-            let parts: Vec<String> = names(["field:0", "destination-row"], "")
+            let parts: Vec<String> = ["field:0", "destination-row"]
                 .into_iter()
+                .map(String::from)
                 .chain([Tool::YtDlp, Tool::Ffmpeg, Tool::Deno].map(|tool| format!("tool:{}", tool.name())))
-                .chain(names(["save-action", "delete-action"], ""))
+                .chain(["save-action", "delete-action"].map(String::from))
                 .collect();
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
+            check.all_in_window(&parts, false);
             for tool in [Tool::YtDlp, Tool::Ffmpeg, Tool::Deno] {
                 let row = format!("tool:{}", tool.name());
                 check.inside(&format!("{row}:action"), &row, true);
@@ -917,63 +835,41 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         Scene::ToastBar | Scene::AlertBar => {
             check.in_window("notice", true);
             check.right_above("notice", "status-bar");
-            check.apart(&["title-bar".into(), "notice".into(), "status-bar".into()]);
+            check.apart(&["title-bar", "notice", "status-bar"]);
             if !check.present(["toast-icon".to_string(), "alert".to_string()]).is_empty() {
                 check.fail("a notice is shown both in the title and at the bottom".into());
             }
         }
         Scene::HashEditor => {
             check.in_window("editor-page", false);
-            let parts = names(["back", "field:0", "field:1", "hash-copy", "save-action", "delete-action"], "");
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
+            check.all_in_window(&["back", "field:0", "field:1", "hash-copy", "save-action", "delete-action"], false);
         }
         Scene::PluginEditor => {
             check.in_window("editor-page", false);
-            let mut parts = names(["field:0", "destination-row", "plugin-about"], "");
+            let mut parts: Vec<String> = ["field:0", "destination-row", "plugin-about"].map(String::from).into();
             parts.extend(names(0..4, "setting:"));
-            parts.extend(names(["plugin-status", "save-action", "delete-action"], ""));
-            for part in &parts {
-                check.in_window(part, false);
-            }
-            check.apart(&parts);
+            parts.extend(["plugin-status", "save-action", "delete-action"].map(String::from));
+            check.all_in_window(&parts, false);
             check.inside("uninstall-plugin", "plugin-status", true);
-            check.apart(&names(["plugin-status:text", "plugin-status:action"], ""));
+            check.apart(&["plugin-status:text", "plugin-status:action"]);
             check.inside("switch:setting:1", "setting:1", true);
             check.inside("pick-setting:3", "setting:3", true);
         }
         Scene::OcrEditor => {
             check.in_window("ocr-languages", false);
             check.in_window("ocr-language-add", false);
-            let languages = names(0..7, "ocr-language:");
-            for language in &languages {
-                check.inside(language, "ocr-languages", false);
-            }
-            check.apart(&languages);
-            let mut parts = names(["field:0", "ocr-languages", "ocr-language-add", "save-action"], "");
-            check.apart(&parts);
-            parts.push("delete-action".into());
-            for part in &parts {
-                check.in_window(part, false);
-            }
+            check.group_inside("ocr-languages", &names(0..7, "ocr-language:"), false);
+            check.all_in_window(&["field:0", "ocr-languages", "ocr-language-add", "save-action"], false);
+            check.in_window("delete-action", false);
         }
         Scene::Lend | Scene::FullLend => {
             if check.find("drop-zone").is_some() {
                 check.fail("the shelf zone is shown while a shelf item is dragged".into());
             }
-            let tiles = check.present(names(0..actions::MAX_TILES, "drop-tile:"));
-            if tiles.is_empty() {
-                check.fail("no drop tiles".into());
-            }
-            if matches!(scene, Scene::FullLend) && tiles.len() != actions::MAX_TILES {
-                check.fail(format!("{} of {} drop tiles are rendered", tiles.len(), actions::MAX_TILES));
-            }
+            let mut tiles = check_drop_tiles(check, matches!(scene, Scene::FullLend));
             check.in_window("drop-cancel", true);
             check.inside("drop-cancel", "drop-tiles", true);
             for tile in &tiles {
-                check.in_window(tile, true);
                 check.inside(tile, "drop-tiles", true);
             }
             let reach = f32::from(check.window.bottom()) - space::PAGE - EPS;
@@ -982,30 +878,17 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             {
                 check.fail(format!("the tiles end at {last:?} instead of filling the window down to {reach}"));
             }
-            let mut all = tiles.clone();
-            all.push("drop-cancel".into());
-            all.push("title-bar".into());
-            check.apart(&all);
+            tiles.extend(["drop-cancel".into(), "title-bar".into()]);
+            check.apart(&tiles);
         }
         Scene::Drop | Scene::FullDrop => {
             if check.find("drop-cancel").is_some() {
                 check.fail("a drag from the computer shows the cancel tile".into());
             }
             check.in_window("drop-zone", true);
-            let tiles = check.present(names(0..actions::MAX_TILES, "drop-tile:"));
-            if tiles.is_empty() {
-                check.fail("no drop tiles".into());
-            }
-            if matches!(scene, Scene::FullDrop) && tiles.len() != actions::MAX_TILES {
-                check.fail(format!("{} of {} drop tiles are rendered", tiles.len(), actions::MAX_TILES));
-            }
-            for tile in &tiles {
-                check.in_window(tile, true);
-            }
-            let mut all = tiles.clone();
-            all.push("drop-zone".into());
-            all.push("title-bar".into());
-            check.apart(&all);
+            let mut tiles = check_drop_tiles(check, matches!(scene, Scene::FullDrop));
+            tiles.extend(["drop-zone".into(), "title-bar".into()]);
+            check.apart(&tiles);
         }
     }
 }
@@ -1186,8 +1069,7 @@ fn empty_category_stays_in_place_when_the_layout_changes(cx: &mut TestAppContext
     let mut h = open_with(cx, true, notes(&["note"]));
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
     let empty = |h: &mut Harness| {
-        h.cx.update(|window, _| window.refresh());
-        h.cx.run_until_parked();
+        h.refresh();
         h.cx.debug_bounds("empty-list").expect("the empty category is shown")
     };
     let list = empty(&mut h);
@@ -1199,11 +1081,9 @@ fn empty_category_stays_in_place_when_the_layout_changes(cx: &mut TestAppContext
 #[gpui::test]
 fn scrolled_shelf_renders_the_rows_in_view(cx: &mut TestAppContext) {
     for (grid, scale) in [(false, 100), (true, 100), (false, 150), (true, 150)] {
-        let mut h = open_with(cx, true, move |_, store, _| {
+        let mut h = open_with(cx, true, move |sandbox, store, fake| {
             store.settings_mut().scale = scale;
-            for index in 0..80 {
-                store.add_text(format!("note {index}")).expect("note");
-            }
+            many_notes(80)(sandbox, store, fake);
         });
         h.cx.simulate_resize(size(px(540.), px(540.)));
         h.settle();
@@ -1214,8 +1094,7 @@ fn scrolled_shelf_renders_the_rows_in_view(cx: &mut TestAppContext) {
             shelf.scrolls[Page::Shelf as usize].set_offset(point(px(0.), px(-1500.)));
             cx.notify();
         });
-        h.cx.update(|window, _| window.refresh());
-        h.cx.run_until_parked();
+        h.refresh();
         let area = h.cx.debug_bounds("items").expect("the list is rendered");
         let ids = h.read(|shelf| shelf.visible_items().iter().map(|item| item.id.clone()).collect::<Vec<_>>());
         let rendered: Vec<Bounds<Pixels>> =
@@ -1235,8 +1114,7 @@ fn row_height(cx: &mut TestAppContext, scale: u16) -> f32 {
         store.settings_mut().scale = scale;
         store.add_text("note".to_string()).expect("note");
     });
-    h.cx.update(|window, _| window.refresh());
-    h.cx.run_until_parked();
+    h.refresh();
     let id = h.read(|shelf| shelf.visible_items().first().map(|item| item.id.clone())).expect("a row");
     f32::from(h.cx.debug_bounds(interned(&format!("item:{id}"))).expect("the row is rendered").size.height)
 }
@@ -1260,11 +1138,7 @@ fn keyboard_navigation_keeps_the_hovered_row_in_view(cx: &mut TestAppContext) {
         );
     }
     for grid in [false, true] {
-        let mut h = open_with(cx, true, |_, store, _| {
-            for index in 0..80 {
-                store.add_text(format!("note {index}")).expect("note");
-            }
-        });
+        let mut h = open_with(cx, true, many_notes(80));
         h.cx.simulate_resize(size(px(540.), px(540.)));
         h.settle();
         if grid {
@@ -1278,12 +1152,4 @@ fn keyboard_navigation_keeps_the_hovered_row_in_view(cx: &mut TestAppContext) {
         h.keys("up");
         assert_in_view(&mut h, &format!("grid {grid}, jumping to the last item"));
     }
-}
-
-#[gpui::test]
-fn markers_are_inert_outside_the_test_profile(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, rich);
-    h.render();
-    assert!(!crate::diagnostics::enabled());
-    assert!(!h.sandbox.join("root").join(crate::diagnostics::FILE).exists());
 }

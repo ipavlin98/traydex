@@ -1,5 +1,4 @@
 use super::Storage;
-use crate::i18n::{fill, tr};
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,13 +70,13 @@ pub fn vacant(path: PathBuf) -> PathBuf {
 pub(super) fn copy_path(source: &Path, dest: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(source)?;
     if metadata.file_type().is_symlink() {
-        anyhow::bail!(fill(tr().symlink_skipped, source.display()));
+        anyhow::bail!("symlink");
     }
     if metadata.is_dir() {
         let source_real = fs::canonicalize(source)?;
-        let parent_real = fs::canonicalize(dest.parent().context(tr().no_target)?)?;
+        let parent_real = fs::canonicalize(dest.parent().context("missing parent")?)?;
         if parent_real.starts_with(&source_real) {
-            anyhow::bail!(tr().into_itself);
+            anyhow::bail!("into itself");
         }
         fs::create_dir(dest)?;
         for entry in fs::read_dir(source)? {
@@ -85,7 +84,7 @@ pub(super) fn copy_path(source: &Path, dest: &Path) -> Result<()> {
             copy_path(&entry.path(), &dest.join(entry.file_name()))?;
         }
     } else {
-        fs::copy(source, dest).with_context(|| fill(tr().copy_file_failed, source.display()))?;
+        fs::copy(source, dest)?;
     }
     Ok(())
 }

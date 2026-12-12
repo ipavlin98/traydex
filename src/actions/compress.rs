@@ -76,11 +76,9 @@ fn compress_one(
     if size >= original {
         return Ok(None);
     }
-    let target = output(file, &format!("{}-min.{kind}", stem(file)), storage)?;
-    if let Err(error) = fs::write(&target, &bytes) {
-        storage.discard(&target);
-        return Err(error.into());
-    }
+    let target = output(file, &format!("{}-min.{kind}", stem(file)), storage, |target| {
+        fs::write(target, &bytes).map_err(Into::into)
+    })?;
     Ok(Some((target, original, size)))
 }
 

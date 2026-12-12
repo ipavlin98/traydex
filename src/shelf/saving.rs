@@ -16,16 +16,12 @@ pub(super) struct Saving {
     then: Option<Command>,
 }
 
-fn merged(older: Option<Snapshot>, newer: Snapshot) -> Snapshot {
-    match older {
-        Some(older) => older.merge(newer),
-        None => newer,
-    }
-}
-
 impl Saving {
     fn submit(&mut self, snapshot: Snapshot) -> Option<Snapshot> {
-        let snapshot = merged(self.queued.take(), snapshot);
+        let snapshot = match self.queued.take() {
+            Some(older) => older.merge(snapshot),
+            None => snapshot,
+        };
         if self.writing {
             self.queued = Some(snapshot);
             return None;

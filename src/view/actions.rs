@@ -1,8 +1,8 @@
 use super::widgets::{
-    Finder, Look, Marked, Tip, action_badge, action_icon, badge_icon, choice, disabled_button, edge_reach, grid,
-    heading, highlighted, hint, icon, inset, leading_icon, measure, notice, page, picked, row_button, searched,
-    section, segment_base, segments, spinner, subtitle_lift, subtitled, switch, text_button, ui_font, unmatched,
-    zoned_row_button,
+    Finder, Look, Marked, Tip, action_badge, action_icon, badge_icon, choice, disabled_button, edge_reach,
+    external_link, grid, heading, highlighted, hint, icon, inset, leading_icon, measure, notice, page, picked,
+    row_button, searched, section, segment_base, segments, spinner, subtitle_lift, subtitled, switch, text_button,
+    ui_font, unmatched, zoned_row_button,
 };
 use super::{FADE, fade_cover};
 use crate::actions::{
@@ -256,18 +256,7 @@ fn chip(
 }
 
 fn link(t: Theme, id: &'static str, text: &'static str, url: &'static str, cx: &mut Context<Shelf>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(rem(space::XS))
-        .text_size(rem(text::SMALL))
-        .text_color(t.accent_text)
-        .cursor_pointer()
-        .hover(|s| s.underline())
-        .child(text)
-        .child(icon("open", t.accent_text, glyph::XS))
-        .on_click(cx.safe_listener(move |shelf, _, _, _| shelf.open_link(url)))
+    external_link(t, id, text).on_click(cx.safe_listener(move |shelf, _, _, _| shelf.open_link(url)))
 }
 
 fn drop_marker(t: Theme, below: bool) -> Div {
@@ -407,7 +396,7 @@ impl Shelf {
                 t,
                 "add-folder",
                 "folder",
-                tr().add_folder,
+                tr().folder,
                 tr().add_folder_hint,
                 self.instances(|kind| matches!(kind, Kind::Move { .. } | Kind::Copy { .. })),
                 context,

@@ -37,8 +37,8 @@ pub(in crate::view) fn bare_button(
     button_face(t, id, glyph, active, hover, Lit::Own).cursor_pointer().tooltip(hint(t, tip))
 }
 
-fn button_face(t: Theme, id: impl Into<ElementId>, glyph: Svg, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
-    let face = div()
+fn button_shell(id: impl Into<ElementId>, glyph: Svg) -> Stateful<Div> {
+    div()
         .id(id)
         .size(rem(size::BUTTON))
         .flex_shrink_0()
@@ -46,19 +46,28 @@ fn button_face(t: Theme, id: impl Into<ElementId>, glyph: Svg, active: bool, hov
         .items_center()
         .justify_center()
         .rounded(rem(radius::SMALL))
-        .when(active, |d| d.bg(t.active))
-        .child(glyph);
+        .child(glyph)
+}
+
+fn button_face(t: Theme, id: impl Into<ElementId>, glyph: Svg, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
+    let face = button_shell(id, glyph).when(active, |d| d.bg(t.active));
     match lit {
         Lit::Own => face.hover(move |s| s.bg(hover)),
         Lit::Zone => face.group_hover(SAFE_ZONE, move |s| s.bg(hover)),
     }
 }
 
-pub(in crate::view) fn safe_zone(
+pub(in crate::view) const fn edge_reach(height: f32, start: f32, end: f32) -> Edges<f32> {
+    let vertical = (height - size::BUTTON) / 2.;
+    Edges { top: vertical, right: end + size::HAIRLINE, bottom: vertical, left: start }
+}
+
+pub(in crate::view) fn zoned_row_button(
     t: Theme,
     id: impl Into<ElementId>,
-    reach: Edges<f32>,
+    name: &'static str,
     tip: impl Into<Tip>,
+    reach: Edges<f32>,
 ) -> Stateful<Div> {
     div()
         .id(id)
@@ -76,34 +85,26 @@ pub(in crate::view) fn safe_zone(
         .cursor_pointer()
         .tooltip(hint(t, tip))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
-pub(in crate::view) const fn edge_reach(height: f32, start: f32, end: f32) -> Edges<f32> {
-    let vertical = (height - size::BUTTON) / 2.;
-    Edges { top: vertical, right: end + size::HAIRLINE, bottom: vertical, left: start }
-}
-
-pub(in crate::view) fn zoned_row_button(
-    t: Theme,
-    id: impl Into<ElementId>,
-    name: &'static str,
-    tip: impl Into<Tip>,
-    reach: Edges<f32>,
-) -> Stateful<Div> {
-    safe_zone(t, id, reach, tip).child(button_face(t, "face", icon(name, t.muted, glyph::M), false, t.bg, Lit::Zone))
+        .child(button_face(t, "face", icon(name, t.muted, glyph::M), false, t.bg, Lit::Zone))
 }
 
 pub(in crate::view) fn disabled_button(t: Theme, id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
+    button_shell(id, icon(name, t.border_strong, glyph::M)).cursor(CursorStyle::OperationNotAllowed)
+}
+
+pub(in crate::view) fn external_link(t: Theme, id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
     div()
         .id(id)
-        .size(rem(size::BUTTON))
         .flex_shrink_0()
         .flex()
         .items_center()
-        .justify_center()
-        .rounded(rem(radius::SMALL))
-        .cursor(CursorStyle::OperationNotAllowed)
-        .child(icon(name, t.border_strong, glyph::M))
+        .gap(rem(space::XS))
+        .text_size(rem(text::SMALL))
+        .text_color(t.accent_text)
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .child(text)
+        .child(icon("open", t.accent_text, glyph::XS))
 }
 
 pub(in crate::view) fn copy_button(

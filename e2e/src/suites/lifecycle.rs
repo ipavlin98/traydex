@@ -53,12 +53,7 @@ fn closed_by_windows(ctx: &crate::Ctx, name: &str, request: fn(&App) -> Result<(
     };
     wait("the process exited on the Windows request", Duration::from_secs(5), || (!win::alive(pid)).then_some(()))?;
     expect_eq("mutex released", false, win::mutex_exists(MUTEX))?;
-    let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.join("shelf.json"))?)?;
-    let paths: Vec<String> = saved["items"]
-        .as_array()
-        .map(|items| items.iter().filter_map(|i| i["path"].as_str().map(String::from)).collect())
-        .unwrap_or_default();
-    expect_eq("saved shelf items", vec![sent.display().to_string()], paths)?;
+    expect_eq("saved shelf items", vec![sent], app::saved_paths_in(&data))?;
     Ok(())
 }
 
@@ -137,13 +132,9 @@ fn run(s: &mut Session) {
         expect_eq("process exited", false, win::alive(pid))?;
         expect_eq("relay window closed", None, app::relay_of(pid).map(|h| h.0 as isize))?;
         expect_eq("mutex released", false, win::mutex_exists(MUTEX))?;
-        let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.join("shelf.json"))?)?;
-        let mut paths: Vec<String> = saved["items"]
-            .as_array()
-            .map(|items| items.iter().filter_map(|i| i["path"].as_str().map(String::from)).collect())
-            .unwrap_or_default();
+        let mut paths = app::saved_paths_in(&data);
         paths.sort();
-        let mut expected = vec![kept.display().to_string(), sent.display().to_string()];
+        let mut expected = vec![kept, sent];
         expected.sort();
         expect_eq("saved shelf items", expected, paths)?;
         let leftovers: Vec<String> = fs::read_dir(&data)?

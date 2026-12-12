@@ -1,3 +1,4 @@
+use super::palette::over;
 use super::*;
 use std::collections::BTreeMap;
 
@@ -157,11 +158,6 @@ fn colors_survive_the_trip_through_hue_saturation_and_value() {
 fn hex_colors_read_back_as_written() {
     assert_eq!(String::from(hex("#A1b2C3")), "#a1b2c3");
     assert!(Hex::parse("red").is_none() && Hex::parse("#abc").is_none() && Hex::parse("#a1b2c3d4").is_none());
-}
-
-fn over(top: Rgba, base: Rgba) -> Rgba {
-    let mix = |high: f32, low: f32| high * top.a + low * (1. - top.a);
-    Rgba { r: mix(top.r, base.r), g: mix(top.g, base.g), b: mix(top.b, base.b), a: 1. }
 }
 
 const BODY: f32 = 4.5;

@@ -14,7 +14,7 @@ fn searched(h: &Harness, text: &str) -> bool {
 }
 
 fn set_input(h: &mut Harness, input: TileInput) {
-    h.act(|shelf, _, cx| shelf.set_tile_input(input, cx));
+    h.configure(|s| s.tile_input = input);
     assert_eq!(h.saved().settings().tile_input, input);
 }
 
@@ -130,42 +130,13 @@ fn dropping_a_shelf_drag_onto_the_cancel_tile_does_nothing(cx: &mut TestAppConte
     assert_eq!(h.running(), 0);
 }
 
-#[gpui::test]
-fn the_strip_spreads_a_few_tiles_across_the_width_and_scrolls_many(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["kittens"]));
-    while let Some(tile) = h.read(|shelf| shelf.tiles.actions().next().map(|tile| tile.id)) {
-        h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
-    }
-    for index in 0..3 {
-        h.act(|shelf, _, cx| shelf.add_action(search(1000 + index), cx)).expect("tile");
-    }
-    h.render();
-    let bounds = |h: &mut Harness, mark: &str| h.cx.debug_bounds(interned(mark)).expect("rendered");
-    let strip = bounds(&mut h, "tile-strip");
-    let tiles: Vec<_> = (0..3).map(|index| bounds(&mut h, &format!("strip-tile:{index}"))).collect();
-    let widths: Vec<f32> = tiles.iter().map(|tile| f32::from(tile.size.width)).collect();
-    assert!(widths.iter().all(|width| (width - widths[0]).abs() <= 1.), "equal shares: {widths:?}");
-    assert!((f32::from(tiles[0].left()) - f32::from(strip.left())).abs() <= 0.5, "{:?} in {strip:?}", tiles[0]);
-    assert!((f32::from(tiles[2].right()) - f32::from(strip.right())).abs() <= 0.5, "{:?} in {strip:?}", tiles[2]);
-    fill_tiles(&mut h);
-    h.render();
-    let strip = bounds(&mut h, "tile-strip");
-    let last = h.cx.debug_bounds(interned(&format!("strip-tile:{}", actions::MAX_TILES - 1)));
-    assert!(
-        last.is_none_or(|last| last.right() > strip.right()),
-        "too many tiles for one row scroll instead: {last:?} in {strip:?}"
-    );
-}
-
 fn shown(h: &mut Harness, mark: &'static str) -> bool {
     h.cx.debug_bounds(mark).is_some()
 }
 
 fn overflowing_strip(cx: &mut TestAppContext) -> Harness<'_> {
     let mut h = open_with(cx, true, notes(&["kittens"]));
-    while let Some(tile) = h.read(|shelf| shelf.tiles.actions().next().map(|tile| tile.id)) {
-        h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
-    }
+    h.clear_tiles();
     h.act(|shelf, _, cx| shelf.add_action(search(1000), cx)).expect("tile");
     h.render();
     assert!(!shown(&mut h, "strip-start") && !shown(&mut h, "strip-end"), "a strip that fits has no scroll buttons");
@@ -192,9 +163,7 @@ fn the_strip_shows_a_scroll_button_on_each_side_that_hides_tiles(cx: &mut TestAp
 #[gpui::test]
 fn tiles_in_a_scrolling_strip_keep_their_whole_titles(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["kittens"]));
-    while let Some(tile) = h.read(|shelf| shelf.tiles.actions().next().map(|tile| tile.id)) {
-        h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
-    }
+    h.clear_tiles();
     for name in ["Уменьшить изображение до размера", "Уменьшить изображение до размера экрана телефона и планшета"]
     {
         let mut action = search(name.len());
@@ -254,27 +223,11 @@ fn scroll_buttons_page_through_the_strip_without_skipping_a_tile(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn fitting_the_window_widens_it_until_the_strip_stops_scrolling(cx: &mut TestAppContext) {
+fn fitting_a_window_grows_or_narrows_it_to_the_tiles(cx: &mut TestAppContext) {
     let mut h = overflowing_strip(cx);
-    h.fake.take_calls();
-    h.send(Event::FitSize);
     let (default_width, default_height) = store::DEFAULT_SIZE;
-    let calls = h.fake.take_calls();
-    let &[Call::Resize(width, height)] = calls.as_slice() else { panic!("one resize, got {calls:?}") };
-    assert!(width > default_width, "the window grows wider than the default: {width}");
-    assert_eq!(height, default_height);
-    assert_eq!(h.saved().settings().size, Some((width, height)));
-    h.cx.simulate_resize(size(px(width), px(height)));
-    h.settle();
-    h.render();
-    assert!(!shown(&mut h, "strip-start") && !shown(&mut h, "strip-end"), "every tile fits without scrolling");
-}
-
-#[gpui::test]
-fn fitting_a_too_wide_window_narrows_it_to_the_tiles(cx: &mut TestAppContext) {
-    let mut h = overflowing_strip(cx);
     let resize = |h: &mut Harness, width: f32| {
-        h.cx.simulate_resize(size(px(width), px(store::DEFAULT_SIZE.1)));
+        h.cx.simulate_resize(size(px(width), px(default_height)));
         h.settle();
         h.render();
     };
@@ -282,10 +235,15 @@ fn fitting_a_too_wide_window_narrows_it_to_the_tiles(cx: &mut TestAppContext) {
         h.fake.take_calls();
         h.send(Event::FitSize);
         let calls = h.fake.take_calls();
-        let &[Call::Resize(width, _)] = calls.as_slice() else { panic!("one resize, got {calls:?}") };
+        let &[Call::Resize(width, height)] = calls.as_slice() else { panic!("one resize, got {calls:?}") };
+        assert_eq!(height, default_height);
         width
     };
     let fitted = fit(&mut h);
+    assert!(fitted > default_width, "the window grows wider than the default: {fitted}");
+    assert_eq!(h.saved().settings().size, Some((fitted, default_height)));
+    resize(&mut h, fitted);
+    assert!(!shown(&mut h, "strip-start") && !shown(&mut h, "strip-end"), "every tile fits without scrolling");
     resize(&mut h, fitted + 300.);
     assert!(!shown(&mut h, "strip-end"), "a wider window has room for every tile");
     assert_eq!(fit(&mut h), fitted, "fitting a wider window narrows it back to the tiles");
@@ -312,9 +270,7 @@ fn fitting_a_too_wide_window_narrows_it_to_the_tiles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn fitting_a_strip_that_fits_the_default_width_restores_the_default_size(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["kittens"]));
-    while let Some(tile) = h.read(|shelf| shelf.tiles.actions().next().map(|tile| tile.id)) {
-        h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
-    }
+    h.clear_tiles();
     h.act(|shelf, _, cx| shelf.add_action(search(1000), cx)).expect("tile");
     h.send(Event::Placed { x: 0, y: 0, width: 900., height: 700. });
     h.cx.simulate_resize(size(px(900.), px(700.)));
@@ -340,9 +296,7 @@ fn with_icon_plugin(_: &Sandbox, store: &mut Store, _: &Fake) {
 #[gpui::test]
 fn the_strip_fills_the_width_evenly_or_from_each_tile_and_scrolls_only_when_they_do_not_fit(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, with_icon_plugin);
-    while let Some(tile) = h.read(|shelf| shelf.tiles.actions().next().map(|tile| tile.id)) {
-        h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
-    }
+    h.clear_tiles();
     h.act(|shelf, _, cx| {
         let plugin = shelf.plugins().first().expect("installed plugin").clone();
         shelf.add_action(Action::new(actions::Kind::Custom(actions::Custom::new(plugin))), cx)
@@ -390,5 +344,6 @@ fn the_strip_fills_the_width_evenly_or_from_each_tile_and_scrolls_only_when_they
     let (strip, tiles) = layout(&mut h, even + margins + 2.);
     let shares = widths(&tiles);
     assert!(shares.iter().all(|width| (width - shares[0]).abs() <= 1.), "equal shares: {shares:?}");
+    assert!((f32::from(tiles[0].left()) - f32::from(strip.left())).abs() <= 0.5);
     assert!(ends(&tiles, strip) && kept(&tiles), "equal shares keep every tile's content {tiles:?} in {strip:?}");
 }

@@ -11,6 +11,7 @@ const TEST_NAME: &str = "Traydex Test";
 const TEST_MENUS: [&str; 2] =
     ["Software\\Classes\\*\\shell\\TraydexTest", "Software\\Classes\\Directory\\shell\\TraydexTest"];
 
+#[derive(Clone)]
 pub struct Sandbox {
     pub root: PathBuf,
     pub profile: PathBuf,

@@ -114,23 +114,15 @@ pub fn pause(ms: u64) -> Result<()> {
     }
 }
 
-pub fn wait<T>(what: &str, timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> Result<T> {
-    let started = Instant::now();
-    loop {
-        check()?;
-        if let Some(value) = probe() {
-            return Ok(value);
+pub fn wait<T>(what: &str, timeout: Duration, probe: impl FnMut() -> Option<T>) -> Result<T> {
+    poll(timeout, probe)?.ok_or_else(|| {
+        Mismatch {
+            what: format!("gave up waiting: {what}"),
+            expected: format!("{what} within {} s", timeout.as_secs_f32()),
+            actual: "the condition never became true".into(),
         }
-        if started.elapsed() >= timeout {
-            return Err(Mismatch {
-                what: format!("gave up waiting: {what}"),
-                expected: format!("{what} within {} s", timeout.as_secs_f32()),
-                actual: "the condition never became true".into(),
-            }
-            .into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        .into()
+    })
 }
 
 pub fn poll<T>(timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> Result<Option<T>> {
@@ -387,12 +379,24 @@ const IMPACTS: &[&str] = &[
     "your Traydex profile, your files, display and security settings stay untouched, and no internet is used.",
 ];
 
+pub fn spawn_watchdog(sandbox: Sandbox, limit: Duration, grace: Duration, what: &'static str) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        guard::trip(&format!("watchdog: the {what} hung"));
+        std::thread::sleep(grace);
+        input::release_all();
+        let _ = sandbox::cleanup(&sandbox);
+        eprintln!("Watchdog: the {what} hung and was stopped, leftovers removed. Exit code 2.");
+        std::process::exit(2);
+    });
+}
+
 fn main() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(("probe", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
-        unsafe {
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        }
         if rest.iter().any(|arg| arg == "--help") {
             println!("{}", probe::USAGE);
             std::process::exit(0);
@@ -406,9 +410,6 @@ fn main() {
             std::process::exit(2);
         }
     };
-    unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
     let code = match options.command {
         Command::List => {
             for suite in suites::ALL {
@@ -579,23 +580,7 @@ fn run(options: Options) -> i32 {
     println!("\rRun started.                   ");
     guard::arm(Duration::from_secs(options.run_timeout + LOCK_MARGIN));
     let _ = RUN_DEADLINE.set(Instant::now() + Duration::from_secs(options.run_timeout));
-    let watchdog_root = sandbox.root.clone();
-    let watchdog_limit = Duration::from_secs(options.run_timeout + 90);
-    std::thread::spawn(move || {
-        std::thread::sleep(watchdog_limit);
-        guard::trip("watchdog: the run hung");
-        std::thread::sleep(Duration::from_secs(20));
-        input::release_all();
-        let sandbox = Sandbox {
-            profile: watchdog_root.join("profile"),
-            files: watchdog_root.join("files"),
-            exe: watchdog_root.join("bin").join("traydex.exe"),
-            root: watchdog_root,
-        };
-        let _ = sandbox::cleanup(&sandbox);
-        eprintln!("Watchdog: the run hung and was stopped, leftovers removed. Exit code 2.");
-        std::process::exit(2);
-    });
+    spawn_watchdog(sandbox.clone(), Duration::from_secs(options.run_timeout + 90), Duration::from_secs(20), "run");
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     }
@@ -627,7 +612,7 @@ fn run(options: Options) -> i32 {
         ctx.stop();
         input::release_all();
     }
-    report.entries.push(suites::isolation(&ctx, &isolation.files, &isolation.registry, real));
+    report.entries.push(suites::isolation(&isolation.files, &isolation.registry, real));
     report.stopped = guard::tripped();
     input::release_all();
     ctx.stop();

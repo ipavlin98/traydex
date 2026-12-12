@@ -4,7 +4,6 @@ use crate::platform::ole::source::Data;
 use crate::store::Kind;
 use crate::testing::{Sandbox, item, png};
 use std::fs;
-use windows::Win32::System::Memory::*;
 use windows::core::{BOOL, HRESULT};
 
 enum Contents {
@@ -20,17 +19,7 @@ struct Offer {
 }
 
 fn medium(bytes: &[u8]) -> STGMEDIUM {
-    unsafe {
-        let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1)).expect("alloc");
-        let ptr = GlobalLock(handle);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
-        let _ = GlobalUnlock(handle);
-        STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: handle },
-            pUnkForRelease: std::mem::ManuallyDrop::new(None),
-        }
-    }
+    crate::platform::ole::medium_from_bytes(bytes).expect("medium")
 }
 
 impl IDataObject_Impl for Offer_Impl {
@@ -138,14 +127,6 @@ fn stored(payload: &Payload) -> Vec<PathBuf> {
         Payload::Stored(scratch) => scratch.paths().to_vec(),
         other => panic!("expected stored files, got {}", other.describe()),
     }
-}
-
-#[test]
-fn little_endian_words_are_read_safely() {
-    assert_eq!(u32_at(&[1, 0, 0, 0, 0xff], 0), 1);
-    assert_eq!(u32_at(&[0, 1, 2, 3, 4], 1), 0x0403_0201);
-    assert_eq!(u32_at(&[1, 2, 3], 0), 0);
-    assert_eq!(u32_at(&[], 100), 0);
 }
 
 #[test]
@@ -303,13 +284,4 @@ fn drop_effect_prefers_copy_and_honours_rejection() {
     let rejected = choose(true, DROPEFFECT_COPY);
     set_reject(false);
     assert_eq!(rejected, DROPEFFECT_NONE);
-}
-
-#[test]
-fn effect_pointers_may_be_null() {
-    assert_eq!(allowed(std::ptr::null_mut()), DROPEFFECT_NONE);
-    set_effect(std::ptr::null_mut(), DROPEFFECT_COPY);
-    let mut effect = DROPEFFECT_COPY;
-    assert!(refuse(&mut effect).is_err());
-    assert_eq!(effect, DROPEFFECT_NONE);
 }

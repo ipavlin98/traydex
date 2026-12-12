@@ -1,4 +1,3 @@
-use super::dnd::center;
 use super::{Session, Spec, Suite, none, spec};
 use crate::{Ctx, app, expect_eq, input, mismatch, pause, wait, win};
 use anyhow::{Context, Result};
@@ -18,10 +17,11 @@ fn specs() -> Vec<Spec> {
     ]
 }
 
-const TOGGLE: [windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY; 4] = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_F9];
+pub(super) const TOGGLE: [windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY; 4] =
+    [VK_CONTROL, VK_SHIFT, VK_MENU, VK_F9];
 
-fn focus_helper(ctx: &Ctx) -> Result<()> {
-    input::click(center(ctx.layout.helper))?;
+pub(super) fn focus_helper(ctx: &Ctx) -> Result<()> {
+    input::click(win::center(ctx.layout.helper))?;
     wait("the helper window is active", Duration::from_secs(3), || {
         (win::foreground() == crate::helper::window()).then_some(())
     })?;
@@ -124,7 +124,7 @@ fn run(s: &mut Session) {
         focus_helper(ctx)?;
         toggle(ctx, true)?;
         pause(400)?;
-        input::click(center(ctx.layout.helper))?;
+        input::click(win::center(ctx.layout.helper))?;
         ctx.app()?.wait_shown(false, "a click outside hid the panel", Duration::from_secs(4))?;
         pause(700)?;
         toggle(ctx, true)?;
@@ -136,14 +136,14 @@ fn run(s: &mut Session) {
         };
         input::click(pin)?;
         ctx.app()?.wait_diag("the panel is pinned", Duration::from_secs(4), |d| d.pinned)?;
-        input::click(center(ctx.layout.helper))?;
+        input::click(win::center(ctx.layout.helper))?;
         pause(1500)?;
         if !ctx.app()?.shown() {
             return Err(mismatch("the pinned panel hid after a click outside", "visible", "hidden"));
         }
         input::click(pin)?;
         ctx.app()?.wait_diag("unpinned", Duration::from_secs(4), |d| !d.pinned)?;
-        input::click(center(ctx.layout.helper))?;
+        input::click(win::center(ctx.layout.helper))?;
         ctx.app()?.wait_shown(false, "after unpinning, a click outside hid the panel", Duration::from_secs(4))?;
         Ok(())
     });
@@ -158,7 +158,7 @@ fn run(s: &mut Session) {
         settings["corner"] = corner.into();
         ctx.start(settings, vec![], none(), &["--autostart"])?;
         pause(600)?;
-        let away = center(ctx.layout.helper);
+        let away = win::center(ctx.layout.helper);
         input::glide(away, 10, Duration::from_millis(15))?;
         pause(300)?;
         input::glide(tip, 30, Duration::from_millis(15))?;

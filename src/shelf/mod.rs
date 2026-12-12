@@ -39,19 +39,20 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 pub(crate) use catalog::Catalog;
-pub use fade::{Fade, FadedOut};
+use fade::{Fade, FadedOut};
 pub use filter::Filter;
 use filter::{PageSearch, Tabs};
 use folders::{Folders, Scan};
 pub(crate) use hover::Hover;
 pub(crate) use items::Rows;
-use jobs::Ended;
-pub use jobs::{Job, JobId, JobKind, Jobs};
+use jobs::{Ended, JobId, JobKind};
+pub use jobs::{Job, Jobs};
 pub use notices::{Notice, Notices, Place};
 pub use preview::Preview;
 pub use results::QR_COPY;
 use saving::Saving;
-pub use screen::{Attempt, Confirm, Editor, Fetching, Page, Qr, Renaming, Screen, Share, Unlocking, Waiting};
+pub use screen::{Attempt, Confirm, Editor, Fetching, Page, Qr, Renaming, Share, Unlocking};
+use screen::{Screen, Waiting};
 pub(crate) use selection::Selection;
 pub use session::Launch;
 pub(crate) use session::{Regions, Session};
@@ -338,9 +339,7 @@ impl Shelf {
                 self.reveal(cx);
             }
             Event::Escape => {
-                if self.page() == Page::Preview {
-                    self.leave_preview(cx);
-                }
+                self.leave_preview(cx);
                 self.after_update(|desktop| desktop.focus(), cx);
             }
             Event::Quit => self.quit(cx),

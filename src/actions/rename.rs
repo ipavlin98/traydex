@@ -69,7 +69,7 @@ impl Batch {
             .iter()
             .enumerate()
             .map(|(index, entry)| {
-                let (stem, suffix) = split(entry);
+                let (stem, suffix) = split(&entry.path, entry.folder);
                 let numbered = |prefix: &str, number: usize, count: usize| {
                     let width = count.to_string().len().max(2);
                     format!("{prefix}_{number:0width$}{suffix}")
@@ -95,11 +95,11 @@ impl Batch {
     }
 }
 
-fn split(entry: &Entry) -> (String, String) {
-    let name = base(&entry.path);
+fn split(path: &Path, folder: bool) -> (String, String) {
+    let name = base(path);
     let parts = name
         .rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty() && !entry.folder)
+        .filter(|(stem, _)| !stem.is_empty() && !folder)
         .map(|(stem, extension)| (stem.to_string(), format!(".{extension}")));
     parts.unwrap_or((name, String::new()))
 }
@@ -247,8 +247,7 @@ pub fn apply(plan: Vec<(PathBuf, PathBuf)>) -> Result<Vec<(PathBuf, PathBuf)>> {
                 claimed.insert(key);
                 break;
             }
-            let entry = Entry { path: to.clone(), date: String::new(), folder: from.is_dir() };
-            let (stem, suffix) = split(&entry);
+            let (stem, suffix) = split(&to, from.is_dir());
             target = to.with_file_name(format!("{stem} ({number}){suffix}"));
             number += 1;
         }

@@ -160,13 +160,8 @@ pub fn offered(presets: &'static [Hex], own: Rgba) -> impl Iterator<Item = (usiz
     presets.iter().copied().enumerate().filter(move |(_, color)| *color != own).take(OFFERED)
 }
 
-pub fn text_for(background: Rgba) -> Rgba {
-    let middle = mix(black(), white(), 0.5);
-    if luminance(background) > luminance(middle) {
-        mix(background, black(), DARK_TEXT)
-    } else {
-        mix(background, white(), LIGHT_TEXT)
-    }
+pub(super) fn text_for(background: Rgba) -> Rgba {
+    if dark(background) { mix(background, WHITE, LIGHT_TEXT) } else { mix(background, BLACK, DARK_TEXT) }
 }
 
 pub fn contrast(first: Rgba, second: Rgba) -> f32 {
@@ -174,8 +169,8 @@ pub fn contrast(first: Rgba, second: Rgba) -> f32 {
     (first.max(second) + CONTRAST_OFFSET) / (first.min(second) + CONTRAST_OFFSET)
 }
 
-pub fn dark(background: Rgba) -> bool {
-    luminance(background) <= luminance(mix(black(), white(), 0.5))
+pub(super) fn dark(background: Rgba) -> bool {
+    luminance(background) <= luminance(mix(BLACK, WHITE, 0.5))
 }
 
 pub(super) fn neutrals(background: Rgba, text: Rgba) -> Theme {
@@ -234,7 +229,7 @@ fn legible(color: Rgba, toward: Rgba, grounds: &[Rgba]) -> Rgba {
         .unwrap_or(toward)
 }
 
-fn over(top: Rgba, base: Rgba) -> Rgba {
+pub(super) fn over(top: Rgba, base: Rgba) -> Rgba {
     let blend = |high: f32, low: f32| high * top.a + low * (1. - top.a);
     Rgba { r: blend(top.r, base.r), g: blend(top.g, base.g), b: blend(top.b, base.b), a: 1. }
 }
@@ -256,10 +251,5 @@ fn mix(from: Rgba, to: Rgba, share: f32) -> Rgba {
     Rgba { r: blend(from.r, to.r), g: blend(from.g, to.g), b: blend(from.b, to.b), a: 1. }
 }
 
-fn black() -> Rgba {
-    Rgba { r: 0., g: 0., b: 0., a: 1. }
-}
-
-fn white() -> Rgba {
-    Rgba { r: 1., g: 1., b: 1., a: 1. }
-}
+const BLACK: Rgba = Rgba { r: 0., g: 0., b: 0., a: 1. };
+const WHITE: Rgba = Rgba { r: 1., g: 1., b: 1., a: 1. };

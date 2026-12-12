@@ -271,14 +271,18 @@ impl Shelf {
     pub(super) fn dialog<T: Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
-        job: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
-        done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Context<Self>) + 'static,
+        job: impl FnOnce() -> anyhow::Result<Option<T>> + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
     ) {
         self.session.end();
         self.session.picking = true;
         self.background(cx, job, move |shelf, result, cx| {
             shelf.session.picking = false;
-            done(shelf, result, cx);
+            match result {
+                Ok(Some(value)) => done(shelf, value, cx),
+                Ok(None) => {}
+                Err(error) => shelf.fail(error.to_string(), cx),
+            }
         });
     }
 
@@ -334,10 +338,14 @@ impl Shelf {
         self.after_update(move |desktop| desktop.show(activate), cx);
     }
 
-    pub(super) fn drag_started(&mut self, cx: &mut Context<Self>) {
+    fn begin_drag(&mut self) {
         self.session.offer = None;
         self.session.dragging = true;
         self.session.lingering = false;
+    }
+
+    pub(super) fn drag_started(&mut self, cx: &mut Context<Self>) {
+        self.begin_drag();
         if !self.store.settings().automatic {
             log::debug!("Drag started, auto-show is off");
             return;
@@ -347,9 +355,7 @@ impl Shelf {
 
     pub(super) fn drag_reached_corner(&mut self, cx: &mut Context<Self>) {
         log::debug!("Drag reached the hot corner");
-        self.session.offer = None;
-        self.session.dragging = true;
-        self.session.lingering = false;
+        self.begin_drag();
         self.show_drop_targets(cx);
     }
 
@@ -439,13 +445,16 @@ impl Shelf {
             self.watch_session(cx);
             return;
         }
-        self.hide("clicked outside or focus moved to another window", cx);
+        self.hide_and_mark("clicked outside or focus moved to another window", cx);
+    }
+
+    fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+        self.hide(reason, cx);
         self.session.dismissed = Some(cx.background_executor().now());
     }
 
     pub(super) fn hide_during_drag(&mut self, cx: &mut Context<Self>) {
-        self.hide("right button pressed during a drag", cx);
-        self.session.dismissed = Some(cx.background_executor().now());
+        self.hide_and_mark("right button pressed during a drag", cx);
     }
 
     pub(super) fn recently_dismissed(&self, cx: &App) -> bool {
@@ -485,8 +494,7 @@ impl Shelf {
                             return false;
                         }
                         shelf.session.task = None;
-                        shelf.hide("buttons released and pointer outside the window", cx);
-                        shelf.session.dismissed = Some(cx.background_executor().now());
+                        shelf.hide_and_mark("buttons released and pointer outside the window", cx);
                         true
                     })
                     .unwrap_or(true);

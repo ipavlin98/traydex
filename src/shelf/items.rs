@@ -4,6 +4,7 @@ use crate::i18n::{fill, tr};
 use crate::store::{self, Item, ItemId, Layout, Payload, Store};
 use gpui::*;
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Rows {
@@ -66,18 +67,55 @@ impl Shelf {
         log::debug!("Added {count} item(s)");
     }
 
+    pub(super) fn take_bundles(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Vec<PathBuf> {
+        let (bundles, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| plugins::is_bundle(path));
+        if !bundles.is_empty() {
+            self.install_plugins(bundles, cx);
+        }
+        paths
+    }
+
+    pub(super) fn save_image(
+        &self,
+        data: store::ImageData,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, PathBuf, String, &mut Context<Self>) + 'static,
+    ) {
+        let storage = self.store.storage().clone();
+        self.background(
+            cx,
+            move || store::save_image(&storage, data),
+            move |shelf, result, cx| match result {
+                Ok((path, title)) => done(shelf, path, title, cx),
+                Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
+            },
+        );
+    }
+
+    pub(super) fn paste_then(
+        &self,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, Payload, &mut Context<Self>) + 'static,
+    ) {
+        let storage = self.store.storage().clone();
+        self.after_update_then(
+            move |desktop| desktop.paste(&storage),
+            move |shelf, result, cx| match result {
+                Ok(payload) => done(shelf, payload, cx),
+                Err(error) => shelf.fail(error.to_string(), cx),
+            },
+            cx,
+        );
+    }
+
     pub(super) fn ingest(&mut self, payload: Payload, cx: &mut Context<Self>) {
         match payload {
             Payload::Paths(paths) => {
-                let (bundles, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| plugins::is_bundle(path));
-                if !bundles.is_empty() {
-                    self.install_plugins(bundles, cx);
-                    if paths.is_empty() {
-                        return;
-                    }
+                let paths = self.take_bundles(paths, cx);
+                if !paths.is_empty() {
+                    let count = self.store.add_paths(paths);
+                    self.added(count, cx);
                 }
-                let count = self.store.add_paths(paths);
-                self.added(count, cx);
             }
             Payload::Stored(stored) => {
                 let count = self.store.adopt(stored);
@@ -87,36 +125,18 @@ impl Shelf {
                 Ok(count) => self.added(count, cx),
                 Err(error) => self.fail(fill(tr().add_failed, &error), cx),
             },
-            Payload::Image(data) => {
-                let storage = self.store.storage().clone();
-                self.background(
-                    cx,
-                    move || store::save_image(&storage, data),
-                    |shelf, result, cx| match result {
-                        Ok((path, title)) => {
-                            let count = shelf.store.add_image(path, title);
-                            shelf.added(count, cx);
-                        }
-                        Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
-                    },
-                )
-            }
+            Payload::Image(data) => self.save_image(data, cx, |shelf, path, title, cx| {
+                let count = shelf.store.add_image(path, title);
+                shelf.added(count, cx);
+            }),
         }
     }
 
     pub fn paste(&mut self, cx: &mut Context<Self>) {
-        let storage = self.store.storage().clone();
-        self.after_update_then(
-            move |desktop| desktop.paste(&storage),
-            |shelf, result, cx| match result {
-                Ok(payload) => {
-                    log::debug!("Pasted {}", payload.describe());
-                    shelf.ingest(payload, cx)
-                }
-                Err(error) => shelf.fail(error.to_string(), cx),
-            },
-            cx,
-        );
+        self.paste_then(cx, |shelf, payload, cx| {
+            log::debug!("Pasted {}", payload.describe());
+            shelf.ingest(payload, cx);
+        });
     }
 
     pub(super) fn selected_items(&self) -> Vec<Item> {

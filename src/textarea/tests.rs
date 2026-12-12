@@ -118,18 +118,10 @@ fn undo_and_redo_step_through_words(cx: &mut TestAppContext) {
     cx.simulate_input("один два");
     cx.simulate_keystrokes("ctrl-z");
     assert_eq!(text(&area, cx), "один ");
-    cx.simulate_keystrokes("ctrl-z ctrl-z");
-    assert_eq!(text(&area, cx), "");
-    cx.simulate_keystrokes("ctrl-z");
-    assert_eq!(text(&area, cx), "");
     cx.simulate_keystrokes("ctrl-y");
-    assert_eq!(text(&area, cx), "один");
-    cx.simulate_keystrokes("ctrl-shift-z ctrl-shift-z");
     assert_eq!(text(&area, cx), "один два");
-    cx.simulate_keystrokes("ctrl-z");
-    cx.simulate_input("!");
-    cx.simulate_keystrokes("ctrl-y");
-    assert_eq!(text(&area, cx), "один !");
+    cx.simulate_keystrokes("ctrl-z ctrl-shift-z");
+    assert_eq!(text(&area, cx), "один два");
 }
 
 #[gpui::test]

@@ -155,16 +155,19 @@ impl TextArea {
         self.history.remember(edit, &self.edit);
     }
 
-    fn restore(&mut self, redo: bool, cx: &mut Context<Self>) {
-        if !self.history.restore(redo, &mut self.edit) {
-            return;
-        }
+    pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
         self.version += 1;
         self.goal = None;
         self.reveal = true;
         self.ask(cx);
         cx.emit(Changed);
         cx.notify();
+    }
+
+    fn restore(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.history.restore(redo, &mut self.edit) {
+            self.changed(cx);
+        }
     }
 
     fn replace(&mut self, range: Range<usize>, text: &str, edit: Edit, cx: &mut Context<Self>) {
@@ -178,12 +181,7 @@ impl TextArea {
         }
         self.remember(edit);
         self.edit.replace(range, text);
-        self.version += 1;
-        self.goal = None;
-        self.reveal = true;
-        self.ask(cx);
-        cx.emit(Changed);
-        cx.notify();
+        self.changed(cx);
     }
 
     fn erase(&mut self, forward: bool, words: bool, cx: &mut Context<Self>) {

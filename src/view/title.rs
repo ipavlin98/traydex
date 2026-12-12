@@ -125,7 +125,7 @@ impl Shelf {
             }))
             .when(self.jobs(cx).last().is_some(), |d| {
                 d.child(
-                    icon_button(t, "jobs-stop", "stop", tr().stop_jobs, false)
+                    icon_button(t, "jobs-stop", "stop", tr().stop, false)
                         .marked("jobs-stop")
                         .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.stop_jobs(cx))),
                 )
@@ -212,59 +212,30 @@ impl Shelf {
         )
     }
 
-    fn notice_indicator(
-        &self,
-        t: Theme,
-        notice: Notice,
-        name: &'static str,
-        glyph: Svg,
-        text: SharedString,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        div()
-            .id(name)
-            .marked(name)
-            .size(rem(BAR_BUTTON))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(rem(radius::SMALL))
-            .cursor_pointer()
-            .hover(move |s| s.bg(t.hover))
-            .child(glyph)
-            .tooltip(hint(t, text))
-            .on_hover(cx.safe_listener(move |shelf, hovered: &bool, _, cx| shelf.hold_notice(notice, *hovered, cx)))
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.dismiss_notice(notice, cx)))
+    fn notice_indicator(&self, t: Theme, notice: Notice, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.notice_place() == Place::Bottom {
+            return None;
+        }
+        let notices = self.notices(cx);
+        let (text, name, glyph) = match notice {
+            Notice::Toast => (notices.toast()?.clone(), "toast-icon", icon("check", t.success, glyph::M)),
+            Notice::Alert => (notices.alert()?.clone(), "alert", icon("alert", t.danger, glyph::M)),
+        };
+        Some(
+            widgets::bare_button(t, name, glyph, text.clone(), false, t.hover)
+                .marked(name)
+                .on_hover(cx.safe_listener(move |shelf, hovered: &bool, _, cx| shelf.hold_notice(notice, *hovered, cx)))
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.dismiss_notice(notice, cx)))
+                .enter(text, Motion::Fade, self.animated()),
+        )
     }
 
     fn toast_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.notice_place() == Place::Bottom {
-            return None;
-        }
-        let toast = self.notices(cx).toast()?.clone();
-        Some(
-            self.notice_indicator(
-                t,
-                Notice::Toast,
-                "toast-icon",
-                icon("check", t.success, glyph::M),
-                toast.clone(),
-                cx,
-            )
-            .enter(toast, Motion::Fade, self.animated()),
-        )
+        self.notice_indicator(t, Notice::Toast, cx)
     }
 
     pub(super) fn alert_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.notice_place() == Place::Bottom {
-            return None;
-        }
-        let alert = self.notices(cx).alert()?.clone();
-        Some(
-            self.notice_indicator(t, Notice::Alert, "alert", icon("alert", t.danger, glyph::M), alert.clone(), cx)
-                .enter(alert, Motion::Fade, self.animated()),
-        )
+        self.notice_indicator(t, Notice::Alert, cx)
     }
 }
 

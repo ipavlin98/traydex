@@ -2,14 +2,14 @@ use super::input::outer_corners;
 use super::{Session, Spec, Suite, same_file, spec, write};
 use crate::explorer::{self, Explorer};
 use crate::helper::{self, Payload};
-use crate::{Ctx, app, expect_eq, input, mismatch, pause, wait};
+use crate::{Ctx, app, expect_eq, input, mismatch, pause, wait, win};
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_CONTROL};
 
 pub const SUITE: Suite = Suite { id: "dnd", title: "Drag and drop (OLE)", specs, run };
@@ -66,41 +66,61 @@ pub(super) fn zip_tile() -> serde_json::Value {
     json!([{ "type": "zip", "destination": "both" }])
 }
 
-pub(super) fn center(rect: RECT) -> POINT {
-    POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 }
-}
-
 fn offset(point: POINT, by: i32) -> POINT {
     POINT { x: point.x + by, y: point.y + by }
 }
 
-pub(super) fn drag_into(ctx: &Ctx, from: POINT, target: &str) -> Result<()> {
+pub(super) fn start_drag(from: POINT) -> Result<()> {
     input::press(from)?;
     for by in [4, 8, 12, 18, 24] {
         input::move_to(offset(from, by));
         pause(40)?;
     }
-    let app = ctx.app()?;
+    Ok(())
+}
+
+pub(super) fn wiggle_until<T>(
+    what: &str,
+    timeout: Duration,
+    base: POINT,
+    mut probe: impl FnMut() -> Option<T>,
+) -> Result<T> {
     let mut tick = 0;
-    wait("the panel appeared when the drag started", Duration::from_secs(6), || {
+    wait(what, timeout, || {
         tick += 1;
-        input::move_to(offset(from, 24 + tick % 2));
-        app.shown().then_some(())
-    })?;
+        input::move_to(POINT { x: base.x + tick % 2, y: base.y });
+        probe()
+    })
+}
+
+fn drop_on(app: &crate::app::App, target: &str) -> Result<()> {
     let diag = wait("the panel showed the drop zone", Duration::from_secs(5), || {
-        tick += 1;
-        input::move_to(offset(from, 24 + tick % 2));
         app.diag().filter(|d| d.dropping && d.has(target))
     })?;
     let point = app.point(&diag, target)?;
     input::glide(point, 24, Duration::from_millis(20))?;
-    wait(&format!("cursor over \"{target}\""), Duration::from_secs(4), || {
-        tick += 1;
-        input::move_to(POINT { x: point.x + tick % 2, y: point.y });
+    wiggle_until(&format!("cursor over \"{target}\""), Duration::from_secs(4), point, || {
         app.diag().filter(|d| d.over.as_deref() == Some(target))
     })?;
     pause(150)?;
     input::release(point)
+}
+
+fn read_note(app: &crate::app::App) -> Result<String> {
+    let item = wait("the note appeared on the shelf", Duration::from_secs(6), || {
+        app.diag().and_then(|d| d.items.into_iter().find(|i| i.kind == "Text"))
+    })?;
+    item.text.clone().or_else(|| fs::read_to_string(&item.path).ok()).context("note text not found")
+}
+
+pub(super) fn drag_into(ctx: &Ctx, from: POINT, target: &str) -> Result<()> {
+    start_drag(from)?;
+    let app = ctx.app()?;
+    let hold = offset(from, 24);
+    wiggle_until("the panel appeared when the drag started", Duration::from_secs(6), hold, || {
+        app.shown().then_some(())
+    })?;
+    drop_on(&app, target)
 }
 
 struct Source {
@@ -153,19 +173,12 @@ fn run(s: &mut Session) {
         let src = source(ctx)?;
         let window = explorer::open(&src.folder, ctx.layout.explorer)?;
         let alpha = Explorer::center(window.item("alpha.txt")?);
-        input::press(alpha)?;
-        for by in [4, 8, 12, 18, 24] {
-            input::move_to(offset(alpha, by));
-            pause(40)?;
-        }
+        start_drag(alpha)?;
         let app = ctx.app()?;
-        let mut tick = 0;
-        wait("the panel appeared when the drag started", Duration::from_secs(6), || {
-            tick += 1;
-            input::move_to(offset(alpha, 24 + tick % 2));
+        wiggle_until("the panel appeared when the drag started", Duration::from_secs(6), offset(alpha, 24), || {
             app.shown().then_some(())
         })?;
-        let away = center(ctx.layout.helper);
+        let away = win::center(ctx.layout.helper);
         input::glide(away, 20, Duration::from_millis(20))?;
         pause(300)?;
         input::release(away)?;
@@ -263,21 +276,16 @@ fn run(s: &mut Session) {
         hidden(ctx)?;
         let text = "E2E: текст из окна-источника — 42";
         helper::arm(Payload::Text(text.into()));
-        drag_into(ctx, center(ctx.layout.helper), "zone")?;
+        drag_into(ctx, win::center(ctx.layout.helper), "zone")?;
         let app = ctx.app()?;
-        let item = wait("the note appeared on the shelf", Duration::from_secs(6), || {
-            app.diag().and_then(|d| d.items.into_iter().find(|i| i.kind == "Text"))
-        })?;
-        let stored =
-            item.text.clone().or_else(|| fs::read_to_string(&item.path).ok()).context("note text not found")?;
-        expect_eq("note text", text.to_string(), stored)?;
+        expect_eq("note text", text.to_string(), read_note(&app)?)?;
         let effect = wait("the source got the drop result", Duration::from_secs(3), helper::effect)?;
         expect_eq("the drop was accepted as a copy", 1, effect)?;
         Ok(())
     });
 
     s.run("corner-drag", |ctx| {
-        let from = center(ctx.layout.helper);
+        let from = win::center(ctx.layout.helper);
         let reach = |tip: &POINT| (tip.x - from.x).abs().max((tip.y - from.y).abs());
         let (corner, tip, (dx, dy)) = outer_corners()
             .into_iter()
@@ -297,45 +305,21 @@ fn run(s: &mut Session) {
         pause(500)?;
         let text = "E2E: drag into the hot corner";
         helper::arm(Payload::Text(text.into()));
-        input::press(from)?;
-        for by in [4, 8, 12, 18, 24] {
-            input::move_to(offset(from, by));
-            pause(40)?;
-        }
+        start_drag(from)?;
         pause(600)?;
         let app = ctx.app()?;
         expect_eq("without auto-show the drag didn't show the panel by itself", false, app.shown())?;
         let inward = 300 * ctx.layout.dpi as i32 / 96;
         let area = POINT { x: tip.x - dx * inward, y: tip.y - dy * inward };
         input::glide(area, 30, Duration::from_millis(15))?;
-        let mut tick = 0;
-        wait(
+        wiggle_until(
             &format!("the area near hot corner {corner} showed the panel during the drag"),
             Duration::from_secs(4),
-            || {
-                tick += 1;
-                input::move_to(POINT { x: area.x + tick % 2, y: area.y });
-                app.shown().then_some(())
-            },
+            area,
+            || app.shown().then_some(()),
         )?;
-        let diag = wait("the panel showed the drop zone", Duration::from_secs(5), || {
-            app.diag().filter(|d| d.dropping && d.has("zone"))
-        })?;
-        let point = app.point(&diag, "zone")?;
-        input::glide(point, 24, Duration::from_millis(20))?;
-        wait("cursor over \"zone\"", Duration::from_secs(4), || {
-            tick += 1;
-            input::move_to(POINT { x: point.x + tick % 2, y: point.y });
-            app.diag().filter(|d| d.over.as_deref() == Some("zone"))
-        })?;
-        pause(150)?;
-        input::release(point)?;
-        let item = wait("the note appeared on the shelf", Duration::from_secs(6), || {
-            app.diag().and_then(|d| d.items.into_iter().find(|i| i.kind == "Text"))
-        })?;
-        let stored =
-            item.text.clone().or_else(|| fs::read_to_string(&item.path).ok()).context("note text not found")?;
-        expect_eq("note text", text.to_string(), stored)?;
+        drop_on(&app, "zone")?;
+        expect_eq("note text", text.to_string(), read_note(&app)?)?;
         Ok(())
     });
 
@@ -346,17 +330,10 @@ fn run(s: &mut Session) {
         ctx.start(settings, vec![], zip_tile(), &["--autostart"])?;
         pause(500)?;
         helper::arm(Payload::Text("E2E: cancel with the right button".into()));
-        let from = center(ctx.layout.helper);
-        input::press(from)?;
-        for by in [4, 8, 12, 18, 24] {
-            input::move_to(offset(from, by));
-            pause(40)?;
-        }
+        let from = win::center(ctx.layout.helper);
+        start_drag(from)?;
         let app = ctx.app()?;
-        let mut tick = 0;
-        wait("the panel appeared when the drag started", Duration::from_secs(6), || {
-            tick += 1;
-            input::move_to(offset(from, 24 + tick % 2));
+        wiggle_until("the panel appeared when the drag started", Duration::from_secs(6), offset(from, 24), || {
             app.shown().then_some(())
         })?;
         input::right_click()?;
@@ -372,7 +349,7 @@ fn run(s: &mut Session) {
     });
 }
 
-pub(super) fn read_zip(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+fn read_zip(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
     let mut entries = Vec::new();
     for index in 0..archive.len() {

@@ -1,16 +1,16 @@
-use super::dnd::{center, zip_tile};
+use super::dnd::{start_drag, wiggle_until, zip_tile};
+use super::input::{TOGGLE, focus_helper};
 use super::{Session, Spec, Suite, none, spec};
 use crate::app::{self, Diag};
 use crate::frames::{FRAME, Frames, OPACITY, offset};
 use crate::helper::{self, Payload};
-use crate::{Ctx, input, mismatch, pause, wait, win};
+use crate::{Ctx, input, mismatch, pause, win};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{POINT, RECT};
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_F9, VK_MENU, VK_SHIFT};
 
 pub const SUITE: Suite = Suite { id: "motion", title: "Animation smoothness", specs, run };
 
@@ -27,7 +27,6 @@ const CONTROLS: [&str; 5] = ["pin", "settings", "layout", "tab-1", "drag-all"];
 const HOVER_WATCH: Duration = Duration::from_millis(600);
 const HOVER_REACTION_MS: u64 = 50;
 const HOVER_SETTLE_MS: u64 = 300;
-const TOGGLE: [VIRTUAL_KEY; 4] = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_F9];
 
 fn specs() -> Vec<Spec> {
     vec![
@@ -71,22 +70,29 @@ fn launch_with(ctx: &Ctx, animations: bool, tweak: impl FnOnce(&mut serde_json::
     Ok(())
 }
 
-fn rows(ctx: &Ctx) -> Result<(POINT, POINT)> {
+fn item_rects(ctx: &Ctx, min: usize) -> Result<(Diag, Vec<[i32; 4]>)> {
     let app = ctx.app()?;
-    let diag: Diag = app.wait_diag("shelf rows drawn", Duration::from_secs(10), |d| {
-        d.marks.keys().filter(|mark| mark.starts_with("item:")).count() >= 5
+    let diag = app.wait_diag("shelf items drawn", Duration::from_secs(10), |d| {
+        d.marks.keys().filter(|mark| mark.starts_with("item:")).count() >= min
     })?;
-    let panel = app.panel().context("panel not found")?;
-    let bottom = win::client(panel).bottom;
-    let mut centers: Vec<POINT> = diag
+    let mut rects: Vec<[i32; 4]> = diag
         .marks
         .keys()
         .filter(|mark| mark.starts_with("item:"))
         .filter_map(|mark| app.rect(&diag, mark).ok())
+        .collect();
+    rects.sort_by_key(|rect| (rect[1], rect[0]));
+    Ok((diag, rects))
+}
+
+fn rows(ctx: &Ctx) -> Result<(POINT, POINT)> {
+    let (_, rects) = item_rects(ctx, 5)?;
+    let bottom = win::client(ctx.app()?.panel().context("panel not found")?).bottom;
+    let centers: Vec<POINT> = rects
+        .into_iter()
         .filter(|rect| rect[3] < bottom - 60)
         .map(|rect| POINT { x: (rect[0] + rect[2]) / 2 - 60, y: (rect[1] + rect[3]) / 2 })
         .collect();
-    centers.sort_by_key(|point| point.y);
     let first = *centers.first().context("no shelf rows")?;
     let last = *centers.last().context("no shelf rows")?;
     Ok((first, last))
@@ -105,14 +111,6 @@ fn sweep(ctx: &Ctx) -> Result<Frames> {
     }
     pause(400)?;
     Ok(Frames::read(&path, from, FRAME))
-}
-
-fn focus_helper(ctx: &Ctx) -> Result<()> {
-    input::click(center(ctx.layout.helper))?;
-    wait("the helper window is active", Duration::from_secs(3), || {
-        (win::foreground() == crate::helper::window()).then_some(())
-    })?;
-    Ok(())
 }
 
 fn toggles(ctx: &Ctx) -> Result<Frames> {
@@ -161,17 +159,7 @@ impl Hover {
 }
 
 fn hover_colors(ctx: &Ctx) -> Result<Hover> {
-    let app = ctx.app()?;
-    let diag = app.wait_diag("shelf rows drawn", Duration::from_secs(10), |d| {
-        d.marks.keys().filter(|mark| mark.starts_with("item:")).count() >= 2
-    })?;
-    let mut rows: Vec<[i32; 4]> = diag
-        .marks
-        .keys()
-        .filter(|mark| mark.starts_with("item:"))
-        .filter_map(|mark| app.rect(&diag, mark).ok())
-        .collect();
-    rows.sort_by_key(|rect| rect[1]);
+    let (_, rows) = item_rects(ctx, 2)?;
     let (Some(first), Some(second)) = (rows.first().copied(), rows.get(1).copied()) else {
         return Err(mismatch("shelf rows", "two rows", rows.len()));
     };
@@ -386,53 +374,37 @@ fn hover_clean(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+fn check_hover(ctx: &Ctx, rect: [i32; 4], target: POINT, rest: POINT, label: &str, slug: &str) -> Result<()> {
+    let area = RECT { left: rect[0], top: rect[1], right: rect[2], bottom: rect[3] };
+    input::move_to(rest);
+    pause(TOOLTIP_FREE)?;
+    Transition::capture(area, || {
+        input::move_to(target);
+        Ok(())
+    })?
+    .verify(ctx, &format!("{label}: hover"), &format!("{slug}-enter"))?;
+    Transition::capture(area, || {
+        input::move_to(rest);
+        Ok(())
+    })?
+    .verify(ctx, &format!("{label}: leave"), &format!("{slug}-leave"))
+}
+
 fn hover_clean_in(ctx: &Ctx, name: &str) -> Result<()> {
     let app = ctx.app()?;
-    let diag = app.wait_diag("shelf items drawn", Duration::from_secs(10), |d| {
-        d.marks.keys().filter(|mark| mark.starts_with("item:")).count() >= 2
-    })?;
-    let mut items: Vec<[i32; 4]> = diag
-        .marks
-        .keys()
-        .filter(|mark| mark.starts_with("item:"))
-        .filter_map(|mark| app.rect(&diag, mark).ok())
-        .collect();
-    items.sort_by_key(|rect| (rect[1], rect[0]));
+    let (diag, items) = item_rects(ctx, 2)?;
     let (Some(first), Some(second)) = (items.first().copied(), items.get(1).copied()) else {
         return Err(mismatch("shelf items", "two items", items.len()));
     };
-    let area = RECT { left: first[0], top: first[1], right: first[2], bottom: first[3] };
     let on = |rect: [i32; 4]| POINT { x: rect[0] + BADGE_OFFSET, y: (rect[1] + rect[3]) / 2 };
-    input::move_to(on(second));
-    pause(TOOLTIP_FREE)?;
-    let entering = Transition::capture(area, || {
-        input::move_to(on(first));
-        Ok(())
-    })?;
-    entering.verify(ctx, &format!("{name}: hover"), &format!("{name}-enter"))?;
-    let leaving = Transition::capture(area, || {
-        input::move_to(on(second));
-        Ok(())
-    })?;
-    leaving.verify(ctx, &format!("{name}: leave"), &format!("{name}-leave"))?;
+    let rest = on(second);
+    check_hover(ctx, first, on(first), rest, name, name)?;
     for mark in CONTROLS {
         let Ok(rect) = app.rect(&diag, mark) else {
             return Err(mismatch("element for the hover check", mark, "not drawn"));
         };
-        let area = RECT { left: rect[0], top: rect[1], right: rect[2], bottom: rect[3] };
-        let target = POINT { x: (rect[0] + rect[2]) / 2, y: (rect[1] + rect[3]) / 2 };
-        input::move_to(on(second));
-        pause(TOOLTIP_FREE)?;
-        let entering = Transition::capture(area, || {
-            input::move_to(target);
-            Ok(())
-        })?;
-        entering.verify(ctx, &format!("{name}, {mark}: hover"), &format!("{name}-{mark}-enter"))?;
-        let leaving = Transition::capture(area, || {
-            input::move_to(on(second));
-            Ok(())
-        })?;
-        leaving.verify(ctx, &format!("{name}, {mark}: leave"), &format!("{name}-{mark}-leave"))?;
+        let target = win::center(RECT { left: rect[0], top: rect[1], right: rect[2], bottom: rect[3] });
+        check_hover(ctx, rect, target, rest, &format!("{name}, {mark}"), &format!("{name}-{mark}"))?;
     }
     Ok(())
 }
@@ -444,18 +416,11 @@ fn cancel_steady(ctx: &Ctx) -> Result<()> {
     ctx.start(settings, vec![], zip_tile(), &["--autostart"])?;
     pause(500)?;
     helper::arm(Payload::Text("E2E: cancel during the animation".into()));
-    let from = center(ctx.layout.helper);
-    let nudge = |by: i32| POINT { x: from.x + by, y: from.y + by };
-    input::press(from)?;
-    for by in [4, 8, 12, 18, 24] {
-        input::move_to(nudge(by));
-        pause(40)?;
-    }
+    let from = win::center(ctx.layout.helper);
+    let hold = POINT { x: from.x + 24, y: from.y + 24 };
+    start_drag(from)?;
     let app = ctx.app()?;
-    let mut tick = 0;
-    wait("the panel showed the drop zones", Duration::from_secs(6), || {
-        tick += 1;
-        input::move_to(nudge(24 + tick % 2));
+    wiggle_until("the panel showed the drop zones", Duration::from_secs(6), hold, || {
         app.diag().filter(|d| app.shown() && d.dropping)
     })?;
     pause(400)?;
@@ -469,8 +434,8 @@ fn cancel_steady(ctx: &Ctx) -> Result<()> {
         std::thread::sleep(Duration::from_millis(4));
     }
     app.wait_shown(false, "the panel hid on the right click", Duration::from_secs(4))?;
-    input::move_to(nudge(24));
-    input::release(nudge(24))?;
+    input::move_to(hold);
+    input::release(hold)?;
     let changed: Vec<_> = seen.iter().filter(|(page, dropping)| page != "shelf" || !dropping).collect();
     if !changed.is_empty() {
         return Err(mismatch("contents of the fading panel", "drop zones until hidden", format!("{changed:?}")));

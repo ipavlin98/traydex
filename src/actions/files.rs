@@ -1,5 +1,5 @@
 use super::upload::{base64, mime};
-use super::{Outcome, Progress, base, extension, normalized, output};
+use super::{Counted, Gauge, Outcome, Progress, base, extension, normalized, output};
 use crate::i18n::{fill, tr};
 use crate::os;
 use crate::store::{Storage, human_size};
@@ -84,19 +84,16 @@ pub(super) fn zip(files: &[PathBuf], progress: &Progress, storage: &Storage) -> 
     } else {
         first.file_stem().unwrap_or_default().to_string_lossy().into_owned()
     };
-    let target = output(first, &format!("{name}.zip"), storage)?;
-    if let Err(error) = write_zip(&target, files, progress) {
-        storage.discard(&target);
-        return Err(error);
-    }
+    let target = output(first, &format!("{name}.zip"), storage, |target| write_zip(target, files, progress))?;
     Ok(Outcome { message: tr().zip_ready.into(), created: vec![target], ..Outcome::default() })
 }
 
 fn write_zip(target: &Path, files: &[PathBuf], progress: &Progress) -> Result<()> {
     let mut writer = ZipWriter::new(fs::File::create(target)?);
-    let mut meter = Meter { progress, done: 0, total: files.iter().map(|file| size(file)).sum() };
+    let mut gauge = Gauge::new(progress, 0, 1);
+    gauge.total = files.iter().map(|file| size(file)).sum();
     for file in files {
-        pack(&mut writer, file, &base(file), &mut meter)?;
+        pack(&mut writer, file, &base(file), &mut gauge)?;
     }
     writer.finish()?;
     Ok(())
@@ -112,28 +109,8 @@ fn size(path: &Path) -> u64 {
     }
 }
 
-struct Meter<'a> {
-    progress: &'a Progress,
-    done: u64,
-    total: u64,
-}
-
-struct Metered<'a, 'b, R> {
-    inner: R,
-    meter: &'b mut Meter<'a>,
-}
-
-impl<R: io::Read> io::Read for Metered<'_, '_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        self.meter.done += read as u64;
-        self.meter.progress.fraction(self.meter.done, self.meter.total);
-        Ok(read)
-    }
-}
-
-fn pack(writer: &mut ZipWriter<fs::File>, path: &Path, entry: &str, meter: &mut Meter) -> Result<()> {
-    let progress = meter.progress;
+fn pack(writer: &mut ZipWriter<fs::File>, path: &Path, entry: &str, gauge: &mut Gauge) -> Result<()> {
+    let progress = gauge.progress;
     if progress.cancelled() {
         bail!(tr().stopped);
     }
@@ -150,11 +127,11 @@ fn pack(writer: &mut ZipWriter<fs::File>, path: &Path, entry: &str, meter: &mut 
         for child in fs::read_dir(path)? {
             let child = child?;
             let name = format!("{entry}/{}", child.file_name().to_string_lossy());
-            pack(writer, &child.path(), &name, meter)?;
+            pack(writer, &child.path(), &name, gauge)?;
         }
     } else {
         writer.start_file(entry, options)?;
-        io::copy(&mut Metered { inner: progress.guard(fs::File::open(path)?), meter }, writer)?;
+        io::copy(&mut Counted { inner: progress.guard(fs::File::open(path)?), gauge }, writer)?;
     }
     Ok(())
 }

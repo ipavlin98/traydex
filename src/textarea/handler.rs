@@ -48,11 +48,7 @@ impl EntityInputHandler for TextArea {
             self.remember(Edit::Other);
         }
         self.edit.mark(range, &chips::strip(&clean(text)), selected);
-        self.version += 1;
-        self.reveal = true;
-        self.ask(cx);
-        cx.emit(Changed);
-        cx.notify();
+        self.changed(cx);
     }
 
     fn bounds_for_range(

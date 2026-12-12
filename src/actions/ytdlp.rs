@@ -457,7 +457,7 @@ pub fn download_media(
         let output = system.stream(&mut command, None, progress, &mut |line| {
             if let Some(fraction) = fraction(line) {
                 reached = reached.max(fraction);
-                progress.update(|stage| stage.fraction = Some(reached));
+                progress.set_fraction(reached);
             }
         })?;
         let files = finished(&folder)?;
@@ -466,11 +466,7 @@ pub fn download_media(
     let mut files = match saved {
         Ok((files, _)) => files,
         Err(error) => {
-            if storage.owned(&folder) {
-                storage.release(&folder);
-            } else if let Err(cleanup) = fs::remove_dir_all(&folder) {
-                log::warn!("Failed to clean up {}: {cleanup}", folder.display());
-            }
+            storage.discard(&folder);
             return Err(error);
         }
     };

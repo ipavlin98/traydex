@@ -157,6 +157,7 @@ preferences! {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 #[serde(default)]
 pub struct Settings {
     pub automatic: bool,

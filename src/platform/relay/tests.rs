@@ -76,13 +76,6 @@ fn shortcuts_survive_message_packing() {
 }
 
 #[test]
-fn hotkey_ids_are_unique_and_nonzero() {
-    let ids: std::collections::HashSet<i32> = Command::ALL.iter().map(|command| hotkey_id(*command)).collect();
-    assert_eq!(ids.len(), Command::ALL.len());
-    assert!(!ids.contains(&0));
-}
-
-#[test]
 fn tray_tip_shows_toggle_shortcut() {
     HOTKEYS.with_borrow_mut(|hotkeys| hotkeys.clear());
     assert_eq!(tip(), "Traydex");

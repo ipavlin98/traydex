@@ -501,11 +501,7 @@ impl Shelf {
                     })
                 })
             },
-            move |shelf, result, cx| match result {
-                Ok(Some((path, (old, new)))) => shelf.set_path(tile, path, &old, new, cx),
-                Ok(None) => {}
-                Err(error) => shelf.fail(error.to_string(), cx),
-            },
+            move |shelf, (path, (old, new)), cx| shelf.set_path(tile, path, &old, new, cx),
         );
     }
 
@@ -548,12 +544,8 @@ impl Shelf {
                     picked.map(|path| Action { name: services.display_name(&path), ..Action::new(kind(path)) })
                 })
             },
-            |shelf, result, cx| match result {
-                Ok(Some(action)) => {
-                    shelf.add_action(action, cx);
-                }
-                Ok(None) => {}
-                Err(error) => shelf.fail(error.to_string(), cx),
+            |shelf, action, cx| {
+                shelf.add_action(action, cx);
             },
         );
     }

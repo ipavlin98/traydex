@@ -6,8 +6,8 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{self, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub enum Event {
     DragStart,
@@ -75,25 +75,31 @@ pub struct Caption {
     pub trailing: f32,
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Stage {
-    pub fraction: Option<f32>,
-}
-
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Progress {
-    stage: Arc<Mutex<Stage>>,
+    fraction: Arc<AtomicU32>,
     cancelled: Arc<AtomicBool>,
     expired: Arc<AtomicBool>,
 }
 
+impl Default for Progress {
+    fn default() -> Self {
+        Self {
+            fraction: Arc::new(AtomicU32::new(f32::NAN.to_bits())),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            expired: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
 impl Progress {
-    pub fn get(&self) -> Stage {
-        *self.stage.lock().unwrap_or_else(PoisonError::into_inner)
+    pub fn fraction(&self) -> Option<f32> {
+        let value = f32::from_bits(self.fraction.load(Ordering::Relaxed));
+        (!value.is_nan()).then_some(value)
     }
 
-    pub fn update(&self, change: impl FnOnce(&mut Stage)) {
-        change(&mut self.stage.lock().unwrap_or_else(PoisonError::into_inner));
+    pub fn set_fraction(&self, value: f32) {
+        self.fraction.store(value.to_bits(), Ordering::Relaxed);
     }
 
     pub fn cancel(&self) {
@@ -154,7 +160,6 @@ pub trait Desktop {
     fn place(&self, position: Option<(i32, i32)>);
     fn place_near_cursor(&self);
     fn resize(&self, width: f32, height: f32);
-    fn reset_position(&self);
     fn set_min_size(&self, width: f32, height: f32);
     fn set_caption(&self, caption: Caption);
     fn set_alpha(&self, alpha: f32);

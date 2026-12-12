@@ -409,8 +409,12 @@ pub fn place(position: Option<(i32, i32)>) {
     move_client(hwnd, x, y);
 }
 
-pub fn reset_position() {
-    place(None);
+fn ensure_on_screen(hwnd: HWND) {
+    let origin = client_origin(hwnd);
+    if !fits(hwnd, origin.x, origin.y) {
+        let (x, y) = default_origin();
+        move_client(hwnd, x, y);
+    }
 }
 
 pub fn place_near_cursor() {
@@ -474,23 +478,15 @@ pub fn resize(width: f32, height: f32) {
     unsafe {
         let _ = SetWindowPos(hwnd, None, x, y, target_width, target_height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    let origin = client_origin(hwnd);
-    if !fits(hwnd, origin.x, origin.y) {
-        let (x, y) = default_origin();
-        move_client(hwnd, x, y);
-    }
+    ensure_on_screen(hwnd);
     let origin = client_origin(hwnd);
     send(Event::Placed { x: origin.x, y: origin.y, width, height });
 }
 
 pub fn show(activate: bool) {
     let hwnd = panel();
+    ensure_on_screen(hwnd);
     unsafe {
-        let origin = client_origin(hwnd);
-        if !fits(hwnd, origin.x, origin.y) {
-            let (x, y) = default_origin();
-            move_client(hwnd, x, y);
-        }
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = ShowWindow(hwnd, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
         SendMessageW(hwnd, FORCE_REDRAW, None, None);
@@ -528,11 +524,7 @@ pub(super) fn contains(point: POINT) -> bool {
 }
 
 pub fn pointer_inside() -> bool {
-    let mut point = POINT::default();
-    unsafe {
-        let _ = GetCursorPos(&mut point);
-    }
-    contains(point)
+    contains(cursor_position())
 }
 
 #[cfg(test)]

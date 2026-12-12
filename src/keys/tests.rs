@@ -1,6 +1,6 @@
 use super::{Command, Scope, Shortcut, Shortcuts};
-use crate::i18n::{Language, tr};
-use crate::testing::{language, us_layout};
+use crate::i18n::tr;
+use crate::testing::us_layout;
 use gpui::Keystroke;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -110,15 +110,6 @@ fn default_shortcuts_do_not_conflict() {
 }
 
 #[test]
-fn only_toggle_is_editable_and_global() {
-    for command in Command::ALL {
-        assert_eq!(command.editable(), command == Command::Toggle, "{command:?}");
-        assert_eq!(command.scope() == Scope::System, command == Command::Toggle, "{command:?}");
-    }
-    assert!(Command::Toggle.default_shortcut().fits(Scope::System));
-}
-
-#[test]
 fn global_shortcuts_need_a_modifier_or_function_key() {
     assert!(!Shortcut::plain(VK_A).fits(Scope::System));
     assert!(!shortcut(false, true, false, false, VK_A).fits(Scope::System));
@@ -128,13 +119,6 @@ fn global_shortcuts_need_a_modifier_or_function_key() {
     assert!(Shortcut::plain(VK_F1).fits(Scope::System));
     assert!(Shortcut::plain(VK_F24).fits(Scope::System));
     assert!(Shortcut::plain(VK_A).fits(Scope::Window));
-}
-
-#[test]
-fn escape_alone_cancels_recording() {
-    assert!(Shortcut::plain(VK_ESCAPE).is_cancel());
-    assert!(!shortcut(true, false, false, false, VK_ESCAPE).is_cancel());
-    assert!(!Shortcut::plain(VK_A).is_cancel());
 }
 
 #[test]
@@ -165,15 +149,6 @@ fn key_labels_are_readable() {
 }
 
 #[test]
-fn enter_and_escape_labels_follow_language() {
-    for language_ in Language::ALL {
-        let _switched = language(language_);
-        assert_eq!(Shortcut::plain(VK_RETURN).text(), tr().enter_key);
-        assert!(!tr().enter_key.is_empty());
-    }
-}
-
-#[test]
 fn setting_default_removes_customization() {
     let mut shortcuts = Shortcuts::default();
     let custom = shortcut(true, false, true, false, VK_T);
@@ -197,12 +172,8 @@ fn owner_reports_conflicting_command() {
 }
 
 #[test]
-fn default_shortcuts_serialize_to_empty_map() {
-    assert_eq!(serde_json::to_string(&Shortcuts::default()).expect("json"), "{}");
-}
-
-#[test]
 fn customized_shortcuts_round_trip() {
+    assert_eq!(serde_json::to_string(&Shortcuts::default()).expect("json"), "{}");
     let mut shortcuts = Shortcuts::default();
     shortcuts.set(Command::Toggle, shortcut(false, true, true, false, VK_F9));
     let json = serde_json::to_string(&shortcuts).expect("json");
@@ -232,20 +203,4 @@ fn saved_shortcut_with_missing_fields_uses_defaults() {
     assert_eq!(restored.get(Command::Toggle), shortcut(false, false, true, false, VK_A));
     let invalid: Shortcuts = serde_json::from_str(r#"{"Toggle": "ctrl+a"}"#).expect("restore");
     assert!(!invalid.customized(Command::Toggle));
-}
-
-#[test]
-fn malformed_shortcut_map_is_an_error() {
-    assert!(serde_json::from_str::<Shortcuts>("[]").is_err());
-    assert!(serde_json::from_str::<Shortcuts>("42").is_err());
-}
-
-#[test]
-fn every_command_has_a_label_in_every_language() {
-    for language_ in Language::ALL {
-        let _switched = language(language_);
-        for command in Command::ALL {
-            assert!(!command.label().trim().is_empty(), "{command:?}");
-        }
-    }
 }

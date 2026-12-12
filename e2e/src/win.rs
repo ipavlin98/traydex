@@ -151,9 +151,7 @@ pub fn post_key(hwnd: HWND, key: VIRTUAL_KEY) {
     sleep(Duration::from_millis(60));
 }
 
-pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
-    let rect = rect(hwnd);
-    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+fn capture_dib(width: i32, height: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Option<image::RgbaImage> {
     if width <= 0 || height <= 0 {
         return None;
     }
@@ -176,9 +174,9 @@ pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
         let result =
             CreateDIBSection(Some(memory), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bitmap| {
                 let previous = SelectObject(memory, bitmap.into());
-                let printed = PrintWindow(hwnd, memory, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+                let ok = draw(memory, screen);
                 let _ = GdiFlush();
-                let image = printed.then(|| {
+                let image = ok.then(|| {
                     let raw = std::slice::from_raw_parts(bits as *const u8, (width * height * 4) as usize);
                     let mut pixels = Vec::with_capacity(raw.len());
                     for chunk in raw.as_chunks::<4>().0 {
@@ -196,50 +194,22 @@ pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
     }
 }
 
+pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
+    let area = rect(hwnd);
+    capture_dib(area.right - area.left, area.bottom - area.top, |memory, _| unsafe {
+        PrintWindow(hwnd, memory, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool()
+    })
+}
+
 pub fn screen_region(area: RECT) -> Option<image::RgbaImage> {
     let (width, height) = (area.right - area.left, area.bottom - area.top);
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(None);
-        let memory = CreateCompatibleDC(Some(screen));
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        let result =
-            CreateDIBSection(Some(memory), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bitmap| {
-                let previous = SelectObject(memory, bitmap.into());
-                let copied =
-                    BitBlt(memory, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY | CAPTUREBLT)
-                        .is_ok();
-                let _ = GdiFlush();
-                let image = copied.then(|| {
-                    let raw = std::slice::from_raw_parts(bits as *const u8, (width * height * 4) as usize);
-                    let mut pixels = Vec::with_capacity(raw.len());
-                    for chunk in raw.as_chunks::<4>().0 {
-                        pixels.extend_from_slice(&[chunk[2], chunk[1], chunk[0], 255]);
-                    }
-                    image::RgbaImage::from_raw(width as u32, height as u32, pixels)
-                });
-                SelectObject(memory, previous);
-                let _ = DeleteObject(bitmap.into());
-                image.flatten()
-            });
-        let _ = DeleteDC(memory);
-        ReleaseDC(None, screen);
-        result
-    }
+    capture_dib(width, height, |memory, screen| unsafe {
+        BitBlt(memory, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY | CAPTUREBLT).is_ok()
+    })
+}
+
+pub fn center(rect: RECT) -> POINT {
+    POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 }
 }
 
 pub fn screen_pixel(point: POINT) -> Option<[u8; 3]> {
@@ -349,7 +319,7 @@ pub fn image_path(pid: u32) -> Option<PathBuf> {
     }
 }
 
-pub fn processes() -> Vec<(u32, String)> {
+fn process_ids() -> Vec<u32> {
     let mut found = Vec::new();
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
@@ -358,8 +328,7 @@ pub fn processes() -> Vec<(u32, String)> {
         let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut ok = Process32FirstW(snapshot, &mut entry).is_ok();
         while ok {
-            let length = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
-            found.push((entry.th32ProcessID, String::from_utf16_lossy(&entry.szExeFile[..length])));
+            found.push(entry.th32ProcessID);
             ok = Process32NextW(snapshot, &mut entry).is_ok();
         }
         let _ = CloseHandle(snapshot);
@@ -369,12 +338,9 @@ pub fn processes() -> Vec<(u32, String)> {
 
 pub fn processes_under(folder: &Path) -> Vec<u32> {
     let folder = folder.to_string_lossy().to_lowercase();
-    processes()
+    process_ids()
         .into_iter()
-        .filter_map(|(pid, _)| {
-            let path = image_path(pid)?.to_string_lossy().to_lowercase();
-            path.starts_with(&folder).then_some(pid)
-        })
+        .filter(|pid| image_path(*pid).is_some_and(|path| path.to_string_lossy().to_lowercase().starts_with(&folder)))
         .collect()
 }
 
@@ -436,48 +402,25 @@ pub fn input_desktop_available() -> bool {
     }
 }
 
-pub fn reg_read(key: &str, name: &str) -> Option<String> {
+fn reg_read_in(root: HKEY, key: &str, name: &str) -> Option<String> {
     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
     let mut size = 0u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, &key, &name, RRF_RT_REG_SZ, None, None, Some(&mut size)) }.ok().ok()?;
+    unsafe { RegGetValueW(root, &key, &name, RRF_RT_REG_SZ, None, None, Some(&mut size)) }.ok().ok()?;
     let mut buffer = vec![0u16; size as usize / 2 + 1];
     let mut size = (buffer.len() * 2) as u32;
-    unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            &key,
-            &name,
-            RRF_RT_REG_SZ,
-            None,
-            Some(buffer.as_mut_ptr() as _),
-            Some(&mut size),
-        )
-    }
-    .ok()
-    .ok()?;
+    unsafe { RegGetValueW(root, &key, &name, RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr() as _), Some(&mut size)) }
+        .ok()
+        .ok()?;
     let length = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..length]))
 }
 
+pub fn reg_read(key: &str, name: &str) -> Option<String> {
+    reg_read_in(HKEY_CURRENT_USER, key, name)
+}
+
 pub fn reg_read_machine(key: &str, name: &str) -> Option<String> {
-    let (key, name) = (HSTRING::from(key), HSTRING::from(name));
-    let mut buffer = vec![0u16; 256];
-    let mut size = (buffer.len() * 2) as u32;
-    unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            &key,
-            &name,
-            RRF_RT_REG_SZ,
-            None,
-            Some(buffer.as_mut_ptr() as _),
-            Some(&mut size),
-        )
-    }
-    .ok()
-    .ok()?;
-    let length = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
-    Some(String::from_utf16_lossy(&buffer[..length]))
+    reg_read_in(HKEY_LOCAL_MACHINE, key, name)
 }
 
 pub fn reg_dword(key: &str, name: &str) -> Option<u32> {

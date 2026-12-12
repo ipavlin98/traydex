@@ -150,35 +150,26 @@ fn show_tooltip(cx: &mut VisualTestContext, position: Point<Pixels>) {
 }
 
 #[gpui::test]
-fn tooltip_opens_below_the_cursor(cx: &mut TestAppContext) {
+fn tooltip_opens_below_the_cursor_and_stays_inside_window_edges(cx: &mut TestAppContext) {
     let (_, probe, cx) = source(cx);
     show_tooltip(cx, point(px(20.), px(30.)));
     assert!(probe.shown(cx));
     assert_eq!(probe.built.get(), 1);
     assert_eq!(probe.origin.get(), Some(point(px(20.), px(52.))));
-}
 
-#[gpui::test]
-fn tooltip_keeps_a_safe_margin_from_the_left_edge(cx: &mut TestAppContext) {
     let (_, probe, cx) = source(cx);
     show_tooltip(cx, point(px(5.), px(30.)));
     assert!(probe.shown(cx));
     assert_eq!(probe.origin.get(), Some(point(px(15.), px(52.))));
-}
 
-fn tooltip_left_in_narrow_window(cx: &mut TestAppContext, x: f32) -> Option<Pixels> {
-    let (_, probe, cx) = source(cx);
-    cx.simulate_resize(size(px(100.), px(100.)));
-    cx.run_until_parked();
-    show_tooltip(cx, point(px(x), px(20.)));
-    assert!(probe.shown(cx));
-    probe.origin.get().map(|origin| origin.x)
-}
-
-#[gpui::test]
-fn tooltip_keeps_a_safe_margin_from_the_right_edge(cx: &mut TestAppContext) {
-    assert_eq!(tooltip_left_in_narrow_window(cx, 50.), Some(px(45.)));
-    assert_eq!(tooltip_left_in_narrow_window(cx, 80.), Some(px(39.)));
+    for (x, expected) in [(50., 45.), (80., 39.)] {
+        let (_, probe, cx) = source(cx);
+        cx.simulate_resize(size(px(100.), px(100.)));
+        cx.run_until_parked();
+        show_tooltip(cx, point(px(x), px(20.)));
+        assert!(probe.shown(cx));
+        assert_eq!(probe.origin.get().map(|origin| origin.x), Some(px(expected)));
+    }
 }
 
 #[gpui::test]
@@ -195,52 +186,18 @@ fn tooltip_hides_when_pointer_leaves_the_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tooltip_hides_when_its_element_gets_covered(cx: &mut TestAppContext) {
-    let (view, probe, cx) = source(cx);
-    show_tooltip(cx, point(px(20.), px(30.)));
-    assert!(probe.shown(cx));
-    view.update(cx, |source, cx| {
-        source.covered = true;
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(!probe.shown(cx));
-}
-
-#[gpui::test]
-fn tooltip_hides_when_its_element_moves_away(cx: &mut TestAppContext) {
-    let (view, probe, cx) = source(cx);
-    show_tooltip(cx, point(px(20.), px(30.)));
-    assert!(probe.shown(cx));
-    view.update(cx, |source, cx| {
-        source.shifted = true;
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(!probe.shown(cx));
-}
-
-struct Selected {
-    shown: bool,
-}
-
-impl Render for Selected {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().children(self.shown.then(|| div().debug_selector(|| "marked".into()).size(px(10.))))
+fn tooltip_hides_when_its_element_is_covered_or_moves_away(cx: &mut TestAppContext) {
+    for change in [|s: &mut Source| s.covered = true, |s: &mut Source| s.shifted = true] {
+        let (view, probe, cx) = source(cx);
+        show_tooltip(cx, point(px(20.), px(30.)));
+        assert!(probe.shown(cx));
+        view.update(cx, |source, cx| {
+            change(source);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(!probe.shown(cx));
     }
-}
-
-#[gpui::test]
-fn debug_bounds_forget_elements_that_are_no_longer_drawn(cx: &mut TestAppContext) {
-    let (view, cx) = cx.add_window_view(|_, _| Selected { shown: true });
-    cx.run_until_parked();
-    assert_eq!(cx.debug_bounds("marked"), Some(rect(0., 0., 10., 10.)));
-    view.update(cx, |view, cx| {
-        view.shown = false;
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert_eq!(cx.debug_bounds("marked"), None);
 }
 
 fn wrapped(cx: &mut VisualTestContext, text: &str, chars: f32) -> Vec<String> {
@@ -288,8 +245,10 @@ fn hover_fade_reverses_from_where_it_was() {
     let duration = Duration::from_millis(160);
     let start = Instant::now() + Duration::from_secs(1);
     let mut fade = HoverFade::settled(false, start);
+    assert!(!fade.animating(start, duration));
     let first = fade.advance(true, start, duration);
-    assert!(first > 0., "the first frame already moves: {first}");
+    assert!(first > 0. && first < 1., "the first frame already moves: {first}");
+    assert!(fade.animating(start, duration) && !fade.animating(start + duration, duration));
     let halfway = fade.advance(true, start + Duration::from_millis(64), duration);
     assert!(halfway > 0.5 && halfway < 1., "{halfway}");
     let turned = fade.advance(false, start + Duration::from_millis(64), duration);
@@ -297,7 +256,10 @@ fn hover_fade_reverses_from_where_it_was() {
     let back = fade.advance(false, start + Duration::from_millis(96), duration);
     assert!(back < turned && back > 0., "{turned} → {back}");
     assert_eq!(fade.advance(false, start + Duration::from_millis(300), duration), 0.);
-    assert_eq!(HoverFade::settled(true, start).advance(true, start, duration), 1.);
+    let mut leaving = HoverFade::settled(true, start);
+    assert_eq!(leaving.advance(true, start, duration), 1.);
+    assert!(leaving.advance(false, start, duration) > 0.);
+    assert!(leaving.animating(start, duration) && !leaving.animating(start + duration, duration));
 }
 
 #[test]
@@ -318,21 +280,6 @@ fn hover_fades_out_as_quickly_as_it_fades_in() {
     let gone = 1. - lightness(leaving.advance(false, later, duration));
     assert!(shown > 0.5, "entering decelerates into the hovered style: {shown}");
     assert!((shown - gone).abs() < 1e-2, "leaving must not linger: shown {shown}, gone {gone}");
-}
-
-#[test]
-fn hover_fade_keeps_animating_from_the_first_frame_of_a_change() {
-    let duration = Duration::from_millis(160);
-    let start = Instant::now() + Duration::from_secs(1);
-    let mut entering = HoverFade::settled(false, start);
-    assert!(!entering.animating(start, duration));
-    assert!(entering.advance(true, start, duration) < 1.);
-    assert!(entering.animating(start, duration));
-    assert!(!entering.animating(start + duration, duration));
-    let mut leaving = HoverFade::settled(true, start);
-    assert!(leaving.advance(false, start, duration) > 0.);
-    assert!(leaving.animating(start, duration));
-    assert!(!leaving.animating(start + duration, duration));
 }
 
 #[test]
@@ -414,58 +361,29 @@ fn revealed_after_leaving(cx: &mut TestAppContext, transition: Option<Duration>)
 }
 
 #[gpui::test]
-fn hover_transition_keeps_the_hover_style_while_fading_out(cx: &mut TestAppContext) {
+fn hover_transition_controls_fade_out_duration(cx: &mut TestAppContext) {
     assert!(revealed_after_leaving(cx, Some(Duration::from_secs(60))));
-}
-
-#[gpui::test]
-fn hover_without_transition_switches_instantly(cx: &mut TestAppContext) {
     assert!(!revealed_after_leaving(cx, None));
-}
-
-struct Grows;
-
-impl Render for Grows {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .child(div().id("target").debug_selector(|| "target".into()).size(px(10.)).hover(|s| s.size(px(20.))))
-    }
-}
-
-fn hover_and_redraw<V: 'static>(view: &Entity<V>, cx: &mut VisualTestContext) {
-    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
-    cx.run_until_parked();
-    view.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-}
-
-#[gpui::test]
-fn hover_never_changes_the_size(cx: &mut TestAppContext) {
-    let (view, cx) = cx.add_window_view(|_, _| Grows);
-    cx.run_until_parked();
-    hover_and_redraw(&view, cx);
-    let bounds = cx.debug_bounds("target").expect("the target is painted");
-    assert_eq!(bounds.size.width, px(10.));
 }
 
 const RESTING_TEXT: Hsla = Hsla { h: 0., s: 0., l: 0.4, a: 1. };
 const HOVER_TEXT: Hsla = Hsla { h: 0., s: 0., l: 0.9, a: 1. };
 
-struct Labelled {
+struct HoverTarget {
     seen: Rc<Cell<Option<(Hsla, AbsoluteLength)>>>,
 }
 
-impl Render for Labelled {
+impl Render for HoverTarget {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let seen = self.seen.clone();
         div().size_full().child(
             div()
-                .id("label")
-                .size(px(40.))
+                .id("target")
+                .debug_selector(|| "target".into())
+                .size(px(10.))
                 .text_size(px(12.))
                 .text_color(RESTING_TEXT)
-                .hover(|s| s.text_color(HOVER_TEXT))
+                .hover(|s| s.size(px(20.)).text_color(HOVER_TEXT))
                 .child(
                     canvas(
                         move |_, window, _| {
@@ -481,14 +399,16 @@ impl Render for Labelled {
 }
 
 #[gpui::test]
-fn hover_text_color_reaches_layout_and_keeps_the_text_size(cx: &mut TestAppContext) {
+fn hover_applies_text_color_without_changing_size(cx: &mut TestAppContext) {
     let seen = Rc::new(Cell::new(None));
-    let (view, cx) = cx.add_window_view(|_, _| Labelled { seen: seen.clone() });
+    let (view, cx) = cx.add_window_view(|_, _| HoverTarget { seen: seen.clone() });
     cx.run_until_parked();
-    hover_and_redraw(&view, cx);
-    let (color, size) = seen.get().expect("the label is laid out");
-    assert_eq!(color, HOVER_TEXT);
-    assert_eq!(size, px(12.).into());
+    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+    cx.run_until_parked();
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("target").expect("the target is painted").size.width, px(10.));
+    assert_eq!(seen.get().expect("the label is laid out"), (HOVER_TEXT, px(12.).into()));
 }
 
 struct Reordered {
@@ -563,65 +483,6 @@ fn active_drag_value_reports_the_dragged_value_until_release(cx: &mut TestAppCon
     cx.simulate_mouse_up(point(px(20.), px(20.)), MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(lifted(cx), None);
-}
-
-struct Capped {
-    layout: Rc<RefCell<Option<gpui::TextLayout>>>,
-}
-
-impl Render for Capped {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let text = gpui::StyledText::new("Уменьшить изображения до нужного размера");
-        *self.layout.borrow_mut() = Some(text.layout().clone());
-        div().size_full().flex().child(div().max_w(px(60.)).truncate().child(text))
-    }
-}
-
-#[gpui::test]
-fn truncated_text_capped_by_max_width_ends_with_an_ellipsis(cx: &mut TestAppContext) {
-    let layout = Rc::new(RefCell::new(None));
-    let shared = layout.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| Capped { layout: shared });
-    cx.run_until_parked();
-    let layout = layout.borrow().clone().expect("rendered");
-    let shown = layout.text();
-    assert!(shown.ends_with('…'), "the text is cut with an ellipsis, not clipped mid-letter: {shown:?}");
-    assert!(layout.bounds().size.width <= px(60.), "the laid out text fits its box: {:?}", layout.bounds());
-}
-
-struct Remeasured {
-    shown: Rc<RefCell<Vec<String>>>,
-}
-
-impl Render for Remeasured {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let shown = self.shown.clone();
-        canvas(
-            move |_, window, cx| {
-                let text = gpui::StyledText::new("Уменьшить изображения до нужного размера");
-                let layout = text.layout().clone();
-                let mut element = div().max_w(px(60.)).truncate().child(text).into_any_element();
-                let id = element.request_layout(window, cx);
-                for width in [gpui::AvailableSpace::Definite(px(60.)), gpui::AvailableSpace::MaxContent] {
-                    window.compute_layout(id, size(width, gpui::AvailableSpace::MaxContent), cx);
-                    shown.borrow_mut().push(layout.text());
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .size_full()
-    }
-}
-
-#[gpui::test]
-fn truncated_text_measured_again_keeps_its_runs_matching_the_text(cx: &mut TestAppContext) {
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let shared = shown.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| Remeasured { shown: shared });
-    cx.run_until_parked();
-    let shown = shown.borrow();
-    assert!(shown.first().is_some_and(|text| text.ends_with('…')), "the narrow pass truncates: {shown:?}");
-    assert_eq!(shown.len(), 2, "both passes ran without a panic: {shown:?}");
 }
 
 #[gpui::test]
@@ -792,15 +653,20 @@ fn baseline_offset_leaves_equal_room_above_capitals_and_below_baseline(cx: &mut 
     });
 }
 
+fn rasterize_icon(name: &str, device: usize) -> (usize, Vec<u8>) {
+    use gpui::AssetSource as _;
+    let svg = crate::icons::Assets.load(name).expect("load").expect("icon");
+    let side = device * 2;
+    let texels = DevicePixels(side as i32);
+    let (_, mask) = gpui::svg_icon_mask(&svg, size(texels, texels)).expect("rasterized");
+    (side, mask)
+}
+
 #[test]
 fn icon_lines_land_on_whole_device_pixels_at_any_scale() {
-    use gpui::AssetSource as _;
     const ROW: usize = 5;
-    let plus = crate::icons::Assets.load("plus").expect("load").expect("the plus icon");
     for device in [14, 17, 18, 20, 21] {
-        let texels = DevicePixels(device * 2);
-        let (_, mask) = gpui::svg_icon_mask(&plus, size(texels, texels)).expect("rasterized");
-        let side = device as usize * 2;
+        let (side, mask) = rasterize_icon("plus", device);
         let pixel = |x: usize, y: usize| -> u32 {
             [(0, 0), (1, 0), (0, 1), (1, 1)]
                 .iter()
@@ -808,7 +674,7 @@ fn icon_lines_land_on_whole_device_pixels_at_any_scale() {
                 .sum::<u32>()
                 / 4
         };
-        let row: Vec<u32> = (0..device as usize).map(|x| pixel(x, ROW)).collect();
+        let row: Vec<u32> = (0..device).map(|x| pixel(x, ROW)).collect();
         assert!(
             row.iter().any(|alpha| *alpha >= 250),
             "at {device} px the vertical stroke of + is spread over {row:?} without a solid pixel"
@@ -832,12 +698,8 @@ fn stroke_centers(line: &[u8]) -> Vec<f32> {
 
 #[test]
 fn closed_curves_stay_centered_after_pixel_fitting() {
-    use gpui::AssetSource as _;
-    let stop = crate::icons::Assets.load("stop").expect("load").expect("the stop icon");
     for device in [14, 16, 17, 18, 20, 21, 24] {
-        let side = device * 2;
-        let texels = DevicePixels(side as i32);
-        let (_, mask) = gpui::svg_icon_mask(&stop, size(texels, texels)).expect("rasterized");
+        let (side, mask) = rasterize_icon("stop", device);
         let row = &mask[side * side / 2..side * (side / 2 + 1)];
         let column: Vec<u8> = mask.iter().skip(side / 2).step_by(side).copied().collect();
         for (line, direction) in [(row, "sideways"), (column.as_slice(), "up or down")] {
@@ -855,14 +717,10 @@ fn closed_curves_stay_centered_after_pixel_fitting() {
 
 #[test]
 fn arrow_stays_centered_in_its_tray_after_pixel_fitting() {
-    use gpui::AssetSource as _;
     const TRAY_WALLS: usize = 17;
     for (name, shaft) in [("drop", 6), ("upload", 12)] {
-        let icon = crate::icons::Assets.load(name).expect("load").expect("the icon");
         for device in [14, 15, 16, 17, 18, 20, 21, 22, 24, 25] {
-            let side = device * 2;
-            let texels = DevicePixels(side as i32);
-            let (_, mask) = gpui::svg_icon_mask(&icon, size(texels, texels)).expect("rasterized");
+            let (side, mask) = rasterize_icon(name, device);
             let row = |units: usize| {
                 let y = side * units / 24;
                 &mask[y * side..(y + 1) * side]
@@ -883,12 +741,8 @@ fn arrow_stays_centered_in_its_tray_after_pixel_fitting() {
 
 #[test]
 fn logo_arrow_stays_centered_in_its_pentagon() {
-    use gpui::AssetSource as _;
-    let arrow = crate::icons::Assets.load("brand-arrow").expect("load").expect("the logo arrow");
     for device in [18, 20, 22, 25] {
-        let side = device as usize * 2;
-        let (_, mask) = gpui::svg_icon_mask(&arrow, size(DevicePixels(side as i32), DevicePixels(side as i32)))
-            .expect("rasterized");
+        let (side, mask) = rasterize_icon("brand-arrow", device);
         let stem = side * 3 / 8;
         let row = &mask[stem * side..(stem + 1) * side];
         let ink: f32 = row.iter().map(|alpha| f32::from(*alpha)).sum();

@@ -3,7 +3,7 @@ use crate::actions::{self, Action, Field, Single, Slot, TileId, Tool};
 use crate::i18n::{Language, fill, tr};
 use crate::keys::{Command, Shortcut};
 use crate::preview::Content;
-use crate::store::{self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, ShakeLevel, Store};
+use crate::store::{self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, Settings, ShakeLevel, Store};
 use crate::system::{Event, Handler};
 use crate::testing::{Call, Fake, Invocation, NARROW_SIZE, Sandbox, language, output, plant_tools, png, video_info};
 use crate::textarea::TextArea;
@@ -68,6 +68,14 @@ fn note_and_texts(note: &'static str, texts: &'static [&'static str]) -> impl Fn
         }
         let key = store.add_note();
         store.edit_text(&key, note);
+    }
+}
+
+fn many_notes(count: usize) -> impl FnOnce(&Sandbox, &mut Store, &Fake) {
+    move |_, store, _| {
+        for index in 0..count {
+            store.add_text(format!("Заметка номер {index}")).expect("note");
+        }
     }
 }
 
@@ -246,6 +254,56 @@ impl Harness<'_> {
 
     fn order(&mut self) -> Vec<TileId> {
         self.read(|shelf| shelf.tiles.iter().map(|tile| tile.id).collect())
+    }
+
+    fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
+        self.act(|shelf, _, cx| shelf.update_settings(change, cx));
+    }
+
+    fn refresh(&mut self) {
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+    }
+
+    fn clear_tiles(&mut self) {
+        self.act(|shelf, _, cx| {
+            let ids: Vec<_> = shelf.tiles.iter().map(|tile| tile.id).collect();
+            for id in ids {
+                shelf.remove_action(id, cx);
+            }
+        });
+    }
+
+    fn start_drag_all(&mut self, origin: Point<Pixels>) {
+        self.act(|shelf, _, cx| {
+            shelf.press_all(&mouse_down(origin, 1));
+            shelf.track(&mouse_move(point(origin.x + px(40.), origin.y), Some(MouseButton::Left)), cx);
+        });
+    }
+
+    fn drag_mouse(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        self.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        self.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        self.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        self.settle();
+    }
+
+    fn sorted_titles(&mut self) -> Vec<String> {
+        let mut titles = self.titles();
+        titles.sort();
+        titles
+    }
+
+    fn id_of(&mut self, title: &str) -> ItemId {
+        self.read(|shelf| shelf.store.items().iter().find(|item| item.title == title).expect("item").id.clone())
+    }
+
+    fn note_area(&mut self) -> Entity<TextArea> {
+        self.read(|shelf| shelf.note().expect("note editor").area.clone())
+    }
+
+    fn clipboard(&self) -> Option<String> {
+        self.cx.read_from_clipboard().and_then(|item| item.text())
     }
 
     fn tile_center(&mut self, index: usize) -> (f32, f32) {

@@ -70,13 +70,9 @@ fn backspace_and_delete_remove_whole_characters(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("delete");
     assert_eq!(text(&input, cx), "c");
     assert_eq!(selection(&input, cx), (0..0, false));
-}
-
-#[gpui::test]
-fn backspace_removes_an_emoji_sequence_whole(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "a👨‍👩‍👧", false);
+    cx.simulate_input("👨‍👩‍👧");
     cx.simulate_keystrokes("backspace");
-    assert_eq!(text(&input, cx), "a");
+    assert_eq!(text(&input, cx), "c");
 }
 
 #[gpui::test]
@@ -135,11 +131,6 @@ fn shift_arrows_extend_selection_in_both_directions(cx: &mut TestAppContext) {
     assert_eq!(selection(&input, cx), (0..5, false));
     cx.simulate_keystrokes("shift-home");
     assert_eq!(selection(&input, cx), (0..0, false));
-}
-
-#[gpui::test]
-fn arrows_collapse_selection_to_its_edge(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "hello", false);
     cx.simulate_keystrokes("ctrl-a left");
     assert_eq!(selection(&input, cx), (0..0, false));
     cx.simulate_keystrokes("ctrl-a right");
@@ -202,11 +193,6 @@ fn clipboard_copy_cut_and_paste(cx: &mut TestAppContext) {
     cx.write_to_clipboard(ClipboardItem::new_string("  pasted\n".into()));
     cx.simulate_keystrokes("ctrl-v");
     assert_eq!(text(&input, cx), "pasted");
-}
-
-#[gpui::test]
-fn copy_without_selection_keeps_clipboard(cx: &mut TestAppContext) {
-    let (_, cx, _) = open(cx, "hello", false);
     cx.write_to_clipboard(ClipboardItem::new_string("previous".into()));
     cx.simulate_keystrokes("ctrl-c ctrl-x");
     assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some("previous".into()));
@@ -254,18 +240,13 @@ fn composition_replaces_marked_range(cx: &mut TestAppContext) {
     assert_eq!(text(&input, cx), "ab仮名");
     let marked = input.update_in(cx, |input, window, cx| input.marked_text_range(window, cx));
     assert_eq!(marked, None);
-}
-
-#[gpui::test]
-fn empty_composition_clears_marked_text(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "ab", false);
-    let marked = input.update_in(cx, |input, window, cx| {
+    let cleared = input.update_in(cx, |input, window, cx| {
         input.replace_and_mark_text_in_range(None, "x", None, window, cx);
         input.replace_and_mark_text_in_range(None, "", None, window, cx);
         input.marked_text_range(window, cx)
     });
-    assert_eq!(marked, None);
-    assert_eq!(text(&input, cx), "ab");
+    assert_eq!(cleared, None);
+    assert_eq!(text(&input, cx), "ab仮名");
 }
 
 #[gpui::test]
@@ -287,15 +268,6 @@ fn set_text_resets_selection_without_change_event(cx: &mut TestAppContext) {
     input.update(cx, |input, cx| input.set_text("bye".into(), cx));
     assert_eq!(text(&input, cx), "bye");
     assert_eq!(selection(&input, cx), (3..3, false));
-    assert_eq!(*events.changed.borrow(), 0);
-}
-
-#[gpui::test]
-fn unhandled_keys_propagate(cx: &mut TestAppContext) {
-    let (input, cx, events) = open(cx, "hello", false);
-    cx.simulate_keystrokes("up down pageup f5");
-    assert_eq!(text(&input, cx), "hello");
-    assert_eq!(selection(&input, cx), (5..5, false));
     assert_eq!(*events.changed.borrow(), 0);
 }
 

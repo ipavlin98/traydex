@@ -456,7 +456,6 @@ enum Pass<'a> {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Highlight {
-    Match,
     Current,
     Other,
 }
@@ -526,7 +525,6 @@ pub(super) fn highlighted(
     highlight: Highlight,
 ) -> StyledText {
     let (color, background) = match highlight {
-        Highlight::Match => (t.accent_text, t.selection),
         Highlight::Current => (t.accent_text, t.selection),
         Highlight::Other => (t.accent_text, t.selection_faint),
     };
@@ -606,8 +604,8 @@ impl<E: InteractiveElement + ParentElement> Marked for E {}
 mod controls;
 
 pub(super) use controls::{
-    Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, heading, heading_width, icon_button,
-    page, picked, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
+    Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, heading, heading_width,
+    icon_button, page, picked, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
 };
 
 #[cfg(test)]

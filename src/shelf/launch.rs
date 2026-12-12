@@ -7,17 +7,7 @@ use gpui::*;
 impl Shelf {
     pub fn launch(&mut self, tile: TileId, cx: &mut Context<Self>) {
         match self.store.settings().tile_input {
-            TileInput::Clipboard => {
-                let storage = self.store.storage().clone();
-                self.after_update_then(
-                    move |desktop| desktop.paste(&storage),
-                    move |shelf, result, cx| match result {
-                        Ok(payload) => shelf.perform(tile, payload, cx),
-                        Err(error) => shelf.fail(error.to_string(), cx),
-                    },
-                    cx,
-                );
-            }
+            TileInput::Clipboard => self.paste_then(cx, move |shelf, payload, cx| shelf.perform(tile, payload, cx)),
             TileInput::Selection => match Payload::of(&self.selected_items()) {
                 Some(payload) => self.perform(tile, payload, cx),
                 None => self.fail(tr().select_first, cx),
@@ -27,12 +17,8 @@ impl Shelf {
                 let title = tr().pick_files;
                 self.dialog(
                     cx,
-                    move || services.pick_files(title),
-                    move |shelf, result, cx| match result {
-                        Ok(paths) if paths.is_empty() => {}
-                        Ok(paths) => shelf.perform(tile, Payload::Paths(paths), cx),
-                        Err(error) => shelf.fail(error.to_string(), cx),
-                    },
+                    move || services.pick_files(title).map(|paths| (!paths.is_empty()).then_some(paths)),
+                    move |shelf, paths, cx| shelf.perform(tile, Payload::Paths(paths), cx),
                 );
             }
         }

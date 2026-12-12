@@ -1,4 +1,4 @@
-use super::widgets::{Look, Marked, icon, measure, page, picked, skeleton_line, text_button};
+use super::widgets::{Marked, icon, measure, page, picked, skeleton_line};
 use crate::actions::{Pending, Rule};
 use crate::design::{glyph, line, radius, rem, space, text};
 use crate::i18n::{fill, tr};
@@ -50,7 +50,14 @@ impl Shelf {
                 d.child(div().marked("rename-name").flex_shrink_0().child(renaming.name.clone()))
             })
             .child(preview(t, &entries, window, animated))
-            .child(self.rename_buttons(t, can_apply, cx));
+            .child(self.dialog_buttons(
+                t,
+                "rename",
+                ("rename-apply", tr().add_rename),
+                can_apply,
+                Self::rename_files,
+                cx,
+            ));
         self.scroll_area(t, Page::Rename, "rename-page", content)
     }
 
@@ -103,25 +110,6 @@ impl Shelf {
                     .gap(rem(space::SUBTITLE))
                     .child(rule.title())
                     .child(div().text_size(rem(text::SMALL)).text_color(t.muted).child(rule.hint())),
-            )
-    }
-
-    fn rename_buttons(&self, t: Theme, can_apply: bool, cx: &mut Context<Self>) -> Div {
-        div()
-            .marked("rename-buttons")
-            .flex_shrink_0()
-            .flex()
-            .justify_between()
-            .gap(rem(space::M))
-            .child(
-                text_button(t, "rename-cancel", tr().cancel, Look::Plain)
-                    .marked("rename-cancel")
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx))),
-            )
-            .child(
-                text_button(t, "rename-apply", tr().add_rename, Look::primary_when(can_apply))
-                    .marked("rename-apply")
-                    .when(can_apply, |d| d.on_click(cx.safe_listener(|shelf, _, _, cx| shelf.rename_files(cx)))),
             )
     }
 }
