@@ -186,14 +186,6 @@ impl Shelf {
                 .child(icon("alert", t.danger, glyph::S))
                 .child(div().flex_1().min_w_0().child(fill(tr().plugin_missing, &custom.id)));
         };
-        let about = (!plugin.description().is_empty()).then(|| {
-            div()
-                .marked("plugin-about")
-                .text_size(rem(text::SMALL))
-                .line_height(rem(line::SMALL))
-                .text_color(t.muted)
-                .child(plugin.description().to_string())
-        });
         let rows: Vec<Div> = plugin
             .settings()
             .iter()
@@ -201,7 +193,22 @@ impl Shelf {
             .enumerate()
             .map(|(index, setting)| self.setting_row(t, tile, custom, (index, setting), cx))
             .collect();
-        div().flex().flex_col().gap(rem(space::XL)).children(about).children(rows)
+        div().flex().flex_col().gap(rem(space::XL)).children(rows)
+    }
+
+    fn plugin_about(t: Theme, action: &Action) -> Option<Div> {
+        let Kind::Custom(custom) = &action.kind else {
+            return None;
+        };
+        let description = custom.plugin()?.description();
+        (!description.is_empty()).then(|| {
+            div()
+                .marked("plugin-about")
+                .text_size(rem(text::SMALL))
+                .line_height(rem(line::SMALL))
+                .text_color(t.muted)
+                .child(description.to_string())
+        })
     }
 
     fn setting_row(
@@ -395,6 +402,7 @@ impl Shelf {
                     SharedString::from(tr().needs_setup)
                 }),
             ))
+            .children(Self::plugin_about(t, action))
             .child(
                 group(t)
                     .p(rem(space::GROUP))
