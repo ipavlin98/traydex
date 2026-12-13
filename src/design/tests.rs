@@ -61,6 +61,7 @@ fn closing(source: &str, open: usize) -> Option<usize> {
 }
 
 fn last_argument(arguments: &str) -> &str {
+    let arguments = arguments.trim().trim_end_matches(',');
     let mut depth = 0;
     let mut start = 0;
     for (offset, c) in arguments.char_indices() {

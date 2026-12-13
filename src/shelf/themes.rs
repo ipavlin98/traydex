@@ -86,19 +86,20 @@ impl Shelf {
         self.update_settings(|settings| settings.set_theme_colors(&id, colors), cx);
     }
 
-    pub fn set_accent(&mut self, accent: Option<Hex>, cx: &mut Context<Self>) {
-        self.themes.close();
-        self.recolor(|colors| colors.accent = accent, cx);
+    fn paint_color(&mut self, paint: Paint, color: Option<Hex>, cx: &mut Context<Self>) {
+        self.recolor(
+            |colors| match paint {
+                Paint::Accent => colors.accent = color,
+                Paint::Background => (colors.background, colors.text) = (color, None),
+                Paint::Text => colors.text = color,
+            },
+            cx,
+        );
     }
 
-    pub fn set_background(&mut self, background: Option<Hex>, cx: &mut Context<Self>) {
+    pub fn set_paint(&mut self, paint: Paint, color: Option<Hex>, cx: &mut Context<Self>) {
         self.themes.close();
-        self.recolor(|colors| (colors.background, colors.text) = (background, None), cx);
-    }
-
-    pub fn reset_text(&mut self, cx: &mut Context<Self>) {
-        self.themes.close();
-        self.recolor(|colors| colors.text = None, cx);
+        self.paint_color(paint, color, cx);
     }
 
     pub fn toggle_picker(&mut self, paint: Paint, cx: &mut Context<Self>) {
@@ -167,12 +168,7 @@ impl Shelf {
         let Some(picking) = self.themes.picking.as_mut() else { return };
         picking.hsv = hsv;
         let paint = picking.paint;
-        let color = Some(Hex::of(hsv.color()));
-        match paint {
-            Paint::Accent => self.recolor(|colors| colors.accent = color, cx),
-            Paint::Background => self.recolor(|colors| (colors.background, colors.text) = (color, None), cx),
-            Paint::Text => self.recolor(|colors| colors.text = color, cx),
-        }
+        self.paint_color(paint, Some(Hex::of(hsv.color())), cx);
         cx.notify();
     }
 

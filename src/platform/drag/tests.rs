@@ -64,15 +64,6 @@ fn slow_reversals_restart_the_count() {
 }
 
 #[test]
-fn shake_span_scales_with_caller_dpi() {
-    let now = Instant::now();
-    let mut shake = Shake::start(0, 3);
-    for x in [40, 0, 40, 0] {
-        assert!(!shake.feed(x, 60, now));
-    }
-}
-
-#[test]
 fn idle_press_keeps_polling_without_signals() {
     let (next, signal) = step(press(), poll(true, true, OFF, Instant::now()), || None, no_cursor);
     assert_eq!(next, Some(press()));

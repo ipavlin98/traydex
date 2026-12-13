@@ -1,4 +1,4 @@
-use super::{Outcome, Progress, Show, base, output, stem};
+use super::{Counted, Gauge, Outcome, Progress, Show, base, output, stem};
 use crate::i18n::{fill, tr};
 use crate::os;
 use crate::store::{self, Storage};
@@ -84,7 +84,7 @@ pub fn unlock(archives: &[PathBuf], password: &str, progress: &Progress, storage
         }
     }
     if progress.cancelled() {
-        unlocked.created.iter().for_each(|path| scrap(path, storage));
+        unlocked.created.iter().for_each(|path| storage.discard(path));
         bail!(tr().stopped);
     }
     match error {
@@ -171,43 +171,6 @@ fn decoder<'a>(codec: Codec, source: impl Read + 'a) -> Result<Box<dyn Read + 'a
     })
 }
 
-struct Gauge<'a> {
-    progress: &'a Progress,
-    start: f32,
-    span: f32,
-    total: u64,
-    done: u64,
-}
-
-impl<'a> Gauge<'a> {
-    fn new(progress: &'a Progress, index: usize, count: usize) -> Self {
-        let count = count.max(1) as f32;
-        Self { progress, start: index as f32 / count, span: 1. / count, total: 0, done: 0 }
-    }
-
-    fn advance(&mut self, bytes: u64) {
-        self.done += bytes;
-        if self.total > 0 {
-            let part = self.done.min(self.total) as f32 / self.total as f32;
-            let fraction = self.start + self.span * part;
-            self.progress.update(|stage| stage.fraction = Some(fraction));
-        }
-    }
-}
-
-struct Counted<'a, 'b, R> {
-    inner: R,
-    gauge: &'b mut Gauge<'a>,
-}
-
-impl<R: Read> Read for Counted<'_, '_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        self.gauge.advance(read as u64);
-        Ok(read)
-    }
-}
-
 fn counted<'a, 'b>(archive: &Path, gauge: &'b mut Gauge<'a>) -> Result<BufReader<Counted<'a, 'b, fs::File>>> {
     let file = fs::File::open(archive)?;
     gauge.total = file.metadata()?.len();
@@ -232,7 +195,7 @@ impl Place<'_> {
 
     fn discard(&self) {
         if let Some(folder) = &self.folder {
-            scrap(folder, self.storage);
+            self.storage.discard(folder);
         }
     }
 }
@@ -271,16 +234,6 @@ fn settle(folder: PathBuf) -> Result<PathBuf> {
     fs::rename(staging.join(&name), &target)?;
     fs::remove_dir(&staging)?;
     Ok(target)
-}
-
-fn scrap(path: &Path, storage: &Storage) {
-    if storage.owned(path) {
-        return storage.release(path);
-    }
-    let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
-    if let Err(error) = removed {
-        log::warn!("Couldn't remove {}: {error}", path.display());
-    }
 }
 
 fn inside(root: &Path, name: &str) -> Option<PathBuf> {
@@ -335,15 +288,10 @@ fn write(source: &mut dyn Read, target: &Path, progress: &Progress) -> Result<()
 
 fn single(archive: &Path, codec: Codec, gauge: &mut Gauge, storage: &Storage) -> Result<PathBuf> {
     let progress = gauge.progress;
-    let target = output(archive, &stem(archive), storage)?;
-    let written = counted(archive, gauge)
-        .and_then(|source| decoder(codec, source))
-        .and_then(|mut source| write(&mut source, &target, progress).map_err(|spill| spill.error().into()));
-    if let Err(error) = written {
-        scrap(&target, storage);
-        return Err(error);
-    }
-    Ok(target)
+    output(archive, &stem(archive), storage, |target| {
+        let mut source = decoder(codec, counted(archive, gauge)?)?;
+        write(&mut source, target, progress).map_err(|spill| spill.error().into())
+    })
 }
 
 fn tar(source: impl Read, place: &mut Place, progress: &Progress) -> Result<Access> {

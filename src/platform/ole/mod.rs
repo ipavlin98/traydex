@@ -84,6 +84,24 @@ unsafe fn global_bytes(handle: HGLOBAL) -> Option<Vec<u8>> {
     }
 }
 
+fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+    unsafe {
+        let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1))?;
+        let ptr = GlobalLock(handle);
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(handle));
+            return Err(windows::core::Error::from_thread());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as _, bytes.len());
+        let _ = GlobalUnlock(handle);
+        Ok(STGMEDIUM {
+            tymed: TYMED_HGLOBAL.0 as u32,
+            u: STGMEDIUM_0 { hGlobal: handle },
+            pUnkForRelease: std::mem::ManuallyDrop::new(None),
+        })
+    }
+}
+
 fn bytes(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
     unsafe {
         let mut medium = data.GetData(&format(cf, TYMED_HGLOBAL.0 as u32)).ok()?;

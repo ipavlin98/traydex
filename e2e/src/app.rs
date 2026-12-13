@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 pub const TITLE: &str = "Traydex Test";
@@ -18,7 +18,6 @@ const QUIT: u32 = WM_APP + 5;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Item {
-    pub id: String,
     pub kind: String,
     pub path: PathBuf,
     pub text: Option<String>,
@@ -51,6 +50,18 @@ pub struct App {
     pub pid: u32,
     child: Child,
     data: PathBuf,
+}
+
+pub fn saved_paths_in(data: &Path) -> Vec<PathBuf> {
+    fs::read(data.join("shelf.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|saved| {
+            saved["items"]
+                .as_array()
+                .map(|items| items.iter().filter_map(|item| item["path"].as_str().map(PathBuf::from)).collect())
+        })
+        .unwrap_or_default()
 }
 
 pub fn relay_of(pid: u32) -> Option<HWND> {
@@ -140,13 +151,7 @@ impl App {
     }
 
     pub fn saved_paths(&self) -> Vec<PathBuf> {
-        self.saved()
-            .and_then(|saved| {
-                saved["items"]
-                    .as_array()
-                    .map(|items| items.iter().filter_map(|item| item["path"].as_str().map(PathBuf::from)).collect())
-            })
-            .unwrap_or_default()
+        saved_paths_in(&self.data)
     }
 
     fn mark(&self, diag: &Diag, mark: &str) -> Result<(i32, i32)> {
@@ -168,10 +173,8 @@ impl App {
     }
 
     pub fn point(&self, diag: &Diag, mark: &str) -> Result<POINT> {
-        let panel = self.panel().context("panel not found")?;
-        let origin = win::client(panel);
-        let (x, y) = self.mark(diag, mark)?;
-        Ok(POINT { x: origin.left + x, y: origin.top + y })
+        let [left, top, right, bottom] = self.rect(diag, mark)?;
+        Ok(win::center(RECT { left, top, right, bottom }))
     }
 
     pub fn post_click(&self, mark: &str) -> Result<()> {

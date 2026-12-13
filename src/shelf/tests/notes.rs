@@ -1,11 +1,7 @@
 use super::*;
 
-fn note_area(h: &mut Harness) -> Entity<TextArea> {
-    h.read(|shelf| shelf.preview().and_then(|preview| preview.note.as_ref()).expect("note").area.clone())
-}
-
 fn focus_note(h: &mut Harness) {
-    let area = note_area(h);
+    let area = h.note_area();
     h.act(|_, window, cx| area.update(cx, |input, cx| input.focus(window, cx)));
 }
 
@@ -55,7 +51,7 @@ fn empty_shelf_creates_a_note_from_its_button(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     click(&mut h, "empty-note");
     assert!(h.read(|shelf| shelf.page() == Page::Preview && shelf.store.items().len() == 1));
-    let area = note_area(&mut h);
+    let area = h.note_area();
     assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
 }
 
@@ -117,7 +113,7 @@ fn note_title_is_edited_in_place_by_a_click_or_f2(cx: &mut TestAppContext) {
     h.elapse(Duration::from_secs(1));
     assert_eq!(h.saved().items()[0].title, "Список дел");
     assert!(h.read(|shelf| shelf.page() == Page::Preview));
-    let area = note_area(&mut h);
+    let area = h.note_area();
     assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
     h.keys("f2");
     h.cx.simulate_input("Дела");
@@ -133,11 +129,12 @@ fn note_title_is_edited_in_place_by_a_click_or_f2(cx: &mut TestAppContext) {
     assert_eq!(title_shown(&mut h), (String::new(), "заметка дня".to_string()));
     h.keys("escape");
     assert_eq!(h.saved().items()[0].title, "заметка дня");
+    h.keys("ctrl-n");
+    assert_eq!(title_shown(&mut h), (String::new(), tr().new_note.to_string()));
 }
 
 fn hover_title(h: &mut Harness, id: &ItemId) -> bool {
-    let mark = format!("item-title:{id}");
-    let position = h.cx.debug_bounds(Box::leak(mark.into_boxed_str())).expect("item title").center();
+    let position = h.center(&format!("item-title:{id}"));
     h.cx.simulate_mouse_move(position, None, Modifiers::default());
     h.elapse(Duration::from_millis(600));
     h.cx.debug_bounds("hint").is_some()
@@ -177,10 +174,7 @@ fn note_title_selection_follows_the_mouse_past_the_field_edge(cx: &mut TestAppCo
     let bounds = h.cx.debug_bounds("note-title").expect("note-title");
     let start = point(bounds.left() + px(60.), bounds.center().y);
     let outside = point(bounds.left() - px(30.), bounds.center().y);
-    h.cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
-    h.cx.simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::default());
-    h.cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
-    h.settle();
+    h.drag_mouse(start, outside);
     let title = h.read(|shelf| shelf.preview().and_then(|preview| preview.note.as_ref()).expect("note").title.clone());
     let selected = title.update_in(h.cx, |title, window, cx| title.selected_text_range(false, window, cx));
     let selected = selected.expect("selection");
@@ -194,22 +188,6 @@ fn title_shown(h: &mut Harness) -> (String, String) {
 }
 
 #[gpui::test]
-fn automatic_note_title_is_a_placeholder_that_follows_the_text(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["Купить хлеб"]));
-    let id = h.ids().remove(0);
-    h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
-    assert_eq!(title_shown(&mut h), (String::new(), "Купить хлеб".to_string()));
-    focus_note(&mut h);
-    h.keys("ctrl-end");
-    h.cx.simulate_input(" и молоко");
-    assert_eq!(title_shown(&mut h), (String::new(), "Купить хлеб и молоко".to_string()));
-    h.keys("escape");
-    assert_eq!(h.saved().items()[0].title, "Купить хлеб и молоко");
-    h.keys("ctrl-n");
-    assert_eq!(title_shown(&mut h), (String::new(), tr().new_note.to_string()));
-}
-
-#[gpui::test]
 fn tab_switches_focus_between_note_title_and_text(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["текст"]));
     let id = h.ids().remove(0);
@@ -218,7 +196,7 @@ fn tab_switches_focus_between_note_title_and_text(cx: &mut TestAppContext) {
     h.keys("tab");
     assert!(note_title(&mut h).0);
     h.keys("tab");
-    let area = note_area(&mut h);
+    let area = h.note_area();
     assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
     h.keys("shift-tab");
     assert!(note_title(&mut h).0);
@@ -234,7 +212,7 @@ fn notes_have_their_own_tab_and_stay_out_of_all_and_text(cx: &mut TestAppContext
     assert_eq!(h.titles(), ["текст"]);
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
     assert_eq!(h.titles(), ["заметка"]);
-    h.act(|shelf, _, cx| shelf.toggle_separate_notes(cx));
+    h.configure(|s| s.separate_notes = false);
     assert!(!h.saved().settings().separate_notes);
     h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
     assert_eq!(h.titles(), ["заметка", "текст"]);
@@ -246,13 +224,10 @@ fn notes_have_their_own_tab_and_stay_out_of_all_and_text(cx: &mut TestAppContext
 fn whole_shelf_actions_leave_separate_notes_alone(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, note_and_texts("заметка", &["текст"]));
     let ids = h.ids();
-    h.act(|shelf, _, cx| {
-        shelf.press_all(&mouse_down(point(px(0.), px(0.)), 1));
-        shelf.track(&mouse_move(point(px(0.), px(40.)), Some(MouseButton::Left)), cx);
-    });
+    h.start_drag_all(point(px(0.), px(0.)));
     assert_eq!(h.fake.calls().last(), Some(&Call::Drag(vec![ids[1].clone()])));
     h.keys("ctrl-c");
-    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("текст"));
+    assert_eq!(h.clipboard().as_deref(), Some("текст"));
     h.keys("ctrl-delete enter");
     assert_eq!(h.saved().items().iter().map(|item| item.id.clone()).collect::<Vec<_>>(), [ids[0].clone()]);
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
@@ -267,7 +242,7 @@ fn empty_notes_tab_creates_the_first_note(cx: &mut TestAppContext) {
     click(&mut h, "first-note");
     let key = h.previewed().expect("a new note is open");
     assert!(h.read(|shelf| shelf.store.items().iter().any(|item| item.id == key && item.kind == Kind::Note)));
-    let area = note_area(&mut h);
+    let area = h.note_area();
     assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
 }
 
@@ -279,7 +254,7 @@ fn new_note_opens_where_notes_are_shown(cx: &mut TestAppContext) {
     h.cx.simulate_input("x");
     h.keys("escape");
     h.act(|shelf, _, cx| {
-        shelf.toggle_separate_notes(cx);
+        shelf.update_settings(|s| s.separate_notes = false, cx);
         shelf.set_filter(Filter::All, cx);
     });
     h.keys("ctrl-n");

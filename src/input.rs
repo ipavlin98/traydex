@@ -241,19 +241,22 @@ impl TextInput {
         let selected = self.edit.selected();
         let end = self.text().len();
         let words = control && !self.secret;
+        let travel = |this: &mut Self, offset: usize, cx: &mut Context<Self>| {
+            if shift { this.select_to(offset, cx) } else { this.move_to(offset, cx) }
+        };
         match keys.key.as_str() {
             "backspace" => self.erase(false, words, cx),
             "delete" => self.erase(true, words, cx),
-            "left" if shift => self.select_to(step(self.text(), cursor, false, words), cx),
-            "right" if shift => self.select_to(step(self.text(), cursor, true, words), cx),
-            "home" if shift => self.select_to(0, cx),
-            "end" if shift => self.select_to(end, cx),
-            "left" if selected.is_empty() || words => self.move_to(step(self.text(), cursor, false, words), cx),
+            "left" if shift || selected.is_empty() || words => {
+                travel(self, step(self.text(), cursor, false, words), cx)
+            }
             "left" => self.move_to(selected.start, cx),
-            "right" if selected.is_empty() || words => self.move_to(step(self.text(), cursor, true, words), cx),
+            "right" if shift || selected.is_empty() || words => {
+                travel(self, step(self.text(), cursor, true, words), cx)
+            }
             "right" => self.move_to(selected.end, cx),
-            "home" => self.move_to(0, cx),
-            "end" => self.move_to(end, cx),
+            "home" => travel(self, 0, cx),
+            "end" => travel(self, end, cx),
             "a" if control => self.select_all(cx),
             "z" if control && shift => self.restore(true, cx),
             "z" if control => self.restore(false, cx),

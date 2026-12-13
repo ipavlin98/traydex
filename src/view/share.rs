@@ -200,7 +200,7 @@ impl Shelf {
                     .child(tr().phone_firewall),
             )
             .child(
-                text_button(t, "share-stop", tr().phone_stop, Look::Plain)
+                text_button(t, "share-stop", tr().stop, Look::Plain)
                     .marked("share-stop")
                     .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.stop_share(cx))),
             )

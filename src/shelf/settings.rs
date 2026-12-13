@@ -1,7 +1,7 @@
 use super::{Page, Screen, Shelf};
 use crate::i18n::{self, Language, fill, tr};
 use crate::keys::{Command, Scope, Shortcut};
-use crate::store::{self, Brand, Corner, Preference, Settings, ShakeLevel, TileInput, TileOutput};
+use crate::store::{self, Preference, Settings};
 use crate::theme::ThemeColors;
 use gpui::*;
 use std::time::Duration;
@@ -65,7 +65,8 @@ impl Shelf {
         &self.recorder
     }
 
-    pub(super) fn update_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+    pub(crate) fn update_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        self.menu.close();
         let old = self.store.settings().clone();
         change(self.store.settings_mut());
         self.sync_settings(Some(&old), cx);
@@ -97,6 +98,9 @@ impl Shelf {
         }
         if differs(old, &new, |s| s.scale) {
             self.fit(cx);
+        }
+        if differs(old, &new, |s| s.separate_notes) {
+            self.selection.reset();
         }
         if differs(old, &new, |s| s.interface_animations) {
             self.apply_motion(cx);
@@ -149,7 +153,7 @@ impl Shelf {
         self.after_update(
             move |desktop| {
                 desktop.resize(width, height);
-                desktop.reset_position();
+                desktop.place(None);
             },
             cx,
         );
@@ -170,33 +174,7 @@ impl Shelf {
             self.themes.close();
             return self.recolor(|colors| *colors = ThemeColors::default(), cx);
         }
-        if preference == Preference::SeparateNotes {
-            self.selection.reset();
-        }
         self.update_settings(|settings| settings.restore(preference), cx);
-    }
-
-    pub fn set_transparency(&mut self, transparency: u8, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.transparency = transparency, cx);
-    }
-
-    pub fn set_scale(&mut self, scale: u16, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.scale = scale, cx);
-    }
-
-    pub fn toggle_blur(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(Settings::toggle_blur, cx);
-    }
-
-    pub fn toggle_window_animations(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.window_animations = !settings.window_animations, cx);
-    }
-
-    #[allow(dead_code, reason = "the interface animation setting is hidden for now")]
-    pub fn toggle_interface_animations(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.interface_animations = !settings.interface_animations, cx);
     }
 
     pub(super) fn apply_motion(&self, cx: &mut Context<Self>) {
@@ -223,51 +201,6 @@ impl Shelf {
         cx.notify();
     }
 
-    pub fn toggle_automatic(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.automatic = !settings.automatic, cx);
-    }
-
-    pub fn toggle_double_click_preview(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.double_click_preview = !settings.double_click_preview, cx);
-    }
-
-    pub fn toggle_tray_icon(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.tray_icon = !settings.tray_icon, cx);
-    }
-
-    pub fn toggle_check_updates(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.check_updates = !settings.check_updates, cx);
-    }
-
-    pub fn toggle_recycle(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.recycle = !settings.recycle, cx);
-    }
-
-    pub fn toggle_separate_notes(&mut self, cx: &mut Context<Self>) {
-        self.selection.reset();
-        self.update_settings(|settings| settings.separate_notes = !settings.separate_notes, cx);
-    }
-
-    pub fn set_shake(&mut self, level: ShakeLevel, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.set_shake(level), cx);
-    }
-
-    pub fn set_corner(&mut self, corner: Option<Corner>, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.corner = corner, cx);
-    }
-
-    pub fn toggle_corner_drag(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(Settings::toggle_corner_drag, cx);
-    }
-
-    pub fn toggle_near_cursor(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(Settings::toggle_near_cursor, cx);
-    }
-
-    pub fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.autostart = !settings.autostart, cx);
-    }
-
     fn register_menu(&mut self, enabled: bool, cx: &mut Context<Self>) -> bool {
         match self.desktop.set_context_menu(enabled, tr().context_menu_verb) {
             Ok(()) => true,
@@ -276,10 +209,6 @@ impl Shelf {
                 false
             }
         }
-    }
-
-    pub fn toggle_context_menu(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(|settings| settings.context_menu = !settings.context_menu, cx);
     }
 
     pub fn toggle_pinned(&mut self, cx: &mut Context<Self>) {
@@ -305,7 +234,7 @@ impl Shelf {
 
     pub fn reset_position(&mut self, cx: &mut Context<Self>) {
         self.store.settings_mut().position = None;
-        self.after_update(|desktop| desktop.reset_position(), cx);
+        self.after_update(|desktop| desktop.place(None), cx);
     }
 
     pub fn reset_size(&mut self, cx: &mut Context<Self>) {
@@ -323,26 +252,6 @@ impl Shelf {
         }
         self.store.settings_mut().size = Some((width, height));
         self.after_update(move |desktop| desktop.resize(width, height), cx);
-    }
-
-    pub fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.language = Some(language), cx);
-    }
-
-    pub fn set_tile_input(&mut self, input: TileInput, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.tile_input = input, cx);
-    }
-
-    pub fn set_tile_output(&mut self, output: TileOutput, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.tile_output = output, cx);
-    }
-
-    pub fn set_brand(&mut self, brand: Brand, cx: &mut Context<Self>) {
-        self.menu.close();
-        self.update_settings(|settings| settings.brand = brand, cx);
     }
 
     pub fn toggle_menu(&mut self, menu: Dropdown, cx: &mut Context<Self>) {

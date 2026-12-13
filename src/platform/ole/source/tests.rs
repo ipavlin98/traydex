@@ -14,12 +14,7 @@ fn query(data: &IDataObject, cf: u16) -> HRESULT {
 }
 
 fn get(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
-    unsafe {
-        let mut medium = data.GetData(&format(cf, TYMED_HGLOBAL.0 as u32)).ok()?;
-        let bytes = global_bytes(medium.u.hGlobal);
-        ReleaseStgMedium(&mut medium);
-        bytes
-    }
+    crate::platform::ole::bytes(data, cf)
 }
 
 fn listed(data: &IDataObject) -> Vec<u16> {
@@ -131,15 +126,7 @@ fn shell_can_attach_its_own_formats() {
     let data = object(vec![item(Kind::File, "a", sandbox.file("a.txt", "x"), None)]);
     let custom = crate::platform::ole::registered(windows::core::w!("Traydex.Test.Format"));
     let set = |bytes: &[u8]| unsafe {
-        let handle = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).expect("alloc");
-        let ptr = GlobalLock(handle);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
-        let _ = GlobalUnlock(handle);
-        let medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: handle },
-            pUnkForRelease: std::mem::ManuallyDrop::new(None),
-        };
+        let medium = crate::platform::ole::medium_from_bytes(bytes).expect("medium");
         data.SetData(&format(custom, TYMED_HGLOBAL.0 as u32), &medium, true).expect("set");
     };
     set(b"first");

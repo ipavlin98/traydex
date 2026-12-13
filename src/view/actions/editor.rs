@@ -96,7 +96,7 @@ impl Shelf {
                     .flex()
                     .flex_col()
                     .gap(rem(space::XL))
-                    .child(self.path_row(t, tr().add_folder, tile, path(), text_width, cx))
+                    .child(self.path_row(t, tr().folder, tile, path(), text_width, cx))
                     .child(options(
                         t,
                         tr().mode,
@@ -154,18 +154,21 @@ impl Shelf {
         })
     }
 
-    fn icon_only_row(t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
+    fn switch_row(mark: impl Into<SharedString>, label: impl Into<SharedString>, control: Stateful<Div>) -> Div {
         div()
-            .marked("icon-only")
+            .marked(mark)
             .flex()
             .items_center()
             .justify_between()
             .gap(rem(space::APART))
-            .child(div().flex_1().min_w_0().truncate().child(tr().icon_only))
-            .child(
-                switch(t, "icon-only", on)
-                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_icon_only(tile, !on, cx))),
-            )
+            .child(div().flex_1().min_w_0().truncate().child(label.into()))
+            .child(control)
+    }
+
+    fn icon_only_row(t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
+        let control = switch(t, "icon-only", on)
+            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_icon_only(tile, !on, cx)));
+        Self::switch_row("icon-only", tr().icon_only, control)
     }
 
     fn setting_input(&self, key: &str) -> Option<Entity<TextInput>> {
@@ -224,16 +227,10 @@ impl Shelf {
         match setting.input {
             Input::Toggle => {
                 let on = custom.value(setting).as_bool().unwrap_or_default();
-                div()
-                    .marked(mark.clone())
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(space::APART))
-                    .child(div().flex_1().min_w_0().truncate().child(setting.label.clone()))
-                    .child(switch(t, mark, on).on_click(
-                        cx.safe_listener(move |shelf, _, _, cx| shelf.set_value(tile, &key, Value::Bool(!on), cx)),
-                    ))
+                let control = switch(t, mark.clone(), on).on_click(
+                    cx.safe_listener(move |shelf, _, _, cx| shelf.set_value(tile, &key, Value::Bool(!on), cx)),
+                );
+                Self::switch_row(mark, setting.label.clone(), control)
             }
             Input::File | Input::Folder => {
                 let folders = setting.input == Input::Folder;
@@ -290,19 +287,18 @@ impl Shelf {
                     text_button(t, ("install-tool", tool as usize), tr().download, Look::Plain)
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.install(tool, place.clone(), cx))),
                 ),
-                Presence::Bundled => notice(
-                    &name,
-                    leading_icon("check", t.accent_text, STATUS_MARK),
-                    fill(tr().tool_ready, tool.name()),
-                    row_button(t, ("remove-tool", tool as usize), "trash", fill(tr().tool_remove, tool.name()))
-                        .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.remove_tool(tool, cx))),
-                ),
-                Presence::System => notice(
-                    &name,
-                    leading_icon("check", t.accent_text, STATUS_MARK),
-                    fill(tr().tool_ready, tool.name()),
-                    div(),
-                ),
+                presence @ (Presence::Bundled | Presence::System) => {
+                    let remove = (presence == Presence::Bundled).then(|| {
+                        row_button(t, ("remove-tool", tool as usize), "trash", fill(tr().tool_remove, tool.name()))
+                            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.remove_tool(tool, cx)))
+                    });
+                    notice(
+                        &name,
+                        leading_icon("check", t.accent_text, STATUS_MARK),
+                        fill(tr().tool_ready, tool.name()),
+                        div().children(remove),
+                    )
+                }
             }
         };
         labelled(t, tool.name()).marked(name).child(div().min_h(rem(size::CONTROL)).flex().items_center().child(status))

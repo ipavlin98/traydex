@@ -12,7 +12,7 @@ fn job_progress_redraws_only_when_the_shown_percent_changes(cx: &mut TestAppCont
     let _watch = h.cx.update(|_, cx| cx.observe(&jobs, move |_, _| counter.set(counter.get() + 1)));
     h.elapse(Duration::from_secs(1));
     assert_eq!(redraws.get(), 0, "a job without new progress keeps the window as it is");
-    progress.update(|stage| stage.fraction = Some(0.5));
+    progress.set_fraction(0.5);
     h.elapse(Duration::from_secs(1));
     assert_eq!(redraws.get(), 1);
 }
@@ -26,13 +26,13 @@ fn parallel_jobs_show_progress_only_when_every_job_knows_it(cx: &mut TestAppCont
         })
     };
     let (first, second) = (start(), start());
-    first.update(|stage| stage.fraction = Some(0.25));
+    first.set_fraction(0.25);
     assert_eq!(
         h.read_cx(|shelf, cx| shelf.jobs.read(cx).fraction()),
         None,
         "a job with unknown progress keeps the spinner"
     );
-    second.update(|stage| stage.fraction = Some(0.75));
+    second.set_fraction(0.75);
     assert_eq!(h.read_cx(|shelf, cx| shelf.jobs.read(cx).fraction()), Some(0.5));
 }
 
@@ -48,10 +48,10 @@ fn progress_that_would_show_100_percent_spins_instead(cx: &mut TestAppContext) {
             (jobs.last().and_then(|job| job.percent()), jobs.fraction())
         })
     };
-    progress.update(|stage| stage.fraction = Some(0.99));
+    progress.set_fraction(0.99);
     assert_eq!(shown(&mut h), (Some("99%".to_string()), Some(0.99)));
     for almost in [0.996, 1., 1.5] {
-        progress.update(|stage| stage.fraction = Some(almost));
+        progress.set_fraction(almost);
         assert_eq!(shown(&mut h), (None, None), "{almost} is shown as a spinner, not a frozen 100%");
     }
 }
@@ -121,14 +121,14 @@ fn video_download_uses_global_or_per_tile_destination(cx: &mut TestAppContext) {
             Ok(output(0, "", ""))
         }));
         h.act(|shelf, _, cx| {
-            shelf.set_tile_output(TileOutput::Clipboard, cx);
+            shelf.update_settings(|s| s.tile_output = TileOutput::Clipboard, cx);
             shelf.set_destination(tile, choice, cx);
             shelf.perform(tile, Payload::Text("https://youtu.be/abc".into()), cx);
         });
         h.cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
         h.act(|shelf, _, cx| shelf.download_media(cx));
         assert_eq!(h.titles().len(), if shelf { 2 } else { 0 });
-        let text = h.cx.read_from_clipboard().and_then(|item| item.text()).expect("clipboard");
+        let text = h.clipboard().expect("clipboard");
         if copy {
             let paths: Vec<_> = text.lines().map(Path::new).collect();
             assert_eq!(paths.len(), 2);
@@ -144,25 +144,12 @@ fn video_download_uses_global_or_per_tile_destination(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn video_tile_needs_every_tool_and_offers_each_download(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, window, cx| {
-        shelf.toggle_action(Action::new(actions::Kind::Ytdlp(actions::Fetch::default())), None, window, cx)
-    });
-    assert!(h.read(|shelf| shelf.page() == Page::Edit), "a tile without its tools opens for setup");
-    h.cx.update(|window, _| window.refresh());
-    h.cx.run_until_parked();
-    for tool in [Tool::YtDlp, Tool::Ffmpeg, Tool::Deno] {
-        assert!(h.cx.debug_bounds(interned(&format!("tool:{}", tool.name()))).is_some(), "{} is offered", tool.name());
-    }
-}
-
-#[gpui::test]
 fn a_tool_button_stays_beside_its_status_and_moves_under_the_text_when_it_does_not_fit(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, window, cx| {
         shelf.toggle_action(Action::new(actions::Kind::Ytdlp(actions::Fetch::default())), None, window, cx)
     });
+    assert!(h.read(|shelf| shelf.page() == Page::Edit), "a tile without its tools opens for setup");
     let row = format!("tool:{}", Tool::YtDlp.name());
     let (text, action) = (interned(&format!("{row}:text")), interned(&format!("{row}:action")));
     let laid_out = |h: &mut Harness, width: f32| {

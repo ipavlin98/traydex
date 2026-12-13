@@ -443,6 +443,34 @@ impl Shelf {
             .into_any_element()
     }
 
+    fn dialog_buttons(
+        &self,
+        t: Theme,
+        page: &'static str,
+        confirm: (&'static str, &'static str),
+        ready: bool,
+        run: fn(&mut Self, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let cancel = format!("{page}-cancel");
+        div()
+            .marked(format!("{page}-buttons"))
+            .flex_shrink_0()
+            .flex()
+            .justify_between()
+            .gap(rem(space::M))
+            .child(
+                text_button(t, SharedString::from(cancel.clone()), tr().cancel, Look::Plain)
+                    .marked(cancel)
+                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx))),
+            )
+            .child(
+                text_button(t, confirm.0, confirm.1, Look::primary_when(ready))
+                    .marked(confirm.0)
+                    .when(ready, |d| d.on_click(cx.safe_listener(move |shelf, _, _, cx| run(shelf, cx)))),
+            )
+    }
+
     fn animated(&self) -> bool {
         self.interface_motion()
     }

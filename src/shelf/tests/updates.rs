@@ -104,7 +104,7 @@ fn declined_update_is_not_offered_again_automatically(cx: &mut TestAppContext) {
 #[gpui::test]
 fn automatic_checks_stop_when_turned_off(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.act(|shelf, _, cx| shelf.toggle_check_updates(cx));
+    h.configure(|s| s.check_updates = false);
     assert!(!h.saved().settings().check_updates);
     answer(&h, &releases());
     h.elapse(DAY * 2);

@@ -434,15 +434,10 @@ impl Action {
             Kind::Run { program } => program.display().to_string(),
             Kind::Upload(upload) => store::host(&upload.url).into(),
             Kind::Search { url } => store::host(url).into(),
-            Kind::Hash { virustotal, .. } if self.skip_clipboard => {
-                if virustotal.trim().is_empty() {
-                    "SHA-256 · MD5".into()
-                } else {
-                    "SHA-256 · MD5 · VirusTotal".into()
-                }
+            Kind::Hash { algorithm, virustotal } => {
+                let base = if self.skip_clipboard { "SHA-256 · MD5" } else { algorithm.label() };
+                if virustotal.trim().is_empty() { base.into() } else { format!("{base} · VirusTotal") }
             }
-            Kind::Hash { algorithm, virustotal } if virustotal.trim().is_empty() => algorithm.label().into(),
-            Kind::Hash { algorithm, .. } => format!("{} · VirusTotal", algorithm.label()),
             Kind::Compress { format } => format.label().into(),
             Kind::Custom(custom) => match custom.plugin() {
                 None => return fill(tr().plugin_missing, &custom.id),

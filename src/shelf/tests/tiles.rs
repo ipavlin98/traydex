@@ -19,6 +19,7 @@ fn drop_on_tile_runs_the_action_and_adds_results(cx: &mut TestAppContext) {
     assert!(h.running() == 0);
     assert_eq!(h.titles(), ["report.zip"]);
     assert_eq!(h.saved().items().len(), 1);
+    assert_eq!(h.toast(), Some(tr().zip_ready.to_string()));
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_))));
     assert!(h.alert().is_none());
 }
@@ -47,31 +48,28 @@ fn tile_results_follow_the_default_until_explicitly_overridden(cx: &mut TestAppC
     use crate::store::TileOutput;
     let mut h = open(cx, true);
     let tile = h.tile(0);
-    h.act(|shelf, _, cx| shelf.set_tile_output(TileOutput::Clipboard, cx));
+    h.configure(|s| s.tile_output = TileOutput::Clipboard);
     assert_eq!(h.saved().settings().tile_output, TileOutput::Clipboard);
     let first = h.sandbox.file("first.txt", "data");
     h.act(|shelf, _, cx| shelf.perform(tile, Payload::Paths(vec![first]), cx));
     assert!(h.titles().is_empty());
     let path = h.sandbox.join("first.zip").display().to_string();
-    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()), Some(path.clone()));
+    assert_eq!(h.clipboard(), Some(path.clone()));
     let second = h.sandbox.file("second.txt", "data");
     h.act(|shelf, _, cx| {
         shelf.set_destination(tile, Destination::To(TileOutput::Shelf), cx);
-        shelf.set_tile_output(TileOutput::Both, cx);
+        shelf.update_settings(|s| s.tile_output = TileOutput::Both, cx);
         shelf.perform(tile, Payload::Paths(vec![second]), cx);
     });
     assert_eq!(h.titles(), ["second.zip"]);
-    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()), Some(path));
+    assert_eq!(h.clipboard(), Some(path));
     let third = h.sandbox.file("third.txt", "data");
     h.act(|shelf, _, cx| {
         shelf.set_destination(tile, Destination::Default, cx);
         shelf.perform(tile, Payload::Paths(vec![third]), cx);
     });
     assert_eq!(h.titles(), ["third.zip", "second.zip"]);
-    assert_eq!(
-        h.cx.read_from_clipboard().and_then(|item| item.text()),
-        Some(h.sandbox.join("third.zip").display().to_string())
-    );
+    assert_eq!(h.clipboard(), Some(h.sandbox.join("third.zip").display().to_string()));
 }
 
 #[gpui::test]
@@ -147,14 +145,10 @@ fn web_search_hides_unpinned_window_and_opens_browser(cx: &mut TestAppContext) {
     assert!(h.fake.state().visible);
 }
 
-fn add_phone_tile(h: &mut Harness) -> TileId {
-    add_tile(h, actions::Kind::Phone)
-}
-
 #[gpui::test]
 fn phone_tile_shows_the_link_until_the_page_is_left(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    let index = add_phone_tile(&mut h);
+    let index = add_tile(&mut h, actions::Kind::Phone);
     let file = h.sandbox.file("photo.png", png(2, 2));
     h.act(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file.clone()]), cx));
     h.render();
@@ -163,7 +157,7 @@ fn phone_tile_shows_the_link_until_the_page_is_left(cx: &mut TestAppContext) {
     assert_eq!(url.as_deref(), Some("http://192.0.2.10:8000/1"));
     assert!(h.fake.calls().contains(&Call::Serve(vec![file])));
     h.keys("ctrl-c");
-    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("http://192.0.2.10:8000/1"));
+    assert_eq!(h.clipboard().as_deref(), Some("http://192.0.2.10:8000/1"));
     h.keys("escape");
     h.render();
     assert!(h.read(|shelf| shelf.page() == Page::Shelf && shelf.share().is_none()));
@@ -173,7 +167,7 @@ fn phone_tile_shows_the_link_until_the_page_is_left(cx: &mut TestAppContext) {
 #[gpui::test]
 fn phone_link_reveals_hidden_window_and_stops_when_it_hides(cx: &mut TestAppContext) {
     let mut h = open(cx, false);
-    let index = add_phone_tile(&mut h);
+    let index = add_tile(&mut h, actions::Kind::Phone);
     h.act(|shelf, _, cx| shelf.perform(index, Payload::Text("note".into()), cx));
     assert!(h.fake.state().visible);
     assert!(h.read(|shelf| shelf.page() == Page::Share && shelf.share().is_some()));
@@ -351,10 +345,7 @@ fn dragging_a_row_puts_the_tile_in_the_place_of_the_target(cx: &mut TestAppConte
     let shown: Vec<String> = h.read(|shelf| shelf.tiles.actions().map(|tile| tile.action.title()).collect());
     assert_eq!(saved, shown);
     let (back, top) = (h.center("action-row:4"), h.center("action-row:0"));
-    h.cx.simulate_mouse_down(back, MouseButton::Left, Modifiers::default());
-    h.cx.simulate_mouse_move(top, Some(MouseButton::Left), Modifiers::default());
-    h.cx.simulate_mouse_up(top, MouseButton::Left, Modifiers::default());
-    h.settle();
+    h.drag_mouse(back, top);
     assert_eq!(h.order(), [before[4], before[1], before[2], before[0], before[3], before[5]]);
 }
 
@@ -366,17 +357,11 @@ fn dropping_a_row_on_itself_or_outside_the_list_keeps_the_order(cx: &mut TestApp
     h.settle();
     let before = h.order();
     let from = h.center("action-row:1");
-    h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
-    h.cx.simulate_mouse_move(point(from.x + px(30.), from.y), Some(MouseButton::Left), Modifiers::default());
-    h.cx.simulate_mouse_up(point(from.x + px(30.), from.y), MouseButton::Left, Modifiers::default());
-    h.settle();
+    h.drag_mouse(from, point(from.x + px(30.), from.y));
     assert_eq!(h.order(), before);
     assert!(h.read(|shelf| shelf.page() == Page::Actions), "a drag does not open the editor");
     let chip = h.center("chip:add-zip");
-    h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
-    h.cx.simulate_mouse_move(chip, Some(MouseButton::Left), Modifiers::default());
-    h.cx.simulate_mouse_up(chip, MouseButton::Left, Modifiers::default());
-    h.settle();
+    h.drag_mouse(from, chip);
     assert_eq!(h.order(), before);
     assert_eq!(h.read(|shelf| shelf.tiles.iter().count()), before.len(), "dropping on a chip neither adds nor removes");
 }

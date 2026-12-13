@@ -8,7 +8,9 @@ use crate::design::{glyph, line, radius, rem, size, space, text};
 use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
-use crate::store::{Brand, Corner, Lock, Preference, SCALES, ShakeLevel, TRANSPARENCIES, TileInput, TileOutput};
+use crate::store::{
+    Brand, Corner, Lock, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput, TileOutput,
+};
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 use std::path::Path;
@@ -33,7 +35,17 @@ struct Picker<T: 'static> {
     pick: fn(&mut Shelf, T, &mut Context<Shelf>),
 }
 
-impl<T> Picker<T> {
+impl<T: 'static> Picker<T> {
+    fn of(
+        menu: Dropdown,
+        current: T,
+        options: Vec<T>,
+        label: fn(&T) -> SharedString,
+        pick: fn(&mut Shelf, T, &mut Context<Shelf>),
+    ) -> Self {
+        Self { menu, current, options, label, font: None, pick }
+    }
+
     fn text(&self, value: &T) -> Div {
         div()
             .flex_1()
@@ -181,44 +193,46 @@ impl Shelf {
                 )
             })
             .child(
-                text_button(t, "themes-folder", tr().open_button, Look::Plain)
+                text_button(t, "themes-folder", tr().open, Look::Plain)
                     .marked("themes-folder")
                     .on_click(cx.safe_listener(|shelf, _, _, _| shelf.open_themes())),
             )
     }
 
-    fn transparency_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::Transparency,
-            current: self.store().settings().transparency,
-            options: TRANSPARENCIES.to_vec(),
-            label: |percent| if *percent == 0 { tr().transparency_off.into() } else { format!("{percent}%").into() },
-            font: None,
-            pick: Self::set_transparency,
-        };
-        self.dropdown(t, picker, window, cx)
-    }
-
     fn corner_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let options = vec![
-            (None, None, tr().corner_off, false),
+            (None, None, tr().off, false),
             (Some(Corner::TopLeft), Some("corner-top-left"), tr().corner_top_left, true),
             (Some(Corner::TopRight), Some("corner-top-right"), tr().corner_top_right, true),
             (Some(Corner::BottomLeft), Some("corner-bottom-left"), tr().corner_bottom_left, true),
             (Some(Corner::BottomRight), Some("corner-bottom-right"), tr().corner_bottom_right, true),
         ];
-        self.segmented(t, "corner", self.store().settings().corner, options, Self::set_corner, cx)
+        self.segmented(
+            t,
+            "corner",
+            self.store().settings().corner,
+            options,
+            |shelf, corner, cx| shelf.update_settings(|s| s.corner = corner, cx),
+            cx,
+        )
     }
 
     fn shake_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let options = vec![
-            (ShakeLevel::Off, None, tr().shake_off, false),
+            (ShakeLevel::Off, None, tr().off, false),
             (ShakeLevel::Low, None, tr().shake_low, false),
             (ShakeLevel::High, None, tr().shake_high, false),
         ];
         let settings = self.store().settings();
         let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::Off };
-        self.segmented(t, "shake", current, options, Self::set_shake, cx)
+        self.segmented(
+            t,
+            "shake",
+            current,
+            options,
+            |shelf, level, cx| shelf.update_settings(|s| s.set_shake(level), cx),
+            cx,
+        )
     }
 
     fn dropdown<T: Clone + PartialEq + 'static>(
@@ -320,66 +334,6 @@ impl Shelf {
             deferred(anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(space::XS)).child(menu))
                 .with_priority(1),
         )
-    }
-
-    fn scale_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::Scale,
-            current: self.store().settings().scale,
-            options: SCALES.to_vec(),
-            label: |scale| format!("{scale}%").into(),
-            font: None,
-            pick: Self::set_scale,
-        };
-        self.dropdown(t, picker, window, cx)
-    }
-
-    fn language_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::Language,
-            current: i18n::current(),
-            options: Language::ALL.to_vec(),
-            label: |language| language.native_name().into(),
-            font: Some(|language| ui_font(*language)),
-            pick: Self::set_language,
-        };
-        self.dropdown(t, picker, window, cx)
-    }
-
-    fn brand_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::Brand,
-            current: self.store().settings().brand,
-            options: Brand::ALL.to_vec(),
-            label: |brand| brand_label(*brand).into(),
-            font: None,
-            pick: Self::set_brand,
-        };
-        self.dropdown(t, picker, window, cx)
-    }
-
-    fn tile_input_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::TileInput,
-            current: self.store().settings().tile_input,
-            options: TileInput::ALL.to_vec(),
-            label: |input| tile_input_label(*input).into(),
-            font: None,
-            pick: Self::set_tile_input,
-        };
-        self.dropdown(t, picker, window, cx)
-    }
-
-    fn tile_output_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let picker = Picker {
-            menu: Dropdown::TileOutput,
-            current: self.store().settings().tile_output,
-            options: TileOutput::ALL.to_vec(),
-            label: |output| output_label(*output).into(),
-            font: None,
-            pick: Self::set_tile_output,
-        };
-        self.dropdown(t, picker, window, cx)
     }
 
     pub(super) fn destination_row(
@@ -491,15 +445,19 @@ impl Shelf {
             .child(field)
     }
 
-    fn setting_switch(
+    fn switch_option(
         &self,
         t: Theme,
-        id: &'static str,
-        on: bool,
-        flip: fn(&mut Self, &mut Context<Self>),
+        row: Div,
+        preference: Preference,
+        (id, on): (&'static str, bool),
+        change: fn(&mut Settings),
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        switch(t, id, on).on_click(cx.safe_listener(move |shelf, _, _, cx| flip(shelf, cx)))
+    ) -> Div {
+        let on = on && self.store().settings().unlocked(preference);
+        let control =
+            switch(t, id, on).on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
+        self.option(t, row, preference, control, cx)
     }
 
     fn option(
@@ -540,19 +498,53 @@ impl Shelf {
         )
     }
 
-    fn reset_button(
+    fn reset_row(
         &self,
         t: Theme,
+        row: Div,
         id: &'static str,
         look: Look,
         reset: fn(&mut Self, &mut Context<Self>),
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        text_button(t, id, tr().reset, look).on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, cx)))
+    ) -> Div {
+        row.child(
+            text_button(t, id, tr().reset, look).on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, cx))),
+        )
     }
 
     fn appearance_section(&self, t: Theme, query: Finder, window: &Window, cx: &mut Context<Self>) -> Div {
-        let settings = self.store().settings();
+        let s = self.store().settings();
+        let transparency = Picker::of(
+            Dropdown::Transparency,
+            s.transparency,
+            TRANSPARENCIES.to_vec(),
+            |percent| if *percent == 0 { tr().off.into() } else { format!("{percent}%").into() },
+            |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
+        );
+        let brand = Picker::of(
+            Dropdown::Brand,
+            s.brand,
+            Brand::ALL.to_vec(),
+            |brand| brand_label(*brand).into(),
+            |shelf, value, cx| shelf.update_settings(|s| s.brand = value, cx),
+        );
+        let scale = Picker::of(
+            Dropdown::Scale,
+            s.scale,
+            SCALES.to_vec(),
+            |scale| format!("{scale}%").into(),
+            |shelf, value, cx| shelf.update_settings(|s| s.scale = value, cx),
+        );
+        let language = Picker {
+            font: Some(|language| ui_font(*language)),
+            ..Picker::of(
+                Dropdown::Language,
+                i18n::current(),
+                Language::ALL.to_vec(),
+                |language| language.native_name().into(),
+                |shelf, value, cx| shelf.update_settings(|s| s.language = Some(value), cx),
+            )
+        };
         section(t, tr().section_appearance)
             .child(self.option(
                 t,
@@ -567,75 +559,71 @@ impl Shelf {
                 t,
                 setting(t, query, tr().transparency, None),
                 Preference::Transparency,
-                self.transparency_picker(t, window, cx),
+                self.dropdown(t, transparency, window, cx),
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().blur, Some(tr().blur_hint)),
                 Preference::Blur,
-                self.setting_switch(
-                    t,
-                    "blur",
-                    settings.blur && settings.unlocked(Preference::Blur),
-                    Self::toggle_blur,
-                    cx,
-                ),
+                ("blur", s.blur),
+                Settings::toggle_blur,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().window_animations, Some(tr().window_animations_hint)),
                 Preference::WindowAnimations,
-                self.setting_switch(
-                    t,
-                    "window-animations",
-                    settings.window_animations,
-                    Self::toggle_window_animations,
-                    cx,
-                ),
+                ("window-animations", s.window_animations),
+                |s| s.window_animations = !s.window_animations,
                 cx,
             ))
-            // .child(setting(t, query, tr().interface_animations, Some(tr().interface_animations_hint)).child(
-            //     self.setting_switch(
-            //         t,
-            //         "interface-animations",
-            //         settings.interface_animations,
-            //         Self::toggle_interface_animations,
-            //         cx,
-            //     ),
-            // ))
             .child(self.option(
                 t,
                 setting(t, query, tr().brand, None),
                 Preference::Brand,
-                self.brand_picker(t, window, cx),
+                self.dropdown(t, brand, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
                 setting(t, query, tr().scale, None),
                 Preference::Scale,
-                self.scale_picker(t, window, cx),
+                self.dropdown(t, scale, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
                 setting(t, query, tr().language, None),
                 Preference::Language,
-                self.language_picker(t, window, cx),
+                self.dropdown(t, language, window, cx),
                 cx,
             ))
     }
 
     fn behavior_section(&self, t: Theme, query: Finder, window: &Window, cx: &mut Context<Self>) -> Div {
-        let settings = self.store().settings();
+        let s = self.store().settings();
+        let tile_input = Picker::of(
+            Dropdown::TileInput,
+            s.tile_input,
+            TileInput::ALL.to_vec(),
+            |input| tile_input_label(*input).into(),
+            |shelf, value, cx| shelf.update_settings(|s| s.tile_input = value, cx),
+        );
+        let tile_output = Picker::of(
+            Dropdown::TileOutput,
+            s.tile_output,
+            TileOutput::ALL.to_vec(),
+            |output| output_label(*output).into(),
+            |shelf, value, cx| shelf.update_settings(|s| s.tile_output = value, cx),
+        );
         section(t, tr().section_behavior)
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().auto_show, Some(tr().auto_show_hint)),
                 Preference::Automatic,
-                self.setting_switch(t, "automatic", settings.automatic, Self::toggle_automatic, cx),
+                ("automatic", s.automatic),
+                |s| s.automatic = !s.automatic,
                 cx,
             ))
             .child(self.option(
@@ -652,99 +640,90 @@ impl Shelf {
                 self.corner_picker(t, cx),
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().corner_drag, Some(tr().corner_drag_hint)),
                 Preference::CornerDrag,
-                self.setting_switch(
-                    t,
-                    "corner-drag",
-                    settings.corner_drag && settings.unlocked(Preference::CornerDrag),
-                    Self::toggle_corner_drag,
-                    cx,
-                ),
+                ("corner-drag", s.corner_drag),
+                Settings::toggle_corner_drag,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().near_cursor, Some(tr().near_cursor_hint)),
                 Preference::NearCursor,
-                self.setting_switch(
-                    t,
-                    "near-cursor",
-                    settings.near_cursor && settings.unlocked(Preference::NearCursor),
-                    Self::toggle_near_cursor,
-                    cx,
-                ),
+                ("near-cursor", s.near_cursor),
+                Settings::toggle_near_cursor,
                 cx,
             ))
             .child(self.option(
                 t,
                 setting(t, query, tr().tile_input, Some(tr().tile_input_hint)),
                 Preference::TileInput,
-                self.tile_input_picker(t, window, cx),
+                self.dropdown(t, tile_input, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
                 setting(t, query, tr().tile_output, Some(tr().tile_output_hint)),
                 Preference::TileOutput,
-                self.tile_output_picker(t, window, cx),
+                self.dropdown(t, tile_output, window, cx),
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().autostart, Some(tr().autostart_hint)),
                 Preference::Autostart,
-                self.setting_switch(t, "autostart", settings.autostart, Self::toggle_autostart, cx),
+                ("autostart", s.autostart),
+                |s| s.autostart = !s.autostart,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().tray_icon, Some(tr().tray_icon_hint)),
                 Preference::TrayIcon,
-                self.setting_switch(t, "tray-icon", settings.tray_icon, Self::toggle_tray_icon, cx),
+                ("tray-icon", s.tray_icon),
+                |s| s.tray_icon = !s.tray_icon,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().context_menu, Some(tr().context_menu_hint)),
                 Preference::ContextMenu,
-                self.setting_switch(t, "context-menu", settings.context_menu, Self::toggle_context_menu, cx),
+                ("context-menu", s.context_menu),
+                |s| s.context_menu = !s.context_menu,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().double_click_preview, Some(tr().double_click_preview_hint)),
                 Preference::DoubleClickPreview,
-                self.setting_switch(
-                    t,
-                    "double-click-preview",
-                    settings.double_click_preview,
-                    Self::toggle_double_click_preview,
-                    cx,
-                ),
+                ("double-click-preview", s.double_click_preview),
+                |s| s.double_click_preview = !s.double_click_preview,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().separate_notes, Some(tr().separate_notes_hint)),
                 Preference::SeparateNotes,
-                self.setting_switch(t, "separate-notes", settings.separate_notes, Self::toggle_separate_notes, cx),
+                ("separate-notes", s.separate_notes),
+                |s| s.separate_notes = !s.separate_notes,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().recycle, Some(tr().recycle_hint)),
                 Preference::Recycle,
-                self.setting_switch(t, "recycle", settings.recycle, Self::toggle_recycle, cx),
+                ("recycle", s.recycle),
+                |s| s.recycle = !s.recycle,
                 cx,
             ))
-            .child(self.option(
+            .child(self.switch_option(
                 t,
                 setting(t, query, tr().update_auto, Some(tr().update_auto_hint)),
                 Preference::CheckUpdates,
-                self.setting_switch(t, "check-updates-auto", settings.check_updates, Self::toggle_check_updates, cx),
+                ("check-updates-auto", s.check_updates),
+                |s| s.check_updates = !s.check_updates,
                 cx,
             ))
     }
@@ -813,34 +792,37 @@ impl Shelf {
             .child(
                 section(t, tr().section_logs).child(
                     setting(t, query, tr().logs, Some(tr().logs_hint)).child(
-                        text_button(t, "logs", tr().open_button, Look::Plain)
+                        text_button(t, "logs", tr().open, Look::Plain)
                             .on_click(cx.safe_listener(|shelf, _, _, _| shelf.open_logs())),
                     ),
                 ),
             )
             .child(
                 section(t, tr().section_reset)
-                    .child(setting(t, query, tr().position, Some(tr().position_hint)).child(self.reset_button(
+                    .child(self.reset_row(
                         t,
+                        setting(t, query, tr().position, Some(tr().position_hint)),
                         "reset-position",
                         Look::Plain,
                         Self::reset_position,
                         cx,
-                    )))
-                    .child(setting(t, query, tr().size, Some(tr().size_hint)).child(self.reset_button(
+                    ))
+                    .child(self.reset_row(
                         t,
+                        setting(t, query, tr().size, Some(tr().size_hint)),
                         "reset-size",
                         Look::Plain,
                         Self::reset_size,
                         cx,
-                    )))
-                    .child(setting(t, query, tr().reset_all, Some(tr().reset_all_hint)).child(self.reset_button(
+                    ))
+                    .child(self.reset_row(
                         t,
+                        setting(t, query, tr().reset_all, Some(tr().reset_all_hint)),
                         "reset-all",
                         Look::Danger,
                         Self::ask_reset,
                         cx,
-                    ))),
+                    )),
             )
             .child(self.version_footer(t, cx))
     }

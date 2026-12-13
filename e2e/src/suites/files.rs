@@ -1,4 +1,4 @@
-use super::dnd::{center, drag_into};
+use super::dnd::drag_into;
 use super::{Session, Spec, Suite, none, pattern, same_file, spec, write};
 use crate::app::App;
 use crate::helper::{self, Payload};
@@ -38,7 +38,7 @@ fn hidden(ctx: &Ctx, actions: serde_json::Value) -> Result<()> {
 
 fn drop_files(ctx: &Ctx, files: &[PathBuf]) -> Result<()> {
     helper::arm(Payload::Files(files.to_vec()));
-    drag_into(ctx, center(ctx.layout.helper), "tile:0")
+    drag_into(ctx, win::center(ctx.layout.helper), "tile:0")
 }
 
 fn clipboard(what: &str, timeout: Duration, ready: impl Fn(&str) -> bool) -> Result<String> {

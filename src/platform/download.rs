@@ -37,7 +37,7 @@ pub fn download(url: &str, target: &Path, progress: &Progress) -> Result<()> {
                 let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
                 log.extend_from_slice(&buffer[..read]);
                 if let Some(fraction) = percent(&log) {
-                    progress.update(|stage| stage.fraction = Some(fraction));
+                    progress.set_fraction(fraction);
                 }
                 if log.len() > LOG_LIMIT {
                     let excess = log.len() - LOG_LIMIT / 4;

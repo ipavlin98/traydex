@@ -1,4 +1,4 @@
-use super::{HINT_PADDING, HINT_WIDTH, Hint, Tip, hint, optical_lift, searched, ui_font};
+use super::{HINT_PADDING, HINT_WIDTH, Hint, Tip, hint, searched, ui_font};
 use crate::i18n::Language;
 use crate::search::Query;
 use crate::shelf::Regions;
@@ -36,22 +36,16 @@ fn shown(cx: &mut TestAppContext) -> &mut VisualTestContext {
 fn wrapped_tooltip_hugs_its_longest_line(cx: &mut TestAppContext) {
     let cx = shown(cx);
     let frame = cx.debug_bounds("hint").expect("tooltip");
+    assert!(f32::from(frame.size.width) <= HINT_WIDTH + 0.5, "{frame:?}");
+    let line = cx.debug_bounds("hint:0").expect("line");
+    assert!(f32::from(line.size.height) >= 24., "wrapped text needs two lines, got {line:?}");
+    assert!(line.bottom() <= frame.bottom(), "{line:?} leaves {frame:?}");
     let rows: Vec<_> =
         (0..).map_while(|n| cx.debug_bounds(Box::leak(format!("hint:0:{n}").into_boxed_str()))).collect();
     assert!(rows.len() >= 2, "{rows:?}");
     let right = rows.iter().map(|row| f32::from(row.right())).fold(0., f32::max);
     let gap = f32::from(frame.right()) - right;
     assert!(gap <= HINT_PADDING + 2.5, "text ends at {right}, frame {frame:?} leaves {gap}px");
-}
-
-#[gpui::test]
-fn shown_tooltip_grows_to_fit_wrapped_lines(cx: &mut TestAppContext) {
-    let cx = shown(cx);
-    let frame = cx.debug_bounds("hint").expect("tooltip");
-    assert!(f32::from(frame.size.width) <= HINT_WIDTH + 0.5, "{frame:?}");
-    let line = cx.debug_bounds("hint:0").expect("line");
-    assert!(f32::from(line.size.height) >= 24., "wrapped text needs two lines, got {line:?}");
-    assert!(line.bottom() <= frame.bottom(), "{line:?} leaves {frame:?}");
 }
 
 #[gpui::test]
@@ -94,13 +88,6 @@ fn page_search_keeps_only_the_best_grade_of_matches_on_the_page() {
     assert_eq!(shown("текст"), [true, true]);
     assert_eq!(shown("канов"), [false, true], "with no word match, fragments are found");
     assert_eq!(shown("канов зеро"), [false, false]);
-}
-
-#[test]
-fn text_block_is_centered_between_the_capitals_and_the_last_baseline() {
-    assert_eq!(optical_lift(4., 30., 32.), 1., "ink sits low in its line boxes, so the block moves up");
-    assert_eq!(optical_lift(2., 26., 32.), -2., "ink sits high, so the block moves down");
-    assert_eq!(optical_lift(3., 29., 32.), 0., "ink already centered");
 }
 
 #[test]

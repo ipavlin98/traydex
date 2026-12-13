@@ -1,8 +1,8 @@
 use super::*;
+use crate::actions::tests::Bench;
 use crate::actions::{Action, Kind, Outcome, run};
 use crate::store::Payload;
-use crate::store::Storage;
-use crate::testing::{Call, Fake, Sandbox, output};
+use crate::testing::output;
 use std::io;
 
 const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -10,24 +10,9 @@ const ABC_MD5: &str = "900150983cd24fb0d6963f7d28e17f72";
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const EMPTY_MD5: &str = "d41d8cd98f00b204e9800998ecf8427e";
 
-struct Bench {
-    sandbox: Sandbox,
-    fake: Fake,
-    storage: Storage,
-}
-
 impl Bench {
-    fn new() -> Self {
-        let sandbox = Sandbox::new();
-        let fake = Fake::new(&sandbox);
-        let storage = sandbox.store().storage().clone();
-        Self { sandbox, fake, storage }
-    }
-
     fn hash(&self, algorithm: Algorithm, key: &str, files: &[&PathBuf]) -> Result<Outcome> {
-        let kind = Kind::Hash { algorithm, virustotal: key.into() };
-        let payload = Payload::Paths(files.iter().map(|file| (*file).clone()).collect());
-        run(&Action::new(kind), payload, &Progress::default(), &self.storage, &self.fake)
+        self.run(Kind::Hash { algorithm, virustotal: key.into() }, self.paths(files))
     }
 
     fn check(&self, outcome: &Outcome) -> Vec<Verdict> {
@@ -37,19 +22,8 @@ impl Bench {
         }
     }
 
-    fn respond(&self, status: &str, body: &str) {
-        self.fake.state().outputs.push_back(Ok(output(0, &format!("{body}\n{status}"), "")));
-    }
-
-    fn lookups(&self) -> Vec<crate::testing::Invocation> {
-        self.fake
-            .calls()
-            .into_iter()
-            .filter_map(|call| match call {
-                Call::Output(invocation) => Some(invocation),
-                _ => None,
-            })
-            .collect()
+    fn vt(&self, status: &str, body: &str) {
+        self.respond(Ok(output(0, &format!("{body}\n{status}"), "")));
     }
 }
 
@@ -79,7 +53,7 @@ fn hashes_match_reference_values_and_copy_the_chosen_one() {
     let outcome = bench.hash(Algorithm::Md5, "", &[&empty]).expect("hash");
     assert_eq!(outcome.clipboard.as_deref(), Some(EMPTY_MD5));
     assert_eq!(digests(&outcome)[0].sha256, EMPTY_SHA256);
-    assert!(bench.lookups().is_empty());
+    assert!(bench.invocations().is_empty());
 }
 
 #[test]
@@ -100,10 +74,10 @@ fn several_files_are_listed_like_checksum_files() {
 fn virustotal_key_travels_through_stdin_not_arguments() {
     let bench = Bench::new();
     let file = bench.sandbox.file("setup.exe", "abc");
-    bench.respond("200", &stats(0, 0, 60, 10));
+    bench.vt("200", &stats(0, 0, 60, 10));
     let outcome = bench.hash(Algorithm::Sha256, "  SECRET-KEY \r\n", &[&file]).expect("hash");
     bench.check(&outcome);
-    let lookups = bench.lookups();
+    let lookups = bench.invocations();
     assert_eq!(lookups.len(), 1);
     let args = lookups[0].args().join(" ");
     assert!(!args.contains("SECRET-KEY"), "{args}");
@@ -131,9 +105,9 @@ fn virustotal_answers_become_verdicts() {
 fn hashes_come_at_once_and_the_verdict_follows() {
     let bench = Bench::new();
     let file = bench.sandbox.file("a.txt", "abc");
-    bench.respond("200", &stats(4, 0, 50, 0));
+    bench.vt("200", &stats(4, 0, 50, 0));
     let outcome = bench.hash(Algorithm::Sha256, "key", &[&file]).expect("hash");
-    assert!(bench.lookups().is_empty(), "the hash page must not wait for the network");
+    assert!(bench.invocations().is_empty(), "the hash page must not wait for the network");
     assert_eq!(digests(&outcome)[0].verdict, Some(Verdict::Checking));
     assert_eq!(outcome.message, fill(tr().hash_copied, "SHA-256"));
     assert_eq!(bench.check(&outcome), [Verdict::Flagged { detected: 4, total: 54 }]);
@@ -144,11 +118,11 @@ fn hashes_come_at_once_and_the_verdict_follows() {
 fn quota_stops_further_lookups() {
     let bench = Bench::new();
     let files: Vec<PathBuf> = (0..3).map(|n| bench.sandbox.file(&format!("{n}.txt"), n.to_string())).collect();
-    bench.respond("200", &stats(0, 0, 1, 0));
-    bench.respond("429", r#"{"error":{"code":"QuotaExceededError"}}"#);
+    bench.vt("200", &stats(0, 0, 1, 0));
+    bench.vt("429", r#"{"error":{"code":"QuotaExceededError"}}"#);
     let outcome = bench.hash(Algorithm::Sha256, "key", &files.iter().collect::<Vec<_>>()).expect("hash");
     let verdicts = bench.check(&outcome);
-    assert_eq!(bench.lookups().len(), 2);
+    assert_eq!(bench.invocations().len(), 2);
     let quota = Verdict::Failed(tr().vt_quota.into());
     assert_eq!(verdicts, [Verdict::Clean { total: 1 }, quota.clone(), quota]);
 }
@@ -173,5 +147,5 @@ fn hashing_one_large_file_reports_progress_by_bytes() {
     let progress = Progress::default();
     let kind = Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() };
     run(&Action::new(kind), Payload::Paths(vec![image]), &progress, &bench.storage, &bench.fake).expect("hash");
-    assert_eq!(progress.get().fraction, Some(1.));
+    assert_eq!(progress.fraction(), Some(1.));
 }

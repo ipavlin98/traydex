@@ -8,7 +8,7 @@ impl Shelf {
     }
 
     pub(super) fn title(&self, t: Theme, item: &Item) -> StyledText {
-        highlighted(t, item.title.clone(), self.catalog().hits(&item.id), Highlight::Match)
+        highlighted(t, item.title.clone(), self.catalog().hits(&item.id), Highlight::Current)
     }
 
     fn item_title(&self, t: Theme, item: &Item, width: f32, size: f32, covered: f32, window: &Window) -> Stateful<Div> {

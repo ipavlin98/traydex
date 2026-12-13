@@ -52,7 +52,7 @@ impl Job {
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        unfinished(self.progress.get().fraction)
+        unfinished(self.progress.fraction())
     }
 
     pub fn percent(&self) -> Option<String> {
@@ -157,7 +157,7 @@ impl Jobs {
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        let fractions = self.list.iter().map(|job| job.progress.get().fraction).collect::<Option<Vec<_>>>()?;
+        let fractions = self.list.iter().map(|job| job.progress.fraction()).collect::<Option<Vec<_>>>()?;
         unfinished(Some(fractions.iter().sum::<f32>() / fractions.len().max(1) as f32))
     }
 

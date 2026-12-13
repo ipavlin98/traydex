@@ -202,22 +202,12 @@ fn prepare(options: &Options, sandbox: &Sandbox, source: &Path) -> Result<()> {
         guard::start()?;
     }
     let _ = crate::RUN_DEADLINE.set(Instant::now() + Duration::from_secs(options.timeout));
-    let root = sandbox.root.clone();
-    let limit = Duration::from_secs(options.timeout + LOCK_MARGIN);
-    std::thread::spawn(move || {
-        std::thread::sleep(limit);
-        guard::trip("watchdog: the check hung");
-        std::thread::sleep(Duration::from_secs(10));
-        input::release_all();
-        let _ = sandbox::cleanup(&Sandbox {
-            profile: root.join("profile"),
-            files: root.join("files"),
-            exe: root.join("bin").join("traydex.exe"),
-            root,
-        });
-        eprintln!("Watchdog: the check hung and was stopped, leftovers removed. Exit code 2.");
-        std::process::exit(2);
-    });
+    crate::spawn_watchdog(
+        sandbox.clone(),
+        Duration::from_secs(options.timeout + LOCK_MARGIN),
+        Duration::from_secs(10),
+        "check",
+    );
     Ok(())
 }
 

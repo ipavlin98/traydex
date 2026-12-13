@@ -241,7 +241,7 @@ pub(crate) fn read_text(path: &Path) -> Option<(String, bool)> {
 }
 
 fn utf16(bytes: &[u8], word: fn([u8; 2]) -> u16) -> String {
-    let words: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| word([pair[0], pair[1]])).collect();
+    let words: Vec<u16> = bytes.as_chunks::<2>().0.iter().copied().map(word).collect();
     String::from_utf16_lossy(&words)
 }
 

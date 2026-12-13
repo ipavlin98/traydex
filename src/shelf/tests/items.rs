@@ -91,7 +91,7 @@ fn selection_supports_toggle_ranges_and_select_all(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ctrl_click_on_an_item_reveals_it_instead_of_selecting(cx: &mut TestAppContext) {
+fn ctrl_click_and_middle_click_reveal_an_item_instead_of_selecting(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b"]));
     let ids = h.ids();
     h.fake.take_calls();
@@ -99,13 +99,6 @@ fn ctrl_click_on_an_item_reveals_it_instead_of_selecting(cx: &mut TestAppContext
     h.act(|shelf, _, cx| shelf.select(&ids[1], control, cx));
     assert_eq!(h.fake.take_calls(), [Call::Reveal(ids[1].clone())]);
     assert!(h.selected().is_empty());
-}
-
-#[gpui::test]
-fn middle_click_on_an_item_reveals_it(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["a", "b"]));
-    let ids = h.ids();
-    h.fake.take_calls();
     let position = h.center(&format!("item:{}", ids[1]));
     h.cx.simulate_mouse_down(position, MouseButton::Middle, Modifiers::default());
     h.cx.simulate_mouse_up(position, MouseButton::Middle, Modifiers::default());
@@ -146,17 +139,21 @@ fn filters_limit_visible_items_and_reset_selection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn search_filters_items_and_typo_fallback_applies(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["hello world", "another note", "apple pie"]));
+fn search_filters_items_by_word_fragment_and_typo(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["hello world", "Договор аренды", "В пути"]));
     h.keys("ctrl-a");
     h.keys("/");
     assert!(h.searching());
-    h.cx.simulate_input("note");
+    h.cx.simulate_input("в");
     h.settle();
-    assert_eq!(h.titles(), ["another note"]);
+    assert_eq!(h.titles(), ["В пути"]);
     assert!(h.selected().is_empty());
     h.keys("escape");
     assert_eq!(h.titles().len(), 3);
+    h.cx.simulate_input("овор");
+    h.settle();
+    assert_eq!(h.titles(), ["Договор аренды"]);
+    h.keys("escape");
     h.cx.simulate_input("helo");
     h.settle();
     assert_eq!(h.titles(), ["hello world"]);
@@ -165,30 +162,11 @@ fn search_filters_items_and_typo_fallback_applies(cx: &mut TestAppContext) {
     assert!(h.fake.state().visible);
 }
 
-#[gpui::test]
-fn search_prefers_word_starts_and_falls_back_to_fragments(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["Договор аренды", "В пути"]));
-    h.keys("/");
-    h.cx.simulate_input("в");
-    h.settle();
-    assert_eq!(h.titles(), ["В пути"]);
-    h.keys("escape");
-    h.cx.simulate_input("овор");
-    h.settle();
-    assert_eq!(h.titles(), ["Договор аренды"]);
-}
-
 fn every_kind(sandbox: &Sandbox, store: &mut Store, _: &Fake) {
     store.add_paths(vec![sandbox.file("бюджет.txt", "x"), sandbox.file("схема.png", png(2, 2))]);
     store.add_text("список дел".into()).expect("text");
     let key = store.add_note();
     store.edit_text(&key, "бюджет на год");
-}
-
-fn sorted_titles(h: &mut Harness) -> Vec<String> {
-    let mut titles = h.titles();
-    titles.sort();
-    titles
 }
 
 fn search_tab_shown(h: &mut Harness) -> bool {
@@ -205,7 +183,7 @@ fn search_opens_a_search_tab_with_every_match_and_closes_it_when_cleared(cx: &mu
     h.settle();
     assert!(search_tab_shown(&mut h));
     assert!(h.read(|shelf| shelf.filter()) == Filter::Found);
-    assert_eq!(sorted_titles(&mut h), ["бюджет на год", "бюджет.txt"]);
+    assert_eq!(h.sorted_titles(), ["бюджет на год", "бюджет.txt"]);
     h.keys("escape");
     assert!(!search_tab_shown(&mut h));
     assert!(h.read(|shelf| shelf.filter()) == Filter::Images);
@@ -599,7 +577,12 @@ fn image_zoom_starts_over_on_the_next_item(cx: &mut TestAppContext) {
     let ids = h.ids();
     h.pending(|shelf, window, cx| shelf.show_preview(ids[0].clone(), window, cx));
     let stage = crate::preview::Stage::new(size(800., 600.), size(400., 300.), 0.);
-    h.act(|shelf, _, cx| shelf.zoom_preview(2., point(100., 100.), stage, cx));
+    h.act(|shelf, _, cx| {
+        shelf.update_zoom(cx, |zoom| {
+            zoom.wheel(2., point(100., 100.), stage);
+            true
+        })
+    });
     let zoomed = |h: &mut Harness| h.read(|shelf| shelf.preview().expect("preview").zoom.zoomed());
     assert!(zoomed(&mut h));
     h.pending(|shelf, window, cx| shelf.step_preview(1, window, cx));
@@ -695,7 +678,7 @@ fn double_click_previews_or_opens(cx: &mut TestAppContext) {
     assert_eq!(h.previewed(), Some(ids[0].clone()));
     h.act(|shelf, _, cx| {
         shelf.leave_preview(cx);
-        shelf.toggle_double_click_preview(cx);
+        shelf.update_settings(|s| s.double_click_preview = false, cx);
     });
     assert!(!h.saved().settings().double_click_preview);
     h.fake.take_calls();
@@ -742,10 +725,7 @@ fn drag_all_skips_missing_files(cx: &mut TestAppContext) {
     let ids = h.ids();
     std::fs::remove_file(h.sandbox.join("gone.txt")).expect("remove");
     h.act(|shelf, _, cx| shelf.refresh(cx));
-    h.act(|shelf, _, cx| {
-        shelf.press_all(&mouse_down(point(px(0.), px(0.)), 1));
-        shelf.track(&mouse_move(point(px(0.), px(40.)), Some(MouseButton::Left)), cx);
-    });
+    h.start_drag_all(point(px(0.), px(0.)));
     assert_eq!(h.fake.calls().last(), Some(&Call::Drag(vec![ids[1].clone()])));
 }
 
@@ -760,8 +740,7 @@ fn the_wheel_zooms_an_image_right_after_it_opens(cx: &mut TestAppContext) {
     h.cx.run_until_parked();
     let center = h.center("preview-image");
     h.read(|shelf| shelf.preview().expect("preview").frame.set(None));
-    h.cx.update(|window, _| window.refresh());
-    h.cx.run_until_parked();
+    h.refresh();
     h.cx.simulate_event(gpui::ScrollWheelEvent {
         position: center,
         delta: gpui::ScrollDelta::Lines(point(0., 3.)),
@@ -777,11 +756,7 @@ fn the_wheel_zooms_an_image_right_after_it_opens(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_wheel_glides_the_list_by_exactly_one_notch(cx: &mut TestAppContext) {
     const NOTCH: f32 = 60.;
-    let mut h = open_with(cx, true, |_, store, _| {
-        for index in 0..80 {
-            store.add_text(format!("note {index}")).expect("note");
-        }
-    });
+    let mut h = open_with(cx, true, many_notes(80));
     let position = h.center("items");
     let offset = |h: &mut Harness| h.read(|shelf| shelf.scroll(Page::Shelf).offset().y);
     h.cx.simulate_event(gpui::ScrollWheelEvent {

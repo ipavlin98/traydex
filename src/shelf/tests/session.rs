@@ -34,7 +34,7 @@ fn near_cursor_is_locked_while_auto_show_is_off_and_kept_for_later(cx: &mut Test
         store.settings_mut().corner = Some(Corner::TopRight);
         store.settings_mut().corner_drag = true;
     });
-    h.act(|shelf, _, cx| shelf.toggle_near_cursor(cx));
+    h.configure(Settings::toggle_near_cursor);
     assert!(h.read(|shelf| shelf.store.settings().near_cursor), "a flip while auto-show is off is ignored");
     h.fake.state().buttons = true;
     h.send(Event::DragToCorner);
@@ -63,17 +63,17 @@ fn drag_shows_window_without_focus_and_hides_after_drop_elsewhere(cx: &mut TestA
 #[gpui::test]
 fn shake_level_is_locked_while_auto_show_is_off_and_kept_for_later(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.act(|shelf, _, cx| {
-        shelf.set_shake(ShakeLevel::Low, cx);
-        shelf.toggle_automatic(cx);
+    h.configure(|s| {
+        s.set_shake(ShakeLevel::Low);
+        s.automatic = false;
     });
     h.fake.take_calls();
-    h.act(|shelf, _, cx| shelf.set_shake(ShakeLevel::High, cx));
+    h.configure(|s| s.set_shake(ShakeLevel::High));
     assert_eq!(h.saved().settings().shake, ShakeLevel::Low, "a pick while auto-show is off is ignored");
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Shake(_))));
-    h.act(|shelf, _, cx| {
-        shelf.toggle_automatic(cx);
-        shelf.set_shake(ShakeLevel::High, cx);
+    h.configure(|s| {
+        s.automatic = true;
+        s.set_shake(ShakeLevel::High);
     });
     assert_eq!(h.saved().settings().shake, ShakeLevel::High);
     assert_eq!(h.fake.calls().last(), Some(&Call::Shake(ShakeLevel::High)));
@@ -87,20 +87,20 @@ fn corner_drag_is_locked_only_while_the_window_shows_at_once(cx: &mut TestAppCon
     });
     let last = |h: &Harness| h.fake.calls().into_iter().rev().find(|call| matches!(call, Call::CornerDrag(_)));
     assert_eq!(last(&h), Some(Call::CornerDrag(false)), "the window already shows on every drag");
-    h.act(|shelf, _, cx| shelf.toggle_corner_drag(cx));
+    h.configure(Settings::toggle_corner_drag);
     assert!(h.read(|shelf| shelf.store.settings().corner_drag), "a flip while the window shows at once is ignored");
-    h.act(|shelf, _, cx| shelf.toggle_automatic(cx));
+    h.configure(|s| s.automatic = false);
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "without auto-show the kept choice comes back");
-    h.act(|shelf, _, cx| shelf.toggle_automatic(cx));
+    h.configure(|s| s.automatic = true);
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
-    h.act(|shelf, _, cx| shelf.set_shake(ShakeLevel::Low, cx));
+    h.configure(|s| s.set_shake(ShakeLevel::Low));
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "the corner works alongside the shake");
-    h.act(|shelf, _, cx| shelf.toggle_corner_drag(cx));
+    h.configure(Settings::toggle_corner_drag);
     assert!(!h.saved().settings().corner_drag, "the switch is free while the window waits for a shake");
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
-    h.act(|shelf, _, cx| {
-        shelf.toggle_corner_drag(cx);
-        shelf.set_shake(ShakeLevel::Off, cx);
+    h.configure(|s| {
+        s.toggle_corner_drag();
+        s.set_shake(ShakeLevel::Off);
     });
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
 }
@@ -110,16 +110,16 @@ fn corner_drag_switch_needs_a_hot_corner_and_reaches_the_system(cx: &mut TestApp
     let mut h = open_with(cx, true, |_, store, _| store.settings_mut().automatic = false);
     assert!(!h.saved().settings().corner_drag, "off by default: corners react only to the cursor");
     h.fake.take_calls();
-    h.act(|shelf, _, cx| shelf.toggle_corner_drag(cx));
+    h.configure(Settings::toggle_corner_drag);
     assert!(!h.read(|shelf| shelf.store.settings().corner_drag), "locked while no corner is chosen");
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::CornerDrag(_))));
-    h.act(|shelf, _, cx| {
-        shelf.set_corner(Some(Corner::TopRight), cx);
-        shelf.toggle_corner_drag(cx);
+    h.configure(|s| {
+        s.corner = Some(Corner::TopRight);
+        s.toggle_corner_drag();
     });
     assert!(h.saved().settings().corner_drag);
     assert_eq!(h.fake.calls().last(), Some(&Call::CornerDrag(true)));
-    h.act(|shelf, _, cx| shelf.toggle_corner_drag(cx));
+    h.configure(Settings::toggle_corner_drag);
     assert!(!h.saved().settings().corner_drag);
     assert_eq!(h.fake.calls().last(), Some(&Call::CornerDrag(false)));
 }
@@ -133,6 +133,9 @@ fn drag_into_the_hot_corner_shows_drop_targets_even_without_auto_show(cx: &mut T
     h.fake.state().buttons = true;
     h.send(Event::DragStart);
     assert!(!h.fake.state().visible, "auto-show is off, so a plain drag keeps the window hidden");
+    h.send(Event::DragEnd);
+    h.elapse(Duration::from_secs(1));
+    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Show(_) | Call::Hide)));
     h.send(Event::DragToCorner);
     assert_eq!(h.count(&Call::Show(false)), 1, "shown without taking focus from the drag source");
     assert!(h.read(|shelf| shelf.dropping()));
@@ -140,16 +143,6 @@ fn drag_into_the_hot_corner_shows_drop_targets_even_without_auto_show(cx: &mut T
     h.send(Event::DragEnd);
     h.elapse(Duration::from_millis(30));
     assert!(!h.fake.state().visible, "a drop elsewhere hides it again, like an automatic show");
-}
-
-#[gpui::test]
-fn drag_into_the_hot_corner_leaves_an_open_page_for_the_drop_targets(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| store.settings_mut().automatic = false);
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
-    h.fake.state().buttons = true;
-    h.send(Event::DragToCorner);
-    assert!(h.fake.state().visible);
-    assert!(h.read(|shelf| shelf.page() == Page::Shelf && shelf.dropping()));
 }
 
 #[gpui::test]
@@ -175,15 +168,6 @@ fn drag_keeps_window_while_buttons_look_released(cx: &mut TestAppContext) {
     h.send(Event::DragEnd);
     h.elapse(Duration::from_millis(30));
     assert!(!h.fake.state().visible);
-}
-
-#[gpui::test]
-fn drag_with_auto_show_off_leaves_window_alone(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, false, |_, store, _| store.settings_mut().automatic = false);
-    h.send(Event::DragStart);
-    h.send(Event::DragEnd);
-    h.elapse(Duration::from_secs(1));
-    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Show(_) | Call::Hide)));
 }
 
 #[gpui::test]

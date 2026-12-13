@@ -414,11 +414,9 @@ impl Shelf {
                     None => badge_icon(t, item.icon(), THUMBNAIL_BADGE, false).into_any_element(),
                 })
                 .child(div().text_color(t.muted).child(tr().preview_none))
-                .child(text_button(t, "preview-open-external", tr().open_button, Look::Plain).on_click(
-                    cx.safe_listener(|shelf, event: &ClickEvent, _, cx| {
-                        shelf.open_previewed(event.modifiers().control, cx)
-                    }),
-                ))
+                .child(text_button(t, "preview-open-external", tr().open, Look::Plain).on_click(cx.safe_listener(
+                    |shelf, event: &ClickEvent, _, cx| shelf.open_previewed(event.modifiers().control, cx),
+                )))
                 .into_any_element(),
         }
     }
@@ -468,7 +466,10 @@ impl Shelf {
             })
             .on_scroll_wheel(cx.safe_listener(move |shelf, event: &ScrollWheelEvent, window, cx| {
                 if let Some((stage, at)) = wheel.at(event.position, window) {
-                    shelf.zoom_preview(notches(event.delta), at, stage, cx);
+                    shelf.update_zoom(cx, |zoom| {
+                        zoom.wheel(notches(event.delta), at, stage);
+                        true
+                    });
                 }
             }))
             .on_mouse_down(
@@ -477,21 +478,24 @@ impl Shelf {
                     let Some((stage, at)) = press.at(event.position, window) else {
                         return;
                     };
-                    match event.click_count {
-                        2 => shelf.toggle_zoom(at, stage, cx),
-                        _ => shelf.grab_preview(at, cx),
-                    }
+                    shelf.update_zoom(cx, |zoom| {
+                        match event.click_count {
+                            2 => zoom.toggle(at, stage),
+                            _ => zoom.grab(at),
+                        }
+                        true
+                    });
                 }),
             )
             .on_mouse_move(cx.safe_listener(move |shelf, event: &MouseMoveEvent, window, cx| {
                 match (event.pressed_button, drag.at(event.position, window)) {
-                    (Some(MouseButton::Left), Some((stage, at))) => shelf.drag_preview(at, stage, cx),
-                    _ => shelf.release_preview(cx),
+                    (Some(MouseButton::Left), Some((stage, at))) => shelf.update_zoom(cx, |zoom| zoom.drag(at, stage)),
+                    _ => shelf.update_zoom(cx, |zoom| zoom.release()),
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.safe_listener(|shelf, _: &MouseUpEvent, _, cx| shelf.release_preview(cx)),
+                cx.safe_listener(|shelf, _: &MouseUpEvent, _, cx| shelf.update_zoom(cx, |zoom| zoom.release())),
             )
             .into_any_element()
     }

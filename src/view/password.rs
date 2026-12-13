@@ -1,9 +1,9 @@
 use super::actions::labelled;
 use super::faded;
-use super::widgets::{Look, Marked, heading, heading_width, hint, page, text_button};
+use super::widgets::{Marked, heading, heading_width, hint, page};
 use crate::design::{line, rem, size, space, text, units};
 use crate::i18n::{fill, tr};
-use crate::shelf::{Attempt, Page, SafeListener, Shelf, Unlocking};
+use crate::shelf::{Attempt, Page, Shelf, Unlocking};
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
 
@@ -31,27 +31,15 @@ impl Shelf {
                             .when(wrong, |d| d.child(tr().wrong_password)),
                     ),
             )
-            .child(self.password_buttons(t, ready, cx));
+            .child(self.dialog_buttons(
+                t,
+                "password",
+                ("password-unpack", tr().unpack_button),
+                ready,
+                Self::unlock,
+                cx,
+            ));
         self.scroll_area(t, Page::Password, "password-page", content)
-    }
-
-    fn password_buttons(&self, t: Theme, ready: bool, cx: &mut Context<Self>) -> Div {
-        div()
-            .marked("password-buttons")
-            .flex_shrink_0()
-            .flex()
-            .justify_between()
-            .gap(rem(space::M))
-            .child(
-                text_button(t, "password-cancel", tr().cancel, Look::Plain)
-                    .marked("password-cancel")
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx))),
-            )
-            .child(
-                text_button(t, "password-unpack", tr().unpack_button, Look::primary_when(ready))
-                    .marked("password-unpack")
-                    .when(ready, |d| d.on_click(cx.safe_listener(|shelf, _, _, cx| shelf.unlock(cx)))),
-            )
     }
 }
 

@@ -56,22 +56,16 @@ fn convert_one(
 ) -> Result<PathBuf> {
     let image = store::open_image(file).context(tr().image_read_failed)?;
     progress.ensure_running()?;
-    let target = output(file, &format!("{}.{name}", stem(file)), storage)?;
-    let written = fs::File::create(&target).map_err(anyhow::Error::from).and_then(|file| {
-        let mut writer = progress.guard(io::BufWriter::new(file));
+    output(file, &format!("{}.{name}", stem(file)), storage, |target| {
+        let mut writer = progress.guard(io::BufWriter::new(fs::File::create(target)?));
         if format == ImageFormat::Jpeg {
             DynamicImage::ImageRgb8(flatten(&image))
-                .write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
-                .map_err(Into::into)
+                .write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))?;
         } else {
-            image.write_to(&mut writer, format).map_err(Into::into)
+            image.write_to(&mut writer, format)?;
         }
-    });
-    if let Err(error) = written {
-        storage.discard(&target);
-        return Err(error);
-    }
-    Ok(target)
+        Ok(())
+    })
 }
 
 pub(super) fn flatten(image: &DynamicImage) -> RgbImage {

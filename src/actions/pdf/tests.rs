@@ -1,34 +1,15 @@
 use super::*;
-use crate::actions::{Action, Kind, run};
-use crate::store::Payload;
-use crate::testing::{Fake, Sandbox, png};
+use crate::actions::Kind;
+use crate::actions::tests::{Bench, ROTATE_90_EXIF};
+use crate::testing::png;
 use flate2::read::ZlibDecoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Read;
 
-const ROTATE_90_EXIF: [u8; 26] = [
-    0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
-
-struct Bench {
-    sandbox: Sandbox,
-    fake: Fake,
-    storage: Storage,
-}
-
 impl Bench {
-    fn new() -> Self {
-        let sandbox = Sandbox::new();
-        let fake = Fake::new(&sandbox);
-        let storage = sandbox.store().storage().clone();
-        Self { sandbox, fake, storage }
-    }
-
     fn pdf(&self, files: &[&PathBuf]) -> Result<Outcome> {
-        let payload = Payload::Paths(files.iter().map(|file| (*file).clone()).collect());
-        run(&Action::new(Kind::Pdf), payload, &Progress::default(), &self.storage, &self.fake)
+        self.run(Kind::Pdf, self.paths(files))
     }
 
     fn jpeg(&self, name: &str, width: u32, height: u32, exif: Option<&[u8]>) -> PathBuf {

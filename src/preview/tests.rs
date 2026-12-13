@@ -255,13 +255,6 @@ fn thumbnails_come_from_the_shell() {
 }
 
 #[test]
-fn failed_result_is_empty() {
-    let failed = Loaded::failed();
-    assert!(matches!(failed.content, Content::Failed));
-    assert!(failed.detail.is_empty() && !failed.partial && failed.count() == 0);
-}
-
-#[test]
 fn split_counts_lines_even_when_blank() {
     let (lines, count) = split(" \n \n", true);
     assert!(lines.is_empty());

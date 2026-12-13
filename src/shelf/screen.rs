@@ -167,45 +167,27 @@ impl Shelf {
     }
 
     pub fn preview(&self) -> Option<&Preview> {
-        match &self.screen {
-            Screen::Preview(preview) => Some(preview),
-            _ => None,
-        }
+        if let Screen::Preview(preview) = &self.screen { Some(preview) } else { None }
     }
 
     pub(super) fn preview_mut(&mut self) -> Option<&mut Preview> {
-        match &mut self.screen {
-            Screen::Preview(preview) => Some(preview),
-            _ => None,
-        }
+        if let Screen::Preview(preview) = &mut self.screen { Some(preview) } else { None }
     }
 
     pub fn editor(&self) -> Option<&Editor> {
-        match &self.screen {
-            Screen::Edit(editor) => Some(editor),
-            _ => None,
-        }
+        if let Screen::Edit(editor) = &self.screen { Some(editor) } else { None }
     }
 
     pub fn share(&self) -> Option<&Share> {
-        match &self.screen {
-            Screen::Share(share) => Some(share),
-            _ => None,
-        }
+        if let Screen::Share(share) = &self.screen { Some(share) } else { None }
     }
 
     pub fn hashes(&self) -> Option<&[Digest]> {
-        match &self.screen {
-            Screen::Hashes(digests) => Some(digests),
-            _ => None,
-        }
+        if let Screen::Hashes(digests) = &self.screen { Some(digests) } else { None }
     }
 
     pub fn pending(&self) -> Option<&Pending> {
-        match &self.screen {
-            Screen::Waiting(waiting) => Some(&waiting.pending),
-            _ => None,
-        }
+        if let Screen::Waiting(waiting) = &self.screen { Some(&waiting.pending) } else { None }
     }
 
     pub(super) fn waiting_for(&self, job: JobId) -> bool {
@@ -213,31 +195,19 @@ impl Shelf {
     }
 
     pub fn qr(&self) -> Option<&Qr> {
-        match &self.screen {
-            Screen::Qr(qr) => Some(qr),
-            _ => None,
-        }
+        if let Screen::Qr(qr) = &self.screen { Some(qr) } else { None }
     }
 
     pub fn fetching(&self) -> Option<&Fetching> {
-        match &self.screen {
-            Screen::Media(fetching) => Some(fetching),
-            _ => None,
-        }
+        if let Screen::Media(fetching) = &self.screen { Some(fetching) } else { None }
     }
 
     pub fn renaming(&self) -> Option<&Renaming> {
-        match &self.screen {
-            Screen::Rename(renaming) => Some(renaming),
-            _ => None,
-        }
+        if let Screen::Rename(renaming) = &self.screen { Some(renaming) } else { None }
     }
 
     pub fn unlocking(&self) -> Option<&Unlocking> {
-        match &self.screen {
-            Screen::Password(unlocking) => Some(unlocking),
-            _ => None,
-        }
+        if let Screen::Password(unlocking) = &self.screen { Some(unlocking) } else { None }
     }
 
     pub(super) fn navigate(&mut self, screen: Screen, cx: &mut Context<Self>) {

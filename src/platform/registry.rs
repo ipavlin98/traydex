@@ -77,7 +77,7 @@ fn removed(status: WIN32_ERROR) -> anyhow::Result<bool> {
 
 pub fn set_autostart(enabled: bool) -> anyhow::Result<()> {
     let profile = profile::current();
-    let name = profile.autostart_name();
+    let name = profile.name();
     let exe = exe()?;
     let command = autostart_command(profile, &exe);
     if enabled {

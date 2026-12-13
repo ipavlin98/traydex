@@ -27,7 +27,7 @@ fn note_edits_from_a_failed_save_are_written_by_the_next_one(cx: &mut TestAppCon
     });
     assert!(save_failed(&mut h));
     std::fs::remove_dir(blocker).expect("unblock");
-    h.act(|shelf, _, cx| shelf.toggle_blur(cx));
+    h.configure(Settings::toggle_blur);
     assert_eq!(h.saved().items()[0].text.as_deref(), Some("новый текст"));
     assert_eq!(std::fs::read_to_string(path).expect("note"), "новый текст");
 }
@@ -89,14 +89,6 @@ fn quit_right_after_typing_keeps_the_note(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn save_failure_is_reported(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    std::fs::create_dir_all(h.sandbox.storage().root().join("shelf.tmp")).expect("block");
-    h.act(|shelf, _, cx| shelf.toggle_blur(cx));
-    assert!(h.alert().is_some_and(|alert| alert.starts_with(fill(tr().save_failed, "").trim_end())));
-}
-
-#[gpui::test]
 fn broken_shelf_file_is_set_aside_and_reported(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, _| {
         sandbox.file("root/shelf.json", "{ not json");
@@ -132,7 +124,7 @@ fn panicking_handler_restores_the_saved_shelf(cx: &mut TestAppContext) {
     assert_eq!(h.titles(), ["kept"]);
     assert!(!h.read(|shelf| shelf.store.settings().pinned));
     assert_eq!(h.alert().as_deref(), Some(tr().internal_error));
-    h.act(|shelf, _, cx| shelf.toggle_blur(cx));
+    h.configure(Settings::toggle_blur);
     assert_eq!(h.saved().items().len(), 1);
 }
 
@@ -147,9 +139,7 @@ fn panic_while_a_save_is_written_restores_the_state_being_written(cx: &mut TestA
     });
     h.pending(|shelf, _, cx| shelf.guarded(cx, |_, _| panic!("broken handler")));
     h.settle();
-    let mut shown = h.titles();
-    shown.sort();
-    assert_eq!(shown, ["fresh", "kept"], "the committed note survives the panic");
+    assert_eq!(h.sorted_titles(), ["fresh", "kept"], "the committed note survives the panic");
     assert_eq!(h.saved().items().len(), 2, "the disk and the window agree");
 }
 

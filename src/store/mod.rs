@@ -30,6 +30,7 @@ use std::sync::Arc;
 const TITLE_LIMIT: usize = 96;
 
 #[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Layout {
     #[default]
     List,
@@ -229,7 +230,7 @@ impl Item {
             Kind::Text | Kind::Note => {
                 text(fill(tr().text_detail, self.text.as_deref().unwrap_or_default().chars().count()))
             }
-            Kind::Link => text(link_host(self.text.as_deref().unwrap_or_default())),
+            Kind::Link => text(fill(tr().link_detail, host(self.text.as_deref().unwrap_or_default()))),
             Kind::Folder => Meta { exists: self.path.is_dir(), detail: tr().folder.into(), location: self.location() },
             Kind::File | Kind::Image => match fs::metadata(&self.path) {
                 Ok(metadata) => {
@@ -278,10 +279,6 @@ pub fn host(url: &str) -> &str {
     host.trim_start_matches("www.")
 }
 
-fn link_host(url: &str) -> String {
-    fill(tr().link_detail, host(url))
-}
-
 pub fn human_size(bytes: u64) -> String {
     match bytes {
         b if b >= 1 << 30 => format!("{:.1} {}", b as f64 / (1u64 << 30) as f64, tr().unit_gb),
@@ -313,7 +310,7 @@ pub enum Unsaved {
     Now,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Store {
     items: Vec<Item>,
     #[serde(default)]
@@ -338,16 +335,12 @@ pub struct Store {
     last: Option<Arc<[u8]>>,
 }
 
-fn local_data() -> PathBuf {
-    crate::profile::current().local_data()
-}
-
 pub fn root() -> PathBuf {
     crate::profile::current().data_root()
 }
 
 fn legacy_root() -> PathBuf {
-    local_data().join("DragonDrop")
+    crate::profile::current().local_data().join("DragonDrop")
 }
 
 fn migrate(root: &Path, legacy: &Path) -> Option<PathBuf> {
@@ -472,19 +465,7 @@ impl Store {
     }
 
     fn empty() -> Self {
-        Self {
-            items: Vec::new(),
-            watched: Vec::new(),
-            settings: Settings::default(),
-            recycled: Vec::new(),
-            storage: Storage::default(),
-            doomed: Vec::new(),
-            binned: Vec::new(),
-            edited: Vec::new(),
-            unsaved: None,
-            trouble: None,
-            last: None,
-        }
+        Self::default()
     }
 
     pub fn items(&self) -> &[Item] {

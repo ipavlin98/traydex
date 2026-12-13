@@ -111,14 +111,20 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned())
 }
 
+fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+    unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().and_then(|p| take(p)).map(PathBuf::from) }
+}
+
 pub(super) fn downloads() -> anyhow::Result<PathBuf> {
-    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) }?;
-    unsafe { take(path) }.map(PathBuf::from).ok_or_else(|| anyhow::anyhow!("Downloads"))
+    known_folder(&FOLDERID_Downloads).ok_or_else(|| anyhow::anyhow!("Downloads"))
 }
 
 pub fn desktop() -> Option<PathBuf> {
-    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) };
-    path.ok().and_then(|p| unsafe { take(p) }).map(PathBuf::from)
+    known_folder(&FOLDERID_Desktop)
+}
+
+fn wide_list(paths: &[PathBuf]) -> Vec<u16> {
+    paths.iter().flat_map(|path| path.as_os_str().encode_wide().chain([0])).chain([0]).collect()
 }
 
 const SAME_FILE: i32 = 0x71;
@@ -128,7 +134,7 @@ const DESTINATION_SAME_TREE: i32 = 0x7D;
 const ERROR_CANCELLED: i32 = 1223;
 
 pub fn recycle(paths: &[PathBuf]) -> anyhow::Result<()> {
-    let from: Vec<u16> = paths.iter().flat_map(|path| path.as_os_str().encode_wide().chain([0])).chain([0]).collect();
+    let from = wide_list(paths);
     let mut operation = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
@@ -142,7 +148,7 @@ pub fn recycle(paths: &[PathBuf]) -> anyhow::Result<()> {
 }
 
 pub fn transfer(files: &[PathBuf], folder: &Path, copy: bool) -> anyhow::Result<()> {
-    let from: Vec<u16> = files.iter().flat_map(|f| f.as_os_str().encode_wide().chain([0])).chain([0]).collect();
+    let from = wide_list(files);
     let to: Vec<u16> = folder.as_os_str().encode_wide().chain([0, 0]).collect();
     let mut operation = SHFILEOPSTRUCTW {
         wFunc: if copy { FO_COPY } else { FO_MOVE },

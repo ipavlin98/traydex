@@ -271,16 +271,16 @@ fn flush(hwnd: HWND, state: &State) {
     }
 }
 
-fn run(hwnd: HWND, state: &State, flag: &Cell<bool>, job: impl FnOnce(&IPreviewHandler) -> Result<()>) {
+fn resize(hwnd: HWND, state: &State) {
     if state.busy.get() {
-        flag.set(true);
+        state.resize.set(true);
         return;
     }
     let Some(handler) = state.handler.borrow().clone() else {
         return;
     };
     state.busy.set(true);
-    if let Err(error) = job(&handler) {
+    if let Err(error) = unsafe { handler.SetRect(&client(hwnd)) } {
         log::debug!("Preview handler call failed: {error}");
     }
     state.busy.set(false);
@@ -341,7 +341,7 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             None
         }
         RESIZE => {
-            run(hwnd, state, &state.resize, |handler| unsafe { handler.SetRect(&client(hwnd)) });
+            resize(hwnd, state);
             Some(LRESULT(0))
         }
         CLOSE => {

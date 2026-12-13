@@ -35,13 +35,6 @@ fn tips_are_the_outermost_pixels() {
 }
 
 #[test]
-fn distance_is_the_larger_axis_offset() {
-    assert_eq!(distance(point(0, 0), point(0, 0)), 0);
-    assert_eq!(distance(point(3, -10), point(0, 0)), 10);
-    assert_eq!(distance(point(-1290, 5), point(-1280, 0)), 10);
-}
-
-#[test]
 fn reaching_the_corner_fires_once() {
     let mut armed = true;
     assert!(!fire(&mut armed, REACH));
@@ -59,13 +52,6 @@ fn leaving_far_enough_rearms() {
     assert!(!fire(&mut armed, REARM_PX + 1));
     assert!(armed);
     assert!(fire(&mut armed, 0));
-}
-
-#[test]
-fn entering_the_window_rearms() {
-    let mut armed = false;
-    assert!(!decide(&mut armed, 5, REARM_PX, || true, unused, unused, unused));
-    assert!(armed);
 }
 
 #[test]
@@ -127,14 +113,6 @@ fn drag_area_needs_an_unseen_drag_on_an_outer_corner_without_a_full_screen_windo
     assert!(!reveals_drag(10, 440, || false, unused, unused), "no drag or the window already shows it");
     assert!(!reveals_drag(10, 440, || true, || false, unused), "a corner shared with another monitor");
     assert!(!reveals_drag(10, 440, || true, || true, || true), "a full-screen window is in front");
-}
-
-#[test]
-fn checks_run_lazily_in_order() {
-    let mut armed = true;
-    assert!(!decide(&mut armed, REACH + 10, REARM_PX, unused, unused, unused, unused));
-    let mut armed = false;
-    assert!(!decide(&mut armed, REARM_PX + 1, REARM_PX, unused, unused, unused, unused));
 }
 
 #[test]

@@ -203,7 +203,6 @@ pub enum Call {
     Place(Option<(i32, i32)>),
     PlaceNearCursor,
     Resize(f32, f32),
-    ResetPosition,
     MinSize(f32, f32),
     Automatic(bool),
     Shake(ShakeLevel),
@@ -239,6 +238,7 @@ pub enum Call {
 type Downloader = Box<dyn FnMut(&str, &Path, &Progress) -> Result<()> + Send>;
 type Streamer = Box<dyn FnMut(&Invocation) -> io::Result<Output> + Send>;
 
+#[derive(Default)]
 pub struct State {
     pub calls: Vec<Call>,
     pub animation_effects: bool,
@@ -277,7 +277,8 @@ pub struct State {
     pub scanned: Vec<RgbaImage>,
     pub read_in: Vec<String>,
     pub languages: Vec<(String, String)>,
-    pub pages: Result<Vec<RgbaImage>, String>,
+    pub pages: Vec<RgbaImage>,
+    pub pages_error: Option<String>,
     pub font: Option<PathBuf>,
 }
 
@@ -297,45 +298,12 @@ impl Fake {
         std::fs::create_dir_all(&temp).expect("temp");
         Self {
             state: Mutex::new(State {
-                calls: Vec::new(),
                 animation_effects: true,
-                visible: false,
                 alpha: 1.,
-                inside: false,
-                buttons: false,
-                exporting: false,
-                jobs: VecDeque::new(),
-                autostart_error: None,
-                menu_error: None,
-                busy: Vec::new(),
-                picked: VecDeque::new(),
-                picked_files: VecDeque::new(),
-                desktop: None,
-                pasted: VecDeque::new(),
-                copy_error: None,
-                drag_error: None,
-                transfer_error: None,
-                thumbnail: None,
-                handler: None,
-                type_name: None,
-                embed_error: None,
-                outputs: VecDeque::new(),
-                stop_on_output: false,
-                launch_error: None,
-                downloader: None,
-                streamer: None,
-                roaming: None,
-                local: None,
-                serve_error: None,
                 search_path: Some(OsString::new()),
                 temp,
                 downloads: sandbox.join("Downloads"),
-                recognized: VecDeque::new(),
-                scanned: Vec::new(),
-                read_in: Vec::new(),
-                languages: Vec::new(),
-                pages: Ok(Vec::new()),
-                font: None,
+                ..State::default()
             }),
         }
     }
@@ -462,10 +430,6 @@ impl Desktop for Fake {
 
     fn resize(&self, width: f32, height: f32) {
         self.record(Call::Resize(width, height));
-    }
-
-    fn reset_position(&self) {
-        self.record(Call::ResetPosition);
     }
 
     fn set_min_size(&self, width: f32, height: f32) {
@@ -735,7 +699,10 @@ impl Services for Fake {
         let pages = {
             let mut state = self.state();
             state.calls.push(Call::RenderPdf(path.into()));
-            state.pages.clone().map_err(|message| anyhow!(message))?
+            if let Some(message) = state.pages_error.clone() {
+                return Err(anyhow!(message));
+            }
+            state.pages.clone()
         };
         pages.into_iter().try_for_each(each)
     }

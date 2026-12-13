@@ -174,21 +174,17 @@ impl Shelf {
         self.dialog(
             cx,
             move || services.pick(title, if folders { PathPicker::Folder } else { PathPicker::File }),
-            move |shelf, result, cx| match result {
-                Ok(Some(path)) => {
-                    let text = path.display().to_string();
-                    let input = shelf
-                        .editor()
-                        .filter(|editor| editor.tile == tile)
-                        .and_then(|editor| editor.settings.iter().find(|(known, _)| *known == key))
-                        .map(|(_, input)| input.clone());
-                    if let Some(input) = input {
-                        input.update(cx, |input, cx| input.set_text(text.clone(), cx));
-                    }
-                    shelf.set_value(tile, &key, Value::String(text), cx);
+            move |shelf, path, cx| {
+                let text = path.display().to_string();
+                let input = shelf
+                    .editor()
+                    .filter(|editor| editor.tile == tile)
+                    .and_then(|editor| editor.settings.iter().find(|(known, _)| *known == key))
+                    .map(|(_, input)| input.clone());
+                if let Some(input) = input {
+                    input.update(cx, |input, cx| input.set_text(text.clone(), cx));
                 }
-                Ok(None) => {}
-                Err(error) => shelf.fail(error.to_string(), cx),
+                shelf.set_value(tile, &key, Value::String(text), cx);
             },
         );
     }

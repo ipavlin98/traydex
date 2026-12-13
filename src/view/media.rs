@@ -1,8 +1,6 @@
 use super::actions::{group, labelled, options, segment};
 use super::faded;
-use super::widgets::{
-    Look, Marked, choice, dimmed, grid, heading, heading_width, hint, page, skeleton_line, switch, text_button,
-};
+use super::widgets::{Marked, choice, dimmed, grid, heading, heading_width, hint, page, skeleton_line, switch};
 use crate::actions::{Extra, Fetch, HEIGHTS, Media, Mode, Pending, Quality};
 use crate::design::{line, rem, size, space, text, units};
 use crate::i18n::tr;
@@ -44,7 +42,14 @@ impl Shelf {
             .child(self.media_modes(t, media.is_some(), fetch, cx))
             .child(self.media_qualities(t, media, fetch, cx))
             .child(self.media_extras(t, media, fetch, cx))
-            .child(self.media_buttons(t, media.is_some(), cx));
+            .child(self.dialog_buttons(
+                t,
+                "media",
+                ("media-download", tr().download),
+                media.is_some(),
+                Self::download_media,
+                cx,
+            ));
         self.scroll_area(t, Page::Media, "media-page", content)
     }
 
@@ -146,24 +151,5 @@ impl Shelf {
                 }))
         });
         group(t).marked("media-extras").children(rows)
-    }
-
-    fn media_buttons(&self, t: Theme, ready: bool, cx: &mut Context<Self>) -> Div {
-        div()
-            .marked("media-buttons")
-            .flex_shrink_0()
-            .flex()
-            .justify_between()
-            .gap(rem(space::M))
-            .child(
-                text_button(t, "media-cancel", tr().cancel, Look::Plain)
-                    .marked("media-cancel")
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx))),
-            )
-            .child(
-                text_button(t, "media-download", tr().download, Look::primary_when(ready))
-                    .marked("media-download")
-                    .when(ready, |d| d.on_click(cx.safe_listener(|shelf, _, _, cx| shelf.download_media(cx)))),
-            )
     }
 }

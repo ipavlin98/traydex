@@ -122,7 +122,7 @@ impl Command {
     }
 }
 
-pub const TEST_TOGGLE: Shortcut = Shortcut { ctrl: true, shift: true, alt: true, win: false, key: VK_F9.0 };
+const TEST_TOGGLE: Shortcut = Shortcut { ctrl: true, shift: true, alt: true, win: false, key: VK_F9.0 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -256,6 +256,7 @@ impl Shortcut {
 }
 
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub struct Shortcuts(BTreeMap<Command, Shortcut>);
 
 impl<'de> Deserialize<'de> for Shortcuts {

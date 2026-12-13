@@ -521,7 +521,7 @@ impl Feedback {
         };
         match message {
             Message::Progress { value } if value.is_finite() => {
-                progress.update(|stage| stage.fraction = Some(value.clamp(0., 1.)));
+                progress.set_fraction(value.clamp(0., 1.));
             }
             Message::Progress { .. } => {}
             Message::Clipboard { text } => self.clipboard = Some(text),

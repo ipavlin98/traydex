@@ -1,6 +1,6 @@
 use super::notes::Note;
 use super::{Page, Screen, Shelf, copy_id};
-use crate::preview::{self, Content, Loaded, Stage, Zoom};
+use crate::preview::{self, Content, Loaded, Zoom};
 use crate::store::ItemId;
 use crate::system::{Embedded, Frame, Handler};
 use crate::theme::Theme;
@@ -196,33 +196,8 @@ impl Shelf {
         }
     }
 
-    pub fn zoom_preview(&mut self, notches: f32, at: Point<f32>, stage: Stage, cx: &mut Context<Self>) {
-        self.change_zoom(|zoom| zoom.wheel(notches, at, stage), cx);
-    }
-
-    pub fn toggle_zoom(&mut self, at: Point<f32>, stage: Stage, cx: &mut Context<Self>) {
-        self.change_zoom(|zoom| zoom.toggle(at, stage), cx);
-    }
-
-    pub fn grab_preview(&mut self, at: Point<f32>, cx: &mut Context<Self>) {
-        self.change_zoom(|zoom| zoom.grab(at), cx);
-    }
-
-    pub fn drag_preview(&mut self, at: Point<f32>, stage: Stage, cx: &mut Context<Self>) {
-        if self.preview_mut().is_some_and(|preview| preview.zoom.drag(at, stage)) {
-            cx.notify();
-        }
-    }
-
-    pub fn release_preview(&mut self, cx: &mut Context<Self>) {
-        if self.preview_mut().is_some_and(|preview| preview.zoom.release()) {
-            cx.notify();
-        }
-    }
-
-    fn change_zoom(&mut self, change: impl FnOnce(&mut Zoom), cx: &mut Context<Self>) {
-        if let Some(preview) = self.preview_mut() {
-            change(&mut preview.zoom);
+    pub(crate) fn update_zoom(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Zoom) -> bool) {
+        if self.preview_mut().is_some_and(|preview| change(&mut preview.zoom)) {
             cx.notify();
         }
     }

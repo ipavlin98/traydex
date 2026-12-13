@@ -1,9 +1,9 @@
 use super::notes::Picker;
 use super::preview::Back;
-use super::{Filter, Hovered, Page, Screen, Shelf, plugins};
-use crate::i18n::{fill, tr};
+use super::{Filter, Hovered, Page, Screen, Shelf};
+use crate::i18n::tr;
 use crate::search::{Grade, Query};
-use crate::store::{self, Item, ItemId, Payload};
+use crate::store::{Item, ItemId, Payload};
 use crate::textarea::{AreaEvent, Chip, Peek};
 use gpui::*;
 use std::collections::HashMap;
@@ -27,7 +27,7 @@ impl Shelf {
                     self.session.press(vec![item], *position);
                 }
             }
-            AreaEvent::Paste => self.paste_into_note(cx),
+            AreaEvent::Paste => self.paste_then(cx, Self::attach),
         }
     }
 
@@ -217,18 +217,6 @@ impl Shelf {
         cx.notify();
     }
 
-    fn paste_into_note(&mut self, cx: &mut Context<Self>) {
-        let storage = self.store.storage().clone();
-        self.after_update_then(
-            move |desktop| desktop.paste(&storage),
-            |shelf, result, cx| match result {
-                Ok(payload) => shelf.attach(payload, cx),
-                Err(error) => shelf.fail(error.to_string(), cx),
-            },
-            cx,
-        );
-    }
-
     pub(super) fn take_drop(&mut self, payload: Payload, cx: &mut Context<Self>) {
         if self.note().is_some() {
             return self.attach(payload, cx);
@@ -241,12 +229,11 @@ impl Shelf {
         log::debug!("Attaching to the note: {}", payload.describe());
         match payload {
             Payload::Paths(paths) => {
-                let (bundles, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| plugins::is_bundle(path));
-                if !bundles.is_empty() {
-                    self.install_plugins(bundles, cx);
+                let paths = self.take_bundles(paths, cx);
+                if !paths.is_empty() {
+                    self.store.add_paths(paths.clone());
+                    self.mention_paths(&paths, cx);
                 }
-                self.store.add_paths(paths.clone());
-                self.mention_paths(&paths, cx);
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
@@ -258,20 +245,10 @@ impl Shelf {
                     area.update(cx, |area, cx| area.insert_text(&text, cx));
                 }
             }
-            Payload::Image(data) => {
-                let storage = self.store.storage().clone();
-                self.background(
-                    cx,
-                    move || store::save_image(&storage, data),
-                    |shelf, result, cx| match result {
-                        Ok((path, title)) => {
-                            shelf.store.add_image(path.clone(), title);
-                            shelf.mention_paths(&[path], cx);
-                        }
-                        Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
-                    },
-                );
-            }
+            Payload::Image(data) => self.save_image(data, cx, |shelf, path, title, cx| {
+                shelf.store.add_image(path.clone(), title);
+                shelf.mention_paths(&[path], cx);
+            }),
         }
     }
 

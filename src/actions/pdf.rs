@@ -68,11 +68,9 @@ pub(super) fn pdf(files: &[PathBuf], progress: &Progress, storage: &Storage, sys
         [file] => stem(file),
         _ => tr().document.to_string(),
     };
-    let target = output(sources.first().context(tr().pdf_needs)?, &format!("{name}.pdf"), storage)?;
-    if let Err(error) = fs::write(&target, writer.finish(catalog)) {
-        storage.discard(&target);
-        return Err(error.into());
-    }
+    let target = output(sources.first().context(tr().pdf_needs)?, &format!("{name}.pdf"), storage, |target| {
+        fs::write(target, writer.finish(catalog)).map_err(Into::into)
+    })?;
     let mut message = fill(tr().pdf_done, pages.len());
     let skipped = files.len() - sources.len();
     if skipped > 0 {

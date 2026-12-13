@@ -97,7 +97,7 @@ impl Storage {
         self.content().join(format!("{prefix}-{}.{extension}", id()))
     }
 
-    pub fn delete(&self, path: &Path) {
+    pub(super) fn delete(&self, path: &Path) {
         if !self.owned(path) {
             log::warn!("Refused to delete {}: it's outside the storage", path.display());
             return;
@@ -126,7 +126,8 @@ impl Storage {
             self.release(path);
             return;
         }
-        if let Err(error) = fs::remove_file(path)
+        let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+        if let Err(error) = removed
             && error.kind() != io::ErrorKind::NotFound
         {
             log::warn!("Couldn't delete {}: {error}", path.display());

@@ -98,7 +98,9 @@ pub(super) fn hashes(
     for file in &files {
         let (sha256, md5) = digest(file, |read| {
             done += read;
-            progress.fraction(done, total);
+            if total > 0 {
+                progress.set_fraction(done as f32 / total as f32);
+            }
             !progress.cancelled()
         })?;
         digests.push(Digest { path: file.to_path_buf(), sha256, md5, verdict: None });

@@ -171,15 +171,9 @@ impl Progress {
         Guarded { inner, progress: self }
     }
 
-    fn fraction(&self, done: u64, total: u64) {
-        if total > 0 {
-            self.update(|stage| stage.fraction = Some(done.min(total) as f32 / total as f32));
-        }
-    }
-
     fn step(&self, done: usize, total: usize) -> bool {
         if total > 1 {
-            self.update(|stage| stage.fraction = Some(done as f32 / total as f32));
+            self.set_fraction(done as f32 / total as f32);
         }
         !self.cancelled()
     }
@@ -397,18 +391,64 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| base(path))
 }
 
-fn output(source: &Path, name: &str, storage: &Storage) -> Result<PathBuf> {
-    if let Some(folder) = source.parent().filter(|_| !storage.owned(source)) {
+fn output(source: &Path, name: &str, storage: &Storage, write: impl FnOnce(&Path) -> Result<()>) -> Result<PathBuf> {
+    let target = if let Some(folder) = source.parent().filter(|_| !storage.owned(source)) {
         let target = store::vacant(folder.join(name));
-        let writable = fs::OpenOptions::new().write(true).create_new(true).open(&target).is_ok();
-        if writable {
-            return Ok(target);
+        if fs::OpenOptions::new().write(true).create_new(true).open(&target).is_ok() {
+            target
+        } else {
+            log::info!("{} isn't writable, saving to Traydex storage", folder.display());
+            let target = storage.result_path(name)?;
+            fs::File::create_new(&target)?;
+            target
         }
-        log::info!("{} isn't writable, saving to Traydex storage", folder.display());
+    } else {
+        let target = storage.result_path(name)?;
+        fs::File::create_new(&target)?;
+        target
+    };
+    if let Err(error) = write(&target) {
+        storage.discard(&target);
+        return Err(error);
     }
-    let target = storage.result_path(name)?;
-    fs::File::create_new(&target)?;
     Ok(target)
+}
+
+pub(super) struct Gauge<'a> {
+    pub(super) progress: &'a Progress,
+    start: f32,
+    span: f32,
+    pub(super) total: u64,
+    done: u64,
+}
+
+impl<'a> Gauge<'a> {
+    pub(super) fn new(progress: &'a Progress, index: usize, count: usize) -> Self {
+        let count = count.max(1) as f32;
+        Self { progress, start: index as f32 / count, span: 1. / count, total: 0, done: 0 }
+    }
+
+    pub(super) fn advance(&mut self, bytes: u64) {
+        self.done += bytes;
+        if self.total > 0 {
+            let part = self.done.min(self.total) as f32 / self.total as f32;
+            let fraction = self.start + self.span * part;
+            self.progress.set_fraction(fraction);
+        }
+    }
+}
+
+pub(super) struct Counted<'a, 'b, R> {
+    pub(super) inner: R,
+    pub(super) gauge: &'b mut Gauge<'a>,
+}
+
+impl<R: io::Read> io::Read for Counted<'_, '_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.gauge.advance(read as u64);
+        Ok(read)
+    }
 }
 
 struct Guarded<'a, T> {
@@ -472,4 +512,4 @@ fn last_line(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

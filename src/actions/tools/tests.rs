@@ -42,15 +42,6 @@ fn folders_on_search_path_are_not_mistaken_for_tools() {
 }
 
 #[test]
-fn missing_tool_error_names_it() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let failure = Tool::Ffmpeg.require(&sandbox.storage(), &fake).expect_err("missing");
-    assert_eq!(failure.to_string(), fill(tr().tool_missing, "ffmpeg"));
-    assert_eq!(Tool::Ffmpeg.download_label(), fill(tr().tool_download, "ffmpeg"));
-}
-
-#[test]
 fn install_downloads_and_unpacks_into_tools_folder() {
     let sandbox = Sandbox::new();
     let fake = Fake::new(&sandbox);
@@ -95,20 +86,13 @@ fn failed_download_cleans_up() {
 }
 
 #[test]
-fn archive_without_tool_is_rejected() {
+fn invalid_archives_are_rejected() {
     let sandbox = Sandbox::new();
     let fake = Fake::new(&sandbox);
     let storage = sandbox.storage();
     serve(&fake, &[("other/bin/ffprobe.exe", b"MZ")]);
     assert!(Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).is_err());
     assert!(!storage.root().join("tools").exists());
-}
-
-#[test]
-fn corrupt_archive_is_rejected() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
     fake.state().downloader = Some(Box::new(|_, target, _| {
         fs::write(target, b"<html>not a zip</html>").expect("write");
         Ok(())

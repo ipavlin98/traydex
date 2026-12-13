@@ -170,7 +170,7 @@ fn capture(ctx: &Ctx, name: &str, scroll: Option<&str>) -> Result<()> {
     let app = ctx.app()?;
     let panel = app.panel().context("panel not found")?;
     if win::inside(&win::rect(panel), win::cursor()) {
-        input::move_to(super::dnd::center(ctx.layout.helper));
+        input::move_to(win::center(ctx.layout.helper));
     }
     app.post_leave();
     let first = shot(ctx, panel, scroll)?;

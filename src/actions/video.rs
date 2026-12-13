@@ -39,18 +39,13 @@ fn gif_one(
     storage: &Storage,
     system: &dyn Services,
 ) -> Result<PathBuf> {
-    let target = output(file, &format!("{}.gif", stem(file)), storage)?;
-    let mut command = Command::new(ffmpeg);
-    command.args(["-v", "error", "-y", "-i"]).arg(file).args(["-vf", GIF_FILTER, "-loop", "0"]).arg(&target);
-    match system.output(&mut command, None, progress) {
-        Ok(done) if done.status.success() => Ok(target),
-        Ok(done) => {
-            storage.discard(&target);
-            bail!(last_line(&done.stderr))
+    output(file, &format!("{}.gif", stem(file)), storage, |target| {
+        let mut command = Command::new(ffmpeg);
+        command.args(["-v", "error", "-y", "-i"]).arg(file).args(["-vf", GIF_FILTER, "-loop", "0"]).arg(target);
+        let done = system.output(&mut command, None, progress)?;
+        if !done.status.success() {
+            bail!(last_line(&done.stderr));
         }
-        Err(error) => {
-            storage.discard(&target);
-            Err(error.into())
-        }
-    }
+        Ok(())
+    })
 }

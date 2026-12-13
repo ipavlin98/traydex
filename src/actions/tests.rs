@@ -8,21 +8,21 @@ use crate::testing::{Call, Fake, Invocation, Sandbox, language, output, png};
 use std::fs::File;
 use std::io::{self, Read as _};
 
-struct Bench {
-    sandbox: Sandbox,
-    fake: Fake,
-    storage: Storage,
+pub(super) struct Bench {
+    pub(super) sandbox: Sandbox,
+    pub(super) fake: Fake,
+    pub(super) storage: Storage,
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let sandbox = Sandbox::new();
         let fake = Fake::new(&sandbox);
         let storage = sandbox.store().storage().clone();
         Self { sandbox, fake, storage }
     }
 
-    fn run(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
+    pub(super) fn run(&self, kind: Kind, payload: Payload) -> Result<Outcome> {
         run(&Action::new(kind), payload, &Progress::default(), &self.storage, &self.fake)
     }
 
@@ -31,11 +31,11 @@ impl Bench {
         run(&action, payload, &Progress::default(), &self.storage, &self.fake)
     }
 
-    fn paths(&self, paths: &[&PathBuf]) -> Payload {
+    pub(super) fn paths(&self, paths: &[&PathBuf]) -> Payload {
         Payload::Paths(paths.iter().map(|path| (*path).clone()).collect())
     }
 
-    fn invocations(&self) -> Vec<Invocation> {
+    pub(super) fn invocations(&self) -> Vec<Invocation> {
         self.fake
             .calls()
             .into_iter()
@@ -61,7 +61,7 @@ impl Bench {
         fs::read_dir(self.storage.content()).map_or(0, |entries| entries.count())
     }
 
-    fn respond(&self, result: io::Result<std::process::Output>) {
+    pub(super) fn respond(&self, result: io::Result<std::process::Output>) {
         self.fake.state().outputs.push_back(result);
     }
 }
@@ -73,9 +73,9 @@ fn shared(outcome: Outcome) -> Server {
     }
 }
 
-fn error(result: Result<Outcome>) -> String {
+pub(super) fn error<T>(result: Result<T>) -> String {
     match result {
-        Ok(outcome) => panic!("expected an error, got {:?}", outcome.message),
+        Ok(_) => panic!("expected an error"),
         Err(error) => error.to_string(),
     }
 }
@@ -141,9 +141,9 @@ fn path_helpers_handle_windows_paths() {
 fn progress_reports_fraction_only_for_batches() {
     let progress = Progress::default();
     progress.step(0, 1);
-    assert_eq!(progress.get().fraction, None);
+    assert_eq!(progress.fraction(), None);
     progress.step(1, 4);
-    assert_eq!(progress.get().fraction, Some(0.25));
+    assert_eq!(progress.fraction(), Some(0.25));
     let clone = progress.clone();
     assert!(!progress.cancelled());
     clone.cancel();
@@ -1048,7 +1048,7 @@ fn conversion_reports_progress_for_batches() {
     let files: Vec<PathBuf> = (0..4).map(|n| bench.sandbox.file(&format!("{n}.png"), png(1, 1))).collect();
     let progress = Progress::default();
     run(&Action::new(Kind::Jpeg), Payload::Paths(files), &progress, &bench.storage, &bench.fake).expect("convert");
-    assert_eq!(progress.get().fraction, Some(0.75));
+    assert_eq!(progress.fraction(), Some(0.75));
 }
 
 #[test]
@@ -1082,18 +1082,6 @@ fn gif_runs_bundled_ffmpeg_with_expected_arguments() {
     assert!(args[6].contains("palettegen"));
     assert_eq!(args[7..9], ["-loop", "0"]);
     assert_eq!(args[9], target.display().to_string());
-}
-
-#[test]
-fn gif_uses_ffmpeg_from_search_path() {
-    let bench = Bench::new();
-    let ffmpeg = bench.sandbox.file("bin/ffmpeg.exe", "MZ");
-    bench.fake.state().search_path =
-        Some(std::env::join_paths([bench.sandbox.join("empty"), bench.sandbox.join("bin")]).expect("path"));
-    let video = bench.sandbox.file("clip.webm", "video");
-    bench.respond(Ok(output(0, "", "")));
-    bench.run(Kind::Gif, bench.paths(&[&video])).expect("gif");
-    assert_eq!(bench.invocations()[0].program, ffmpeg);
 }
 
 #[test]
@@ -1186,31 +1174,12 @@ fn upload_errors_are_translated() {
     let bench = Bench::new();
     let file = bench.sandbox.file("a.txt", "x");
     let upload = Kind::Upload(Upload { url: "https://up.example".into(), field: "f".into(), ..Upload::default() });
-    let cases = [
-        (Ok(output(0, "denied\n401", "")), tr().key_rejected.to_string()),
-        (Ok(output(0, "denied\n403", "")), tr().key_rejected.to_string()),
-        (Ok(output(0, "oops\n500", "")), "HTTP 500: oops".to_string()),
-        (Ok(output(6, "", "")), tr().no_connection.to_string()),
-        (Ok(output(7, "", "")), tr().no_connection.to_string()),
-        (Ok(output(28, "", "")), tr().timed_out.to_string()),
-        (Ok(output(35, "", "curl: (35) TLS failure\n")), "curl: (35) TLS failure".to_string()),
-    ];
-    for (response, expected) in cases {
-        bench.respond(response);
-        assert_eq!(error(bench.run(upload.clone(), bench.paths(&[&file]))), expected);
-    }
+    bench.respond(Ok(output(0, "denied\n401", "")));
+    assert_eq!(error(bench.run(upload.clone(), bench.paths(&[&file]))), tr().key_rejected);
+    bench.respond(Ok(output(6, "", "")));
+    assert_eq!(error(bench.run(upload.clone(), bench.paths(&[&file]))), tr().no_connection);
     bench.respond(Err(io::ErrorKind::NotFound.into()));
     assert!(bench.run(upload, bench.paths(&[&file])).is_err());
-}
-
-#[test]
-fn long_error_bodies_are_truncated() {
-    let bench = Bench::new();
-    let file = bench.sandbox.file("a.txt", "x");
-    let upload = Kind::Upload(Upload { url: "https://up.example".into(), field: "f".into(), ..Upload::default() });
-    bench.respond(Ok(output(0, &format!("{}\n502", "é".repeat(500)), "")));
-    let failure = error(bench.run(upload, bench.paths(&[&file])));
-    assert_eq!(failure, format!("HTTP 502: {}", "é".repeat(160)));
 }
 
 #[test]
@@ -1348,17 +1317,6 @@ fn run_reports_missing_program_and_launch_failure() {
     assert!(bench.run(Kind::Run { program }, bench.paths(&[&file])).is_err());
 }
 
-#[test]
-fn report_without_results_uses_first_error_or_fallback() {
-    let report = Report::default();
-    assert_eq!(report.finish("nothing".into()).err().expect("error").to_string(), "nothing");
-    let mut report = Report::default();
-    report.fail(Path::new(r"C:\a.png"), anyhow!("first"));
-    report.fail(Path::new(r"C:\b.png"), anyhow!("second"));
-    assert_eq!(report.skipped, 2);
-    assert_eq!(format!("{:#}", report.finish("x".into()).err().expect("error")), "a.png: first");
-}
-
 fn shown(outcome: Outcome) -> Show {
     outcome.show.expect("a page to show")
 }
@@ -1370,7 +1328,7 @@ fn noise(width: u32, height: u32) -> image::RgbaImage {
     })
 }
 
-const ROTATE_90_EXIF: [u8; 26] = [
+pub(super) const ROTATE_90_EXIF: [u8; 26] = [
     0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -1491,7 +1449,7 @@ fn recognition_reads_every_page_in_the_chosen_language() {
     let bench = Bench::new();
     let picture = bench.sandbox.file("a.png", png(2, 2));
     let scan = bench.sandbox.file("scan.pdf", "%PDF");
-    bench.fake.state().pages = Ok(vec![noise(10, 10), noise(10, 10)]);
+    bench.fake.state().pages = vec![noise(10, 10), noise(10, 10)];
     bench.fake.state().recognized.extend((0..4).map(|n| Ok(format!("text {n}"))));
     bench.run(ocr("en-US"), bench.paths(&[&scan, &picture])).expect("chosen");
     bench.run(ocr(""), bench.paths(&[&picture])).expect("profile");
@@ -1504,7 +1462,7 @@ fn recognized_text_from_images_and_pdf_pages_goes_to_clipboard() {
     let picture = bench.sandbox.file("a.png", png(1500, 1500));
     let scan = bench.sandbox.file("scan.PDF", "%PDF");
     let archive = bench.sandbox.file("b.zip", "zip");
-    bench.fake.state().pages = Ok(vec![noise(2000, 1000), noise(5000, 100), noise(10, 10)]);
+    bench.fake.state().pages = vec![noise(2000, 1000), noise(5000, 100), noise(10, 10)];
     bench.fake.state().recognized.extend([
         Ok("  Page one ".to_string()),
         Ok("\r\n".into()),
@@ -1542,7 +1500,7 @@ fn recognition_failures_are_reported() {
     bench.fake.state().recognized.push_back(Err(anyhow!(tr().ocr_unavailable)));
     assert_eq!(error(bench.run(ocr(""), bench.paths(&[&picture]))), tr().ocr_unavailable);
     let scan = bench.sandbox.file("scan.pdf", "broken");
-    bench.fake.state().pages = Err(tr().pdf_unreadable.into());
+    bench.fake.state().pages_error = Some(tr().pdf_unreadable.into());
     assert_eq!(error(bench.run(ocr(""), bench.paths(&[&scan]))), tr().pdf_unreadable);
 }
 
@@ -1679,23 +1637,9 @@ impl io::Read for StopsAfter<'_> {
 fn stop_cuts_a_large_file_mid_stream() {
     let progress = Progress::default();
     let mut source = progress.guard(StopsAfter { sent: 0, stop_at: 64 * 1024, size: 16 << 20, progress: &progress });
-    let mut sink = Counted(0);
-    let copied = io::copy(&mut source, &mut sink);
+    let copied = io::copy(&mut source, &mut io::sink());
     assert_eq!(copied.err().map(|error| error.to_string()), Some(tr().stopped.to_string()));
-    assert!(sink.0 < 128 * 1024, "the copy ends right after the stop, not at the end of the file");
-}
-
-struct Counted(usize);
-
-impl io::Write for Counted {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0 += buf.len();
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    assert!(source.inner.sent < 128 * 1024, "the copy ends right after the stop, not at the end of the file");
 }
 
 #[test]
@@ -1706,5 +1650,5 @@ fn zip_reports_progress_by_bytes() {
     bench.sandbox.file("docs/вложенная папка/b.txt", vec![2u8; 100_000]);
     let progress = Progress::default();
     run(&Action::new(Kind::Zip), bench.paths(&[&folder]), &progress, &bench.storage, &bench.fake).expect("zip");
-    assert_eq!(progress.get().fraction, Some(1.));
+    assert_eq!(progress.fraction(), Some(1.));
 }

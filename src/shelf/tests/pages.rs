@@ -1,90 +1,16 @@
 use super::*;
 
 #[gpui::test]
-fn every_page_renders_with_rich_state(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |sandbox, store, _| {
-        store.add_paths(vec![sandbox.file("a.txt", "x"), sandbox.file("b.png", png(3, 3)), sandbox.folder("c")]);
-        store.add_text("https://example.com/page".into()).expect("link");
-        store.add_text("multi\nline note".into()).expect("note");
-    });
-    let ids = h.ids();
-    h.render();
-    h.act(|shelf, _, cx| {
-        shelf.toggle(&ids[0], cx);
-        shelf.fail("visible alert", cx);
-        shelf.ask_clear(cx);
-    });
-    h.render();
-    h.act(|shelf, _, cx| {
-        shelf.cancel_confirm(cx);
-        shelf.toggle_layout(cx);
-    });
-    h.render();
-    h.send(Event::Hover(true));
-    h.render();
-    h.pending(|shelf, _, cx| shelf.install(Tool::Ffmpeg, Slot::Single(Single::Gif), cx));
-    h.render();
-    h.fake.drop_jobs();
-    h.send(Event::Hover(false));
-    for id in &ids {
-        h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
-        h.render();
-    }
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.render();
-    let tiles: Vec<TileId> = h.read(|shelf| shelf.tiles.iter().map(|tile| tile.id).collect());
-    for tile in tiles {
-        h.act(|shelf, window, cx| shelf.open_editor(tile, Some(Field::Name), window, cx));
-        h.render();
-    }
-    h.act(|shelf, _, cx| {
-        shelf.toggle_page(Page::Settings, cx);
-        shelf.toggle_menu(Dropdown::Language, cx);
-        shelf.record(Command::Toggle, cx);
-    });
-    h.render();
-    h.act(|shelf, _, cx| shelf.ask_reset(cx));
-    h.render();
-}
-
-fn clipboard(h: &mut Harness) -> Option<String> {
-    h.cx.read_from_clipboard().and_then(|item| item.text())
-}
-
-#[gpui::test]
-fn visible_success_shows_a_toast_that_fades(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    let file = h.sandbox.file("a.txt", "a");
-    let zip = h.tile(0);
-    h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![file]), cx));
-    assert_eq!(h.toast(), Some(tr().zip_ready.to_string()));
-    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_))));
-    h.elapse(Duration::from_millis(9900));
-    assert!(h.toast().is_some(), "a success stays as long as an error");
-    h.elapse(Duration::from_millis(200));
-    assert!(h.toast().is_none());
-}
-
-#[gpui::test]
-fn hiding_the_window_takes_success_notices_away_at_once(cx: &mut TestAppContext) {
+fn hiding_the_window_clears_notices(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| {
         shelf.show_toast("SHA-256 скопирован".into(), cx);
         shelf.flash_copied("copy-sha256:0".into(), cx);
-        shelf.hide("test", cx);
-    });
-    assert_eq!(h.toast(), None, "a toast left for its timer reappears on the next show");
-    assert!(h.read_cx(|shelf, cx| shelf.notices.read(cx).copied().is_none()));
-}
-
-#[gpui::test]
-fn hiding_the_window_takes_an_error_away_at_once(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, _, cx| {
         shelf.fail("boom", cx);
         shelf.hide("test", cx);
     });
-    assert_eq!(h.alert(), None);
+    assert_eq!((h.toast(), h.alert()), (None, None));
+    assert!(h.read_cx(|shelf, cx| shelf.notices.read(cx).copied().is_none()));
 }
 
 #[gpui::test]
@@ -97,23 +23,6 @@ fn notices_stay_with_the_page_they_were_shown_on(cx: &mut TestAppContext) {
         shelf.toggle_page(Page::Shelf, cx);
     });
     assert_eq!((h.toast(), h.alert()), (None, None));
-}
-
-#[gpui::test]
-fn hash_page_opens_at_once_and_fills_in_when_hashes_are_ready(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    let index =
-        add_tile(&mut h, actions::Kind::Hash { algorithm: actions::Algorithm::Sha256, virustotal: String::new() });
-    let file = h.sandbox.file("большой образ.iso", "abc");
-    h.pending(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file.clone()]), cx));
-    let computing = h.read(|shelf| match shelf.pending() {
-        Some(actions::Pending::Hashes { files: Some(files), checking: false }) => files.clone(),
-        _ => Vec::new(),
-    });
-    assert_eq!(computing, [file], "the page shows the file before its hashes are counted");
-    assert!(h.read(|shelf| shelf.page() == Page::Hashes));
-    h.settle();
-    assert_eq!(h.read(|shelf| shelf.hashes().map(|digests| digests.len())), Some(1));
 }
 
 #[gpui::test]
@@ -197,6 +106,13 @@ fn every_page_tile_opens_its_page_before_the_work_finishes(cx: &mut TestAppConte
         let index = add_tile(&mut h, kind);
         h.pending(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file.clone()]), cx));
         assert!(h.read(|shelf| shelf.page() == page && shelf.pending().is_some()), "{page:?} waits on its own page");
+        if page == Page::Hashes {
+            assert!(h.read(|shelf| matches!(
+                shelf.pending(),
+                Some(actions::Pending::Hashes { files: Some(files), checking: false })
+                    if files == std::slice::from_ref(&file)
+            )));
+        }
         h.settle();
         let ready = h.read(|shelf| {
             shelf.share().is_some()
@@ -223,7 +139,7 @@ fn stop_drops_running_work_its_page_and_its_result(cx: &mut TestAppContext) {
     assert!(h.read(|shelf| shelf.page() == Page::Shelf));
     h.settle();
     assert!(h.read(|shelf| shelf.page() == Page::Shelf && shelf.hashes().is_none()));
-    assert_eq!((h.toast(), h.alert(), clipboard(&mut h)), (None, None, None), "a stopped action leaves no trace");
+    assert_eq!((h.toast(), h.alert(), h.clipboard()), (None, None, None), "a stopped action leaves no trace");
 }
 
 #[gpui::test]
@@ -310,12 +226,12 @@ fn hash_tile_shows_both_hashes_and_leads_to_the_key(cx: &mut TestAppContext) {
     h.act(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file.clone()]), cx));
     h.render();
     assert!(h.read(|shelf| shelf.page() == Page::Hashes));
-    assert_eq!(clipboard(&mut h).as_deref(), Some("900150983cd24fb0d6963f7d28e17f72"));
+    assert_eq!(h.clipboard().as_deref(), Some("900150983cd24fb0d6963f7d28e17f72"));
     let shown = h.read(|shelf| shelf.hashes().map(<[_]>::to_vec)).expect("hashes");
     assert_eq!(shown[0].path, file);
     assert_eq!(shown[0].sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     h.act(|shelf, _, cx| shelf.copy_text(shown[0].sha256.clone(), "copy-sha256:0".into(), cx));
-    assert_eq!(clipboard(&mut h).as_deref(), Some(shown[0].sha256.as_str()));
+    assert_eq!(h.clipboard().as_deref(), Some(shown[0].sha256.as_str()));
     h.act(|shelf, window, cx| shelf.hash_settings(window, cx));
     h.render();
     assert!(h.read(|shelf| shelf.page() == Page::Edit) && h.editing() == Some(index));

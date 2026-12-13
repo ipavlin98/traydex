@@ -229,9 +229,7 @@ fn point(pt: &POINTL) -> POINT {
 }
 
 fn refuse(effect: *mut DROPEFFECT) -> windows::core::Result<()> {
-    if let Some(effect) = unsafe { effect.as_mut() } {
-        *effect = DROPEFFECT_NONE;
-    }
+    set_effect(effect, DROPEFFECT_NONE);
     Err(E_UNEXPECTED.into())
 }
 

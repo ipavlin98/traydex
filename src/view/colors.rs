@@ -13,7 +13,6 @@ const FIELD_HEIGHT: f32 = 128.;
 const HUE_HEIGHT: f32 = 16.;
 const KNOB: f32 = 12.;
 const KNOB_RING: f32 = 2.;
-const HAIRLINE: f32 = 1.;
 const SWATCH_GROUP: &str = "swatch";
 const SECTORS: usize = 6;
 const RIGHT: f32 = 90.;
@@ -52,7 +51,7 @@ fn sample(color: Rgba, edge: Rgba) -> impl IntoElement {
         move |bounds, _, window, _| {
             let bounds = snapped(bounds, window);
             let round = bounds.size.width.min(bounds.size.height) / 2.;
-            window.paint_quad(quad(bounds, round, color, device(HAIRLINE, window), edge, BorderStyle::Solid));
+            window.paint_quad(quad(bounds, round, color, device(size::HAIRLINE, window), edge, BorderStyle::Solid));
         },
     )
     .absolute()
@@ -96,59 +95,58 @@ fn cluster() -> Div {
 
 impl Shelf {
     pub(super) fn color_rows(&self, t: Theme, query: Finder, cx: &mut Context<Self>) -> [Div; 3] {
+        let own = self.current_theme().map(|entry| entry.own());
+        let colors = self.current_colors();
         [
-            setting(t, query, tr().accent_color, Some(tr().accent_hint)).child(self.accents(t, cx)),
-            setting(t, query, tr().background_color, Some(tr().background_hint)).child(self.backgrounds(t, cx)),
+            setting(t, query, tr().accent_color, Some(tr().accent_hint)).child(self.palette_row(
+                t,
+                Paint::Accent,
+                own.map_or(t.accent, |own| own.accent),
+                colors.accent,
+                &ACCENTS,
+                cx,
+            )),
+            setting(t, query, tr().background_color, Some(tr().background_hint)).child(self.palette_row(
+                t,
+                Paint::Background,
+                own.map_or(t.bg, |own| own.bg),
+                colors.background,
+                &BACKGROUNDS,
+                cx,
+            )),
             setting(t, query, tr().text_color, Some(tr().text_hint)).child(self.text_color(t, cx)),
         ]
     }
 
-    fn accents(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let own = self.current_theme().map_or(t.accent, |entry| entry.own().accent);
-        let chosen = self.current_colors().accent;
-        let presets: Vec<(usize, Hex)> = offered(&ACCENTS, own).collect();
+    fn palette_row(
+        &self,
+        t: Theme,
+        paint: Paint,
+        own: Rgba,
+        chosen: Option<Hex>,
+        presets: &'static [Hex],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let name = paint_name(paint);
+        let presets: Vec<(usize, Hex)> = offered(presets, own).collect();
         let custom = chosen.filter(|color| presets.iter().all(|(_, preset)| preset != color));
         cluster()
-            .marked("accent-colors")
+            .marked(format!("{name}-colors"))
             .when(chosen.is_some(), |d| {
                 d.child(
-                    icon_button(t, "accent-reset", "reset", tr().shortcut_reset, false)
-                        .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_accent(None, cx))),
+                    icon_button(t, SharedString::from(format!("{name}-reset")), "reset", tr().shortcut_reset, false)
+                        .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
                 )
             })
             .child(
-                swatch(t, "accent-theme", Some(own), chosen.is_none(), None)
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_accent(None, cx))),
+                swatch(t, SharedString::from(format!("{name}-theme")), Some(own), chosen.is_none(), None)
+                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
             )
             .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, ("accent", index), Some(color.color()), chosen == Some(color), None)
-                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_accent(Some(color), cx)))
+                swatch(t, (name, index), Some(color.color()), chosen == Some(color), None)
+                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, Some(color), cx)))
             }))
-            .child(self.custom_swatch(t, Paint::Accent, custom, cx))
-    }
-
-    fn backgrounds(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let own = self.current_theme().map_or(t.bg, |entry| entry.own().bg);
-        let chosen = self.current_colors().background;
-        let presets: Vec<(usize, Hex)> = offered(&BACKGROUNDS, own).collect();
-        let custom = chosen.filter(|color| presets.iter().all(|(_, preset)| preset != color));
-        cluster()
-            .marked("background-colors")
-            .when(chosen.is_some(), |d| {
-                d.child(
-                    icon_button(t, "background-reset", "reset", tr().shortcut_reset, false)
-                        .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_background(None, cx))),
-                )
-            })
-            .child(
-                swatch(t, "background-theme", Some(own), chosen.is_none(), None)
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_background(None, cx))),
-            )
-            .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, ("background", index), Some(color.color()), chosen == Some(color), None)
-                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_background(Some(color), cx)))
-            }))
-            .child(self.custom_swatch(t, Paint::Background, custom, cx))
+            .child(self.custom_swatch(t, paint, custom, cx))
     }
 
     fn text_color(&self, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -158,7 +156,7 @@ impl Shelf {
             .when(custom, |d| {
                 d.child(
                     icon_button(t, "text-auto", "reset", tr().text_auto, false)
-                        .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.reset_text(cx))),
+                        .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_paint(Paint::Text, None, cx))),
                 )
             })
             .child(self.picker_anchor(
@@ -364,7 +362,7 @@ fn knob(t: Theme, center: Point<Pixels>, diameter: f32, color: Rgba, window: &mu
     let at = |value: Pixels| px(snap(f32::from(value), scale));
     let inner = Bounds::new(point(at(center.x - side / 2.), at(center.y - side / 2.)), size(side, side));
     let ring = device(KNOB_RING, window);
-    let line = device(HAIRLINE, window);
+    let line = device(size::HAIRLINE, window);
     window.paint_quad(fill(inner.dilate(line), t.text).corner_radii(side / 2. + line));
     window.paint_quad(quad(inner, side / 2., color, ring, t.bg, BorderStyle::Solid));
 }
