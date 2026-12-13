@@ -4,6 +4,7 @@ use crate::geometry;
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::Payload;
+use crate::system::PathPicker;
 use crate::system::Server;
 use gpui::*;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -488,13 +489,16 @@ impl Shelf {
         let Some(current) = action.path().map(PathBuf::from) else {
             return;
         };
-        let folders = !matches!(action.kind, actions::Kind::Run { .. });
-        let title = if folders { tr().pick_folder } else { tr().pick_program };
+        let (title, picker) = if matches!(action.kind, actions::Kind::Run { .. }) {
+            (tr().pick_program, PathPicker::Program)
+        } else {
+            (tr().pick_folder, PathPicker::Folder)
+        };
         let services = self.services.clone();
         self.dialog(
             cx,
             move || {
-                services.pick(title, folders).map(|picked| {
+                services.pick(title, picker).map(|picked| {
                     picked.map(|path| {
                         let names = (services.display_name(&current), services.display_name(&path));
                         (path, names)
@@ -533,7 +537,7 @@ impl Shelf {
     pub fn pick_action(
         &mut self,
         title: &'static str,
-        folders: bool,
+        picker: PathPicker,
         kind: fn(PathBuf) -> actions::Kind,
         cx: &mut Context<Self>,
     ) {
@@ -544,7 +548,7 @@ impl Shelf {
         self.dialog(
             cx,
             move || {
-                services.pick(title, folders).map(|picked| {
+                services.pick(title, picker).map(|picked| {
                     picked.map(|path| Action { name: services.display_name(&path), ..Action::new(kind(path)) })
                 })
             },

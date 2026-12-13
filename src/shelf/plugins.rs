@@ -2,6 +2,7 @@ use super::{Confirm, Screen, Shelf};
 use crate::actions::{self, Action, Custom, Input, Kind, Plugin, TileId};
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
+use crate::system::PathPicker;
 use gpui::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -172,7 +173,7 @@ impl Shelf {
         let services = self.services.clone();
         self.dialog(
             cx,
-            move || services.pick(title, folders),
+            move || services.pick(title, if folders { PathPicker::Folder } else { PathPicker::File }),
             move |shelf, result, cx| match result {
                 Ok(Some(path)) => {
                     let text = path.display().to_string();

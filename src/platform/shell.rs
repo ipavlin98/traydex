@@ -1,4 +1,5 @@
 use super::window::panel;
+use crate::system::PathPicker;
 use crate::{
     i18n::{fill, tr},
     store::{Item, Kind},
@@ -54,18 +55,20 @@ unsafe fn take(text: PWSTR) -> Option<String> {
     value
 }
 
-pub fn pick(title: &str, folders: bool) -> anyhow::Result<Option<PathBuf>> {
+pub fn pick(title: &str, picker: PathPicker) -> anyhow::Result<Option<PathBuf>> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         let mut options = FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
-        if folders {
-            options |= FOS_PICKFOLDERS;
-        } else {
-            let name = HSTRING::from(tr().programs_filter);
-            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
-                pszName: PCWSTR(name.as_ptr()),
-                pszSpec: w!("*.exe;*.bat;*.cmd;*.ps1"),
-            }])?;
+        match picker {
+            PathPicker::Folder => options |= FOS_PICKFOLDERS,
+            PathPicker::File => options |= FOS_FILEMUSTEXIST,
+            PathPicker::Program => {
+                let name = HSTRING::from(tr().programs_filter);
+                dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(name.as_ptr()),
+                    pszSpec: w!("*.exe;*.bat;*.cmd;*.ps1"),
+                }])?;
+            }
         }
         dialog.SetOptions(options)?;
         dialog.SetTitle(&HSTRING::from(title))?;
