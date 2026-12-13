@@ -2,7 +2,7 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.8.0] — 2026-12-13
+## [0.8.0-alpha] — 2026-12-13
 
 - Choose the shelf, clipboard or both for tile results in Settings or per tile. The shelf is the default. File actions
   copy paths, and file hashes can be copied manually or automatically.
@@ -188,7 +188,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
-[0.8.0]: https://github.com/ipavlin98/traydex/releases/tag/v0.8.0
+[0.8.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.8.0-alpha
 [0.7.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.2-alpha
 [0.7.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.1-alpha
 [0.7.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.0-alpha

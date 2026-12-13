@@ -1,6 +1,6 @@
 [package]
 name = "traydex"
-version = "0.8.0"
+version = "0.8.0-alpha"
 edition = "2024"
 build = "build.rs"
 
