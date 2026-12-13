@@ -2,6 +2,19 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] — 2026-12-13
+
+- Choose the shelf, clipboard or both for tile results in Settings or per tile. The shelf is the default. File actions
+  copy paths, and file hashes can be copied manually or automatically.
+- Download video, File path and Base64 follow the selected destination. Downloads and other results without a writable
+  source folder go to Downloads/Traydex when the shelf is off.
+- Keep customized settings and API keys when disabling a tile. Skip unchanged tiles. Restore or permanently delete saved
+  configurations under Disabled tiles.
+- Plugins can now allow multiple tiles with separate settings. Drop the same bundle again or click the plugin card to
+  add a tile.
+- Fixed the plugin file picker so it shows all file types, including text prompts.
+- Plugin descriptions now appear under the tile heading instead of between the tile settings.
+
 ## [0.7.2-alpha] — 2026-11-30
 
 - Typing in the search field on the Settings and Actions pages no longer makes the page twitch by a pixel back and
@@ -175,6 +188,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[0.8.0]: https://github.com/ipavlin98/traydex/releases/tag/v0.8.0
 [0.7.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.2-alpha
 [0.7.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.1-alpha
 [0.7.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.0-alpha
