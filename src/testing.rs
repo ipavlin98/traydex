@@ -2,7 +2,7 @@ use crate::i18n::{self, Language};
 use crate::keys::{Command, Shortcut};
 use crate::store::{Corner, Payload, ShakeLevel};
 use crate::store::{Item, ItemId, Kind, Storage, Store};
-use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, Progress, Server, Services};
+use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
 use anyhow::{Result, anyhow};
 use image::RgbaImage;
 use std::collections::VecDeque;
@@ -219,7 +219,7 @@ pub enum Call {
     Open(ItemId),
     Reveal(ItemId),
     ShellOpen(String),
-    Pick(String, bool),
+    Pick(String, PathPicker),
     PickFiles(String),
     Transfer(Vec<PathBuf>, PathBuf, bool),
     Recycle(Vec<PathBuf>),
@@ -539,9 +539,9 @@ impl Services for Fake {
         self.record(Call::ShellOpen(target.into()));
     }
 
-    fn pick(&self, title: &str, folders: bool) -> Result<Option<PathBuf>> {
+    fn pick(&self, title: &str, picker: PathPicker) -> Result<Option<PathBuf>> {
         let mut state = self.state();
-        state.calls.push(Call::Pick(title.into(), folders));
+        state.calls.push(Call::Pick(title.into(), picker));
         state.picked.pop_front().unwrap_or(Ok(None))
     }
 

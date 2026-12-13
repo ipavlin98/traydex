@@ -387,6 +387,9 @@ minute, and files over the limit are marked "request limit reached".
 A plugin is your own tile backed by a script. How to write, pack and install one is described in
 [plugins.md](plugins.md).
 
+For a plugin file setting, use *Change* to select a file of any type or paste its path into the field.
+Folder settings open a folder picker.
+
 By default, reinstalling a plugin opens its existing tile. If the author enables `multiple_instances`, each
 installation adds a tile with fresh defaults. You can also click the plugin under *Plugins* to add one. The
 counter shows how many tiles use it. The usual 36-tile limit applies. Give tiles descriptive names to tell

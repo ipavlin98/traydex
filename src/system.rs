@@ -193,11 +193,18 @@ pub trait Desktop {
     ) -> Result<Box<dyn Embedded>>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathPicker {
+    File,
+    Folder,
+    Program,
+}
+
 pub trait Services: Send + Sync {
     fn spawn(&self, job: Box<dyn FnOnce() + Send>);
 
     fn shell_open(&self, target: &str);
-    fn pick(&self, title: &str, folders: bool) -> Result<Option<PathBuf>>;
+    fn pick(&self, title: &str, picker: PathPicker) -> Result<Option<PathBuf>>;
     fn pick_files(&self, title: &str) -> Result<Vec<PathBuf>>;
     fn display_name(&self, path: &Path) -> String;
     fn desktop_folder(&self) -> Option<PathBuf>;

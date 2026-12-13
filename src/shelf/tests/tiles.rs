@@ -1,4 +1,5 @@
 use super::*;
+use crate::system::PathPicker;
 
 #[gpui::test]
 fn drop_on_tile_runs_the_action_and_adds_results(cx: &mut TestAppContext) {
@@ -373,7 +374,7 @@ fn tiles_beyond_the_limit_are_refused_with_an_explanation(cx: &mut TestAppContex
     assert_eq!(saved_tiles(&h).len(), actions::MAX_TILES);
     assert!(h.act(|shelf, _, cx| shelf.add_action(search(1000), cx)).is_none());
     assert_eq!(h.alert(), Some(full.clone()));
-    h.act(|shelf, _, cx| shelf.pick_action("Pick", true, |folder| actions::Kind::Move { folder }, cx));
+    h.act(|shelf, _, cx| shelf.pick_action("Pick", PathPicker::Folder, |folder| actions::Kind::Move { folder }, cx));
     assert!(
         !h.fake.calls().iter().any(|call| matches!(call, Call::Pick(..))),
         "no dialog for a tile that can't be added"
@@ -475,11 +476,11 @@ fn picking_a_program_adds_a_tile(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     let before = h.read(|shelf| shelf.tiles.len());
     let program = h.sandbox.file("tool.exe", "MZ");
-    h.act(|shelf, _, cx| shelf.pick_action("Pick", false, |program| actions::Kind::Run { program }, cx));
+    h.act(|shelf, _, cx| shelf.pick_action("Pick", PathPicker::Program, |program| actions::Kind::Run { program }, cx));
     assert_eq!(h.read(|shelf| shelf.tiles.len()), before);
-    assert!(h.fake.calls().contains(&Call::Pick("Pick".into(), false)));
+    assert!(h.fake.calls().contains(&Call::Pick("Pick".into(), PathPicker::Program)));
     h.fake.state().picked.push_back(Ok(Some(program.clone())));
-    h.act(|shelf, _, cx| shelf.pick_action("Pick", false, |program| actions::Kind::Run { program }, cx));
+    h.act(|shelf, _, cx| shelf.pick_action("Pick", PathPicker::Program, |program| actions::Kind::Run { program }, cx));
     h.read(|shelf| {
         let added = &shelf.tiles.actions().last().expect("tile").action;
         assert_eq!(added.name, "Shown tool.exe");

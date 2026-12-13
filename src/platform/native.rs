@@ -2,7 +2,7 @@ use super::{child, corner, download, drag, media, ole, preview, registry, relay,
 use crate::keys::{Command, Shortcut};
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
-use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, Progress, Server, Services};
+use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
 use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;
@@ -182,8 +182,8 @@ impl Services for Native {
         shell::shell_open(target);
     }
 
-    fn pick(&self, title: &str, folders: bool) -> Result<Option<PathBuf>> {
-        shell::pick(title, folders)
+    fn pick(&self, title: &str, picker: PathPicker) -> Result<Option<PathBuf>> {
+        shell::pick(title, picker)
     }
 
     fn pick_files(&self, title: &str) -> Result<Vec<PathBuf>> {
