@@ -73,6 +73,36 @@ fn default_window_fits_three_tiles_in_a_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn grid_cards_keep_their_size_when_items_are_removed(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        store.settings_mut().layout = Layout::Grid;
+        for text in ["a", "b", "c"] {
+            store.add_text(text.into()).expect("text");
+        }
+    });
+    h.cx.simulate_resize(size(px(660.), px(store::DEFAULT_SIZE.1)));
+    h.render();
+    assert_eq!(h.read(|shelf| shelf.rows.get().columns), 3);
+    let ids = h.ids();
+    let mark = interned(&format!("item:{}", ids[0]));
+    let full = h.cx.debug_bounds(mark).expect("card bounds");
+    let pitch = h.read(|shelf| shelf.rows.get().pitch);
+
+    h.act(|shelf, _, cx| shelf.remove(&ids[2], cx));
+    h.render();
+    assert_eq!(
+        h.cx.debug_bounds(mark),
+        Some(full),
+        "removing the third card keeps the remaining two the same size and place"
+    );
+    assert_eq!(h.read(|shelf| shelf.rows.get().pitch), pitch);
+
+    h.act(|shelf, _, cx| shelf.remove(&ids[1], cx));
+    h.render();
+    assert_eq!(h.cx.debug_bounds(mark), Some(full), "removing down to one card keeps its size and place");
+}
+
+#[gpui::test]
 fn selection_supports_toggle_ranges_and_select_all(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b", "c", "d"]));
     let ids = h.ids();
