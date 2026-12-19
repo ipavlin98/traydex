@@ -399,10 +399,12 @@ pub(super) fn notice(
 
 pub(super) fn kbd(t: Theme, keys: &[impl AsRef<str>]) -> Div {
     div().flex().flex_shrink_0().gap(rem(space::XS)).children(keys.iter().map(|key| {
+        let key = key.as_ref();
+        let pad = if key.chars().count() == 1 { space::X2S } else { space::S };
         div()
             .h(rem(size::KEY))
             .min_w(rem(size::KEY))
-            .px(rem(space::S))
+            .px(rem(pad))
             .flex()
             .items_center()
             .justify_center()
@@ -412,7 +414,7 @@ pub(super) fn kbd(t: Theme, keys: &[impl AsRef<str>]) -> Div {
             .bg(t.surface)
             .text_size(rem(text::CAPTION))
             .text_color(t.muted)
-            .child(SharedString::from(key.as_ref().to_owned()))
+            .child(SharedString::from(key.to_owned()))
     }))
 }
 
