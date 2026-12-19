@@ -75,6 +75,7 @@ impl Shelf {
         let open = picker.is_some();
         note.picker = picker;
         note.area.update(cx, |area, _| area.set_suggesting(open));
+        self.sync_animations(cx);
         cx.notify();
     }
 
@@ -128,6 +129,7 @@ impl Shelf {
         note.peeking = None;
         let Some(peek) = peek else {
             if note.peek.take().is_some() {
+                self.sync_animations(cx);
                 cx.notify();
             }
             return;
@@ -139,11 +141,13 @@ impl Shelf {
                 shelf.guarded(cx, |shelf, cx| {
                     if let Some(note) = shelf.note_mut() {
                         note.peek = Some(peek);
+                        shelf.sync_animations(cx);
                         cx.notify();
                     }
                 })
             });
         }));
+        self.sync_animations(cx);
         cx.notify();
     }
 

@@ -224,6 +224,7 @@ impl Shelf {
             self.close_preview(preview, cx);
         }
         self.load_thumbnails(cx);
+        self.sync_animations(cx);
         cx.notify();
     }
 

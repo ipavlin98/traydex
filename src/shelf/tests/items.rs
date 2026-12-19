@@ -774,3 +774,40 @@ fn the_wheel_glides_the_list_by_exactly_one_notch(cx: &mut TestAppContext) {
     }
     assert_eq!(offset(&mut h), px(-NOTCH), "the list stops one notch down, not two");
 }
+
+#[gpui::test]
+fn animated_gif_advances_frames_pauses_when_hidden_and_clears_on_remove(cx: &mut TestAppContext) {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut bytes, 1, 1, &[]).expect("gif encoder");
+        encoder.set_repeat(gif::Repeat::Infinite).expect("repeat");
+        let mut first = gif::Frame::from_rgba_speed(1, 1, &mut [255, 0, 0, 255], 1);
+        first.delay = 5;
+        let mut second = gif::Frame::from_rgba_speed(1, 1, &mut [0, 255, 0, 255], 1);
+        second.delay = 5;
+        encoder.write_frame(&first).expect("first frame");
+        encoder.write_frame(&second).expect("second frame");
+    }
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("clip.gif", bytes)]);
+    });
+    let path = h.sandbox.join("clip.gif");
+    let frame_bytes = |h: &mut Harness| -> Option<Vec<u8>> {
+        h.read_cx(|shelf, cx| match shelf.animations(cx).picture(&path) {
+            Some(crate::shelf::Picture::Frame(image)) => image.as_bytes(0).map(<[u8]>::to_vec),
+            _ => None,
+        })
+    };
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 0, 255, 255]), "first frame is decoded when the shelf is visible");
+
+    h.elapse(Duration::from_millis(60));
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "second frame advances after its delay");
+
+    h.act(|shelf, _, cx| shelf.hide("test", cx));
+    h.elapse(Duration::from_millis(200));
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "hidden window pauses animation playback");
+
+    let id = h.ids()[0].clone();
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    assert_eq!(frame_bytes(&mut h), None, "removing the card clears its animation state");
+}

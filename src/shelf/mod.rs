@@ -1,3 +1,4 @@
+mod animations;
 mod catalog;
 mod fade;
 mod filter;
@@ -38,6 +39,7 @@ use gpui::*;
 use std::cell::Cell;
 use std::sync::Arc;
 
+pub(crate) use animations::{Animations, Picture};
 pub(crate) use catalog::Catalog;
 use fade::{Fade, FadedOut};
 pub use filter::Filter;
@@ -105,6 +107,7 @@ pub struct Shelf {
     updates: Entity<Updates>,
     folders: Entity<Folders>,
     fade: Entity<Fade>,
+    animations: Entity<Animations>,
     confirming: Option<Confirm>,
     menu: Menu,
     themes: Themes,
@@ -153,6 +156,7 @@ impl Shelf {
         let animation_effects = desktop.animation_effects();
         let fades = store.settings().window_animations && animation_effects;
         let fade = cx.new(|_| if fades { Fade::out() } else { Fade::default() });
+        let animations = cx.new(|_| Animations::new(services.clone()));
         let subscriptions = vec![
             cx.observe_window_appearance(window, |shelf, window, cx| {
                 shelf.appearance = window.appearance();
@@ -181,6 +185,7 @@ impl Shelf {
                 shelf.selection.reset();
                 shelf.update_hits(cx);
                 shelf.load_thumbnails(cx);
+                shelf.sync_animations(cx);
                 cx.notify();
             }),
             cx.subscribe(&find, |shelf, _, _: &Changed, cx| shelf.page_searched(cx)),
@@ -200,6 +205,7 @@ impl Shelf {
             cx.subscribe(&folders, |shelf, _, _: &Scan, cx| shelf.guarded(cx, |shelf, cx| shelf.scan_folders(cx))),
             cx.observe_in(&fade, window, |shelf, _, window, cx| shelf.follow_fade(window, cx)),
             cx.subscribe(&fade, |shelf, _, _: &FadedOut, cx| shelf.guarded(cx, |shelf, cx| shelf.hidden(cx))),
+            cx.observe(&animations, |_, _, cx| cx.notify()),
         ];
         let mut shelf = Self {
             tiles: Tiles::new(store.storage().clone()),
@@ -221,6 +227,7 @@ impl Shelf {
             updates,
             folders,
             fade,
+            animations,
             confirming: None,
             menu: Menu::default(),
             themes: Themes::new(hex),
@@ -433,6 +440,7 @@ impl Shelf {
 
     fn items_changed(&mut self, cx: &mut Context<Self>) {
         self.update_hits(cx);
+        self.sync_animations(cx);
         self.refresh(cx);
         self.refresh_mentions(cx);
     }

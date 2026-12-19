@@ -336,6 +336,8 @@ impl Shelf {
             self.fade.update(cx, |fade, cx| fade.reset(cx));
         }
         self.after_update(move |desktop| desktop.show(activate), cx);
+        self.animations.update(cx, |animations, cx| animations.set_active(true, cx));
+        self.sync_animations(cx);
     }
 
     fn begin_drag(&mut self) {
@@ -527,6 +529,7 @@ impl Shelf {
         self.confirming = None;
         self.menu.close();
         self.navigate(Screen::Shelf, cx);
+        self.animations.update(cx, |animations, cx| animations.set_active(false, cx));
         self.after_update(|desktop| desktop.hide(), cx);
     }
 }

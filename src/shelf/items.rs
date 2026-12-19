@@ -351,6 +351,7 @@ impl Shelf {
             self.reveal_tab();
             self.selection.reset();
             self.load_thumbnails(cx);
+            self.sync_animations(cx);
         }
         cx.notify();
     }
@@ -426,6 +427,7 @@ impl Shelf {
         );
         self.fit(cx);
         self.load_thumbnails(cx);
+        self.sync_animations(cx);
     }
 
     pub fn point(&mut self, key: &ItemId, cx: &mut Context<Self>) {

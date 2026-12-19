@@ -1,5 +1,7 @@
+pub mod animation;
 mod zoom;
 
+pub use animation::may_animate;
 pub use zoom::{Stage, Zoom};
 
 use crate::i18n::{fill, tr};

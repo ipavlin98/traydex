@@ -8,8 +8,8 @@ use crate::design::{self, glyph, line, radius, rem, scaled, space, text};
 use crate::i18n::tr;
 use crate::input;
 use crate::keys::Command;
-use crate::preview::{Content, Entry, Line, Stage};
-use crate::shelf::{Preview, SafeListener, Shelf};
+use crate::preview::{self, Content, Entry, Line, Stage};
+use crate::shelf::{Picture, Preview, SafeListener, Shelf};
 use crate::store::{Item, human_size, is_archive, is_image};
 use crate::system::Frame;
 use crate::theme::Theme;
@@ -432,8 +432,17 @@ impl Shelf {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let picture = || {
-            img(item.path.clone())
+        let source = if preview::may_animate(&item.path) {
+            match self.animations(cx).picture(&item.path) {
+                Some(Picture::Frame(image)) => ImageSource::Render(image),
+                Some(Picture::Failed) => return message(t.muted, tr().preview_failed).into_any_element(),
+                None => return centered().child(spinner(t.muted, glyph::XL)).into_any_element(),
+            }
+        } else {
+            ImageSource::from(item.path.clone())
+        };
+        let picture = move || {
+            img(source.clone())
                 .with_loading(move || spinner(t.muted, glyph::XL).into_any_element())
                 .with_fallback(move || message(t.muted, tr().preview_failed).into_any_element())
         };

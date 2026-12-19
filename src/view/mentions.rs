@@ -116,7 +116,7 @@ impl Shelf {
             .text_size(rem(text::SMALL))
             .text_color(if chosen { t.text } else { t.muted })
             .when(chosen, |d| d.bg(t.hover))
-            .child(self.mention_badge(t, item, PICK_BADGE))
+            .child(self.mention_badge(t, item, PICK_BADGE, cx))
             .child(div().flex_1().min_w_0().truncate().child(item.title.clone()))
             .child(div().flex_shrink_0().max_w(rem(DETAIL_WIDTH)).truncate().text_color(t.faint).child(detail))
             .on_mouse_move(cx.safe_listener(move |shelf, _: &MouseMoveEvent, _, cx| shelf.point_pick(index, cx)))
@@ -125,9 +125,12 @@ impl Shelf {
             .into_any_element()
     }
 
-    fn mention_badge(&self, t: Theme, item: &Item, side: f32) -> Div {
-        if item.kind == Kind::Image && self.catalog().exists(&item.id) {
-            badge(t, side, false).child(img(item.path.clone()).size_full().object_fit(ObjectFit::Cover))
+    fn mention_badge(&self, t: Theme, item: &Item, side: f32, cx: &App) -> Div {
+        if item.kind == Kind::Image
+            && self.catalog().exists(&item.id)
+            && let Some(source) = self.image_source(&item.path, cx)
+        {
+            badge(t, side, false).child(img(source).size_full().object_fit(ObjectFit::Cover))
         } else {
             badge_icon(t, item.icon(), side, false)
         }
@@ -144,10 +147,14 @@ impl Shelf {
             Some(meta) if exists => meta.detail.clone(),
             _ => tr().missing.to_string(),
         };
-        let visual = self.peek_visual(t, item, exists);
+        let visual = self.peek_visual(t, item, exists, cx);
         let height = if visual.is_some() { PEEK_IMAGE + space::M } else { 0. } + size::ROW_BADGE + line::SMALL * 2.;
-        let head =
-            div().flex().items_center().gap(rem(space::L)).child(self.mention_badge(t, item, size::ROW_BADGE)).child(
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(rem(space::L))
+            .child(self.mention_badge(t, item, size::ROW_BADGE, cx))
+            .child(
                 subtitled(
                     subtitle_lift(cx),
                     div().truncate().text_color(t.text).child(item.title.clone()),
@@ -166,7 +173,7 @@ impl Shelf {
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }
 
-    fn peek_visual(&self, t: Theme, item: &Item, exists: bool) -> Option<AnyElement> {
+    fn peek_visual(&self, t: Theme, item: &Item, exists: bool, cx: &App) -> Option<AnyElement> {
         if !exists {
             return None;
         }
@@ -181,9 +188,9 @@ impl Shelf {
                 .bg(t.bg)
         };
         match item.kind {
-            Kind::Image => Some(
-                frame().child(img(item.path.clone()).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
-            ),
+            Kind::Image => self
+                .image_source(&item.path, cx)
+                .map(|source| frame().child(img(source).size_full().object_fit(ObjectFit::Contain)).into_any_element()),
             Kind::File | Kind::Folder => self
                 .catalog()
                 .thumbnail(&item.path)

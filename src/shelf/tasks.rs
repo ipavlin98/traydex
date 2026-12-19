@@ -66,6 +66,7 @@ impl Shelf {
         self.confirming = None;
         self.menu.close();
         self.themes.close();
+        self.animations.update(cx, |animations, cx| animations.clear(cx));
         self.stop_recording(cx);
         self.update_hits(cx);
         self.refresh(cx);

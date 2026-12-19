@@ -87,8 +87,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   name or image), or handed to a program or script. The *Drop here* strip above the tiles adds to the shelf; the
   gaps between tiles don't accept drops.
 - Preview any card right in the panel: double-click (can be turned off in Settings, then a double-click opens the
-  file), `Space` on the card under the cursor, or the eye button. Images (including animated GIF and SVG) fit the
-  window; the mouse wheel zooms a raster image up to 16 times around the cursor, dragging moves the enlarged image
+  file), `Space` on the card under the cursor, or the eye button. Images (including animated GIF, animated WebP and
+  SVG) fit the window; the mouse wheel zooms a raster image up to 16 times around the cursor, dragging moves the
+  enlarged image
   without uncovering its edges, a double-click zooms 3 times at the cursor or back to fit, and the next card starts
   fitted again (SVG and images whose size can't be read don't zoom); text and code are shown with line numbers, the
   first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes; notes and links in
