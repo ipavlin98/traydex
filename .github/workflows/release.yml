@@ -102,10 +102,49 @@ jobs:
             Set-Content -Encoding ascii SHA256SUMS.txt
           Pop-Location
 
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $lines = Get-Content -LiteralPath CHANGELOG.md -Encoding utf8
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^## \[$([regex]::Escape($version))\](\s|$)") {
+              $start = $i + 1
+              break
+            }
+          }
+          if ($start -lt 0) {
+            Write-Error "Missing CHANGELOG.md section for $version"
+            exit 1
+          }
+          $body = [System.Collections.Generic.List[string]]::new()
+          $prev = $null
+          for ($i = $start; $i -lt $lines.Count; $i++) {
+            $line = $lines[$i]
+            if ($line -match '^## \[([^\]]+)\]') {
+              $prev = $matches[1]
+              break
+            }
+            if ($line -match '^\[[^\]]+\]:\s') {
+              break
+            }
+            $body.Add($line)
+          }
+          $text = ($body -join "`n").Trim()
+          if ([string]::IsNullOrWhiteSpace($text)) {
+            Write-Error "Empty CHANGELOG.md section for $version"
+            exit 1
+          }
+          if ($prev) {
+            $text += "`n`n**Full Changelog**: https://github.com/${{ github.repository }}/compare/v$prev...v$version"
+          }
+          Set-Content -LiteralPath release-notes.md -Value $text -Encoding utf8
+
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Traydex ${{ steps.version.outputs.tag }}
           prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: out/*

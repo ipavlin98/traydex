@@ -87,8 +87,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   name or image), or handed to a program or script. The *Drop here* strip above the tiles adds to the shelf; the
   gaps between tiles don't accept drops.
 - Preview any card right in the panel: double-click (can be turned off in Settings, then a double-click opens the
-  file), `Space` on the card under the cursor, or the eye button. Images (including animated GIF and SVG) fit the
-  window; the mouse wheel zooms a raster image up to 16 times around the cursor, dragging moves the enlarged image
+  file), `Space` on the card under the cursor, or the eye button. Images (including animated GIF, animated WebP and
+  SVG) fit the window; the mouse wheel zooms a raster image up to 16 times around the cursor, dragging moves the
+  enlarged image
   without uncovering its edges, a double-click zooms 3 times at the cursor or back to fit, and the next card starts
   fitted again (SVG and images whose size can't be read don't zoom); text and code are shown with line numbers, the
   first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes; notes and links in
@@ -466,13 +467,19 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
 4. **Child windows on top.** The DirectComposition layer GPUI draws into is attached below child windows
    (`CreateTargetForHwnd(hwnd, false)` in `vendor/gpui_windows/src/directx_renderer.rs`); otherwise the window of a
    system preview handler ended up under the panel content and wasn't visible.
-5. **Transparency and light blur.** `Window::set_opacity` sets the opacity of a DirectComposition effect group
-   (`IDCompositionEffectGroup`) over the GPUI layer and reapplies it after a device loss; the
-   `WindowBackgroundAppearance::LightBlurred` background turns on the system `ACCENT_ENABLE_BLURBEHIND` blur on
-   Windows, while `Blurred` stays Acrylic and upstream's Mica backgrounds are untouched. The patch is `set_opacity` in
-   `vendor/gpui_windows/src/directx_renderer.rs` and `vendor/gpui_windows/src/window.rs`, `PlatformWindow` and
-   `WindowBackgroundAppearance` in `vendor/gpui/src/platform.rs`, and `Window::set_opacity` in
-   `vendor/gpui/src/window.rs`.
+5. **Transparency and light blur.** `Window::set_opacity` renders a translucent window per pixel in `DirectXRenderer`
+   instead of dimming the whole DirectComposition visual: when opacity is below 1, the render target is cleared to the
+   window opacity in alpha, ordinary UI pipelines write RGB only so the window stays uniformly translucent, image
+   sprites from `paint_image` (`PolychromeSprite::opaque`) also write alpha so images stay opaque while keeping their
+   own PNG/GIF/WebP transparency, and a final `premultiply` pass multiplies RGB by destination alpha for
+   `DXGI_ALPHA_MODE_PREMULTIPLIED`. The `WindowBackgroundAppearance::LightBlurred` background turns on the system
+   `ACCENT_ENABLE_BLURBEHIND` blur on Windows, while `Blurred` stays Acrylic and upstream's Mica backgrounds are
+   untouched. The patch is `PolychromeSprite::opaque` in `vendor/gpui/src/scene.rs` and `vendor/gpui/src/window.rs`,
+   `set_opacity` and the premultiply pass in `vendor/gpui_windows/src/directx_renderer.rs`,
+   `vendor/gpui_windows/src/shaders.hlsl`, `vendor/gpui_windows/build.rs` and `vendor/gpui_windows/src/window.rs`,
+   `PlatformWindow` and `WindowBackgroundAppearance` in `vendor/gpui/src/platform.rs`, and `Window::set_opacity` in
+   `vendor/gpui/src/window.rs`; the batching regression test is `opaque_images_and_translucent_sprites_batch_separately`
+   in `src/gpui_tests.rs`, while the shader and DWM compositing are checked by eye.
 6. **Tooltips.** A tooltip hides as soon as the cursor leaves its element, including onto the tooltip itself.
    Upstream checks visibility against the rectangle remembered when the tooltip appeared, and only when the window is
    redrawn, while mouse moves redraw the window only when some element changes its hover look. So the tooltip stayed

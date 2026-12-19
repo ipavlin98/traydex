@@ -93,6 +93,11 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    rgb_blend_state: ID3D11BlendState,
+    path_sprite_rgb_blend_state: ID3D11BlendState,
+    premultiply_vertex: ID3D11VertexShader,
+    premultiply_fragment: ID3D11PixelShader,
+    premultiply_blend_state: ID3D11BlendState,
 }
 
 struct DirectXGlobalElements {
@@ -120,7 +125,6 @@ struct DirectComposition {
     comp_device: IDCompositionDevice,
     comp_target: IDCompositionTarget,
     comp_visual: IDCompositionVisual,
-    comp_effect: IDCompositionEffectGroup,
 }
 
 impl DirectXRendererDevices {
@@ -201,15 +205,13 @@ impl DirectXRenderer {
     }
 
     pub(crate) fn set_opacity(&mut self, opacity: f32) -> Result<()> {
+        let opacity = opacity.clamp(0.0, 1.0);
         if self.opacity == opacity {
             return Ok(());
         }
         self.opacity = opacity;
         gpui::log_timing("opacity at");
-        match &self.direct_composition {
-            Some(composition) => composition.set_opacity(opacity),
-            None => Ok(()),
-        }
+        Ok(())
     }
 
     pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -322,7 +324,6 @@ impl DirectXRenderer {
             let composition =
                 DirectComposition::new(devices.dxgi_device.as_ref().unwrap(), self.hwnd)?;
             composition.set_swap_chain(&resources.swap_chain)?;
-            composition.set_opacity(self.opacity)?;
             Some(composition)
         };
 
@@ -367,10 +368,16 @@ impl DirectXRenderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
-        self.pre_draw(&match background_appearance {
-            WindowBackgroundAppearance::Opaque => [1.0f32; 4],
-            _ => [0.0f32; 4],
-        })?;
+        let translucent = self.direct_composition.is_some() && self.opacity < 1.0;
+        let clear_color = if translucent {
+            [0.0, 0.0, 0.0, self.opacity]
+        } else {
+            match background_appearance {
+                WindowBackgroundAppearance::Opaque => [1.0f32; 4],
+                _ => [0.0f32; 4],
+            }
+        };
+        self.pre_draw(&clear_color)?;
         self.upload_scene_buffers(scene)?;
 
         let annotation = self
@@ -383,22 +390,37 @@ impl DirectXRenderer {
                 .as_ref()
                 .map(|annotation| Annotation::new(annotation, HSTRING::from(batch.label())));
             match batch {
-                PrimitiveBatch::Shadows(range) => self.draw_shadows(range.start, range.len()),
-                PrimitiveBatch::Quads(range) => self.draw_quads(range.start, range.len()),
+                PrimitiveBatch::Shadows(range) => {
+                    self.draw_shadows(range.start, range.len(), translucent)
+                }
+                PrimitiveBatch::Quads(range) => {
+                    self.draw_quads(range.start, range.len(), translucent)
+                }
                 PrimitiveBatch::Paths(range) => {
                     let paths = &scene.paths[range];
                     self.draw_paths_to_intermediate(paths)?;
-                    self.draw_paths_from_intermediate(paths)
+                    self.draw_paths_from_intermediate(paths, translucent)
                 }
-                PrimitiveBatch::Underlines(range) => self.draw_underlines(range.start, range.len()),
+                PrimitiveBatch::Underlines(range) => {
+                    self.draw_underlines(range.start, range.len(), translucent)
+                }
                 PrimitiveBatch::MonochromeSprites { texture_id, range } => {
-                    self.draw_monochrome_sprites(texture_id, range.start, range.len())
+                    self.draw_monochrome_sprites(texture_id, range.start, range.len(), translucent)
                 }
                 PrimitiveBatch::SubpixelSprites { texture_id, range } => {
                     self.draw_subpixel_sprites(texture_id, range.start, range.len())
                 }
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                    self.draw_polychrome_sprites(texture_id, range.start, range.len())
+                    let opaque = scene
+                        .polychrome_sprites
+                        .get(range.start)
+                        .is_some_and(|sprite| sprite.opaque == PaddedBool32::from(true));
+                    self.draw_polychrome_sprites(
+                        texture_id,
+                        range.start,
+                        range.len(),
+                        translucent && !opaque,
+                    )
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
             }
@@ -416,6 +438,31 @@ impl DirectXRenderer {
                     scene.surfaces.len(),
                 )
             })?;
+        }
+        if translucent {
+            self.premultiply_alpha()?;
+        }
+        Ok(())
+    }
+
+    fn premultiply_alpha(&self) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        unsafe {
+            devices
+                .device_context
+                .IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            devices
+                .device_context
+                .VSSetShader(&self.pipelines.premultiply_vertex, None);
+            devices
+                .device_context
+                .PSSetShader(&self.pipelines.premultiply_fragment, None);
+            devices.device_context.OMSetBlendState(
+                &self.pipelines.premultiply_blend_state,
+                None,
+                0xFFFFFFFF,
+            );
+            devices.device_context.Draw(3, 0);
         }
         Ok(())
     }
@@ -596,11 +643,12 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    fn draw_shadows(&mut self, start: usize, len: usize) -> Result<()> {
+    fn draw_shadows(&mut self, start: usize, len: usize, rgb_only: bool) -> Result<()> {
         if len == 0 {
             return Ok(());
         }
         let devices = self.devices.as_ref().context("devices missing")?;
+        let blend = rgb_only.then_some(&self.pipelines.rgb_blend_state);
         self.pipelines.shadow_pipeline.draw_range(
             &devices.device_context,
             self.globals
@@ -609,14 +657,16 @@ impl DirectXRenderer {
                 .context("batch params buffer missing")?,
             start as u32,
             len as u32,
+            blend,
         )
     }
 
-    fn draw_quads(&mut self, start: usize, len: usize) -> Result<()> {
+    fn draw_quads(&mut self, start: usize, len: usize, rgb_only: bool) -> Result<()> {
         if len == 0 {
             return Ok(());
         }
         let devices = self.devices.as_ref().context("devices missing")?;
+        let blend = rgb_only.then_some(&self.pipelines.rgb_blend_state);
         self.pipelines.quad_pipeline.draw_range(
             &devices.device_context,
             self.globals
@@ -625,6 +675,7 @@ impl DirectXRenderer {
                 .context("batch params buffer missing")?,
             start as u32,
             len as u32,
+            blend,
         )
     }
 
@@ -692,7 +743,11 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    fn draw_paths_from_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
+    fn draw_paths_from_intermediate(
+        &mut self,
+        paths: &[Path<ScaledPixels>],
+        rgb_only: bool,
+    ) -> Result<()> {
         let Some(first_path) = paths.first() else {
             return Ok(());
         };
@@ -727,20 +782,23 @@ impl DirectXRenderer {
             &sprites,
         )?;
 
+        let blend = rgb_only.then_some(&self.pipelines.path_sprite_rgb_blend_state);
         // Draw the sprites with the path texture
         self.pipelines.path_sprite_pipeline.draw_with_texture(
             &devices.device_context,
             slice::from_ref(&resources.path_intermediate_srv),
             slice::from_ref(&self.globals.sampler),
             sprites.len() as u32,
+            blend,
         )
     }
 
-    fn draw_underlines(&mut self, start: usize, len: usize) -> Result<()> {
+    fn draw_underlines(&mut self, start: usize, len: usize, rgb_only: bool) -> Result<()> {
         if len == 0 {
             return Ok(());
         }
         let devices = self.devices.as_ref().context("devices missing")?;
+        let blend = rgb_only.then_some(&self.pipelines.rgb_blend_state);
         self.pipelines.underline_pipeline.draw_range(
             &devices.device_context,
             self.globals
@@ -749,6 +807,7 @@ impl DirectXRenderer {
                 .context("batch params buffer missing")?,
             start as u32,
             len as u32,
+            blend,
         )
     }
 
@@ -757,6 +816,7 @@ impl DirectXRenderer {
         texture_id: AtlasTextureId,
         start: usize,
         len: usize,
+        rgb_only: bool,
     ) -> Result<()> {
         if len == 0 {
             return Ok(());
@@ -765,6 +825,7 @@ impl DirectXRenderer {
         let Some(texture_view) = self.atlas.get_texture_view(texture_id) else {
             return Ok(());
         };
+        let blend = rgb_only.then_some(&self.pipelines.rgb_blend_state);
         self.pipelines.mono_sprites.draw_range_with_texture(
             &devices.device_context,
             &texture_view,
@@ -775,6 +836,7 @@ impl DirectXRenderer {
             slice::from_ref(&self.globals.sampler),
             start as u32,
             len as u32,
+            blend,
         )
     }
 
@@ -801,6 +863,7 @@ impl DirectXRenderer {
             slice::from_ref(&self.globals.sampler),
             start as u32,
             len as u32,
+            None,
         )
     }
 
@@ -809,6 +872,7 @@ impl DirectXRenderer {
         texture_id: AtlasTextureId,
         start: usize,
         len: usize,
+        rgb_only: bool,
     ) -> Result<()> {
         if len == 0 {
             return Ok(());
@@ -817,6 +881,7 @@ impl DirectXRenderer {
         let Some(texture_view) = self.atlas.get_texture_view(texture_id) else {
             return Ok(());
         };
+        let blend = rgb_only.then_some(&self.pipelines.rgb_blend_state);
         self.pipelines.poly_sprites.draw_range_with_texture(
             &devices.device_context,
             &texture_view,
@@ -827,6 +892,7 @@ impl DirectXRenderer {
             slice::from_ref(&self.globals.sampler),
             start as u32,
             len as u32,
+            blend,
         )
     }
 
@@ -1015,6 +1081,19 @@ impl DirectXRenderPipelines {
             create_blend_state(device)?,
         )?;
 
+        let rgb_blend_state = create_blend_state_rgb_only(device)?;
+        let path_sprite_rgb_blend_state = create_blend_state_for_path_sprite_rgb_only(device)?;
+        let premultiply_vertex = {
+            let raw_shader = RawShaderBytes::new(ShaderModule::Premultiply, ShaderTarget::Vertex)?;
+            create_vertex_shader(device, raw_shader.as_bytes())?
+        };
+        let premultiply_fragment = {
+            let raw_shader =
+                RawShaderBytes::new(ShaderModule::Premultiply, ShaderTarget::Fragment)?;
+            create_fragment_shader(device, raw_shader.as_bytes())?
+        };
+        let premultiply_blend_state = create_blend_state_for_premultiply(device)?;
+
         Ok(Self {
             shadow_pipeline,
             quad_pipeline,
@@ -1024,6 +1103,11 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            rgb_blend_state,
+            path_sprite_rgb_blend_state,
+            premultiply_vertex,
+            premultiply_fragment,
+            premultiply_blend_state,
         })
     }
 }
@@ -1033,23 +1117,12 @@ impl DirectComposition {
         let comp_device = get_comp_device(dxgi_device)?;
         let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, false) }?;
         let comp_visual = unsafe { comp_device.CreateVisual() }?;
-        let comp_effect = unsafe { comp_device.CreateEffectGroup() }?;
-        unsafe { comp_visual.SetEffect(&comp_effect) }?;
 
         Ok(Self {
             comp_device,
             comp_target,
             comp_visual,
-            comp_effect,
         })
-    }
-
-    pub fn set_opacity(&self, opacity: f32) -> Result<()> {
-        unsafe {
-            self.comp_effect.SetOpacity2(opacity)?;
-            self.comp_device.Commit()?;
-        }
-        Ok(())
     }
 
     pub fn set_swap_chain(&self, swap_chain: &IDXGISwapChain1) -> Result<()> {
@@ -1215,6 +1288,7 @@ impl<T> PipelineState<T> {
         texture: &[Option<ID3D11ShaderResourceView>],
         sampler: &[Option<ID3D11SamplerState>],
         instance_count: u32,
+        blend: Option<&ID3D11BlendState>,
     ) -> Result<()> {
         set_pipeline_state(
             device_context,
@@ -1222,7 +1296,7 @@ impl<T> PipelineState<T> {
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
             &self.fragment,
-            &self.blend_state,
+            blend.unwrap_or(&self.blend_state),
         );
         unsafe {
             device_context.PSSetSamplers(0, Some(sampler));
@@ -1240,6 +1314,7 @@ impl<T> PipelineState<T> {
         batch_params_buffer: &ID3D11Buffer,
         first_instance: u32,
         instance_count: u32,
+        blend: Option<&ID3D11BlendState>,
     ) -> Result<()> {
         anyhow::ensure!(
             first_instance as usize + instance_count as usize <= self.buffer_size,
@@ -1253,7 +1328,7 @@ impl<T> PipelineState<T> {
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
             &self.fragment,
-            &self.blend_state,
+            blend.unwrap_or(&self.blend_state),
         );
         unsafe {
             device_context.DrawInstanced(4, instance_count, 0, 0);
@@ -1269,6 +1344,7 @@ impl<T> PipelineState<T> {
         sampler: &[Option<ID3D11SamplerState>],
         first_instance: u32,
         instance_count: u32,
+        blend: Option<&ID3D11BlendState>,
     ) -> Result<()> {
         anyhow::ensure!(
             first_instance as usize + instance_count as usize <= self.buffer_size,
@@ -1282,7 +1358,7 @@ impl<T> PipelineState<T> {
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
             &self.fragment,
-            &self.blend_state,
+            blend.unwrap_or(&self.blend_state),
         );
         unsafe {
             device_context.PSSetSamplers(0, Some(sampler));
@@ -1600,6 +1676,63 @@ fn create_blend_state_for_path_sprite(device: &ID3D11Device) -> Result<ID3D11Ble
 }
 
 #[inline]
+fn create_blend_state_rgb_only(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    desc.RenderTarget[0].BlendEnable = true.into();
+    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].RenderTargetWriteMask = (D3D11_COLOR_WRITE_ENABLE_ALL.0
+        & !D3D11_COLOR_WRITE_ENABLE_ALPHA.0) as u8;
+    unsafe {
+        let mut state = None;
+        device.CreateBlendState(&desc, Some(&mut state))?;
+        Ok(state.unwrap())
+    }
+}
+
+#[inline]
+fn create_blend_state_for_path_sprite_rgb_only(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    desc.RenderTarget[0].BlendEnable = true.into();
+    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].RenderTargetWriteMask = (D3D11_COLOR_WRITE_ENABLE_ALL.0
+        & !D3D11_COLOR_WRITE_ENABLE_ALPHA.0) as u8;
+    unsafe {
+        let mut state = None;
+        device.CreateBlendState(&desc, Some(&mut state))?;
+        Ok(state.unwrap())
+    }
+}
+
+#[inline]
+fn create_blend_state_for_premultiply(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    desc.RenderTarget[0].BlendEnable = true.into();
+    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].DestBlend = D3D11_BLEND_DEST_ALPHA;
+    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].RenderTargetWriteMask = (D3D11_COLOR_WRITE_ENABLE_ALL.0
+        & !D3D11_COLOR_WRITE_ENABLE_ALPHA.0) as u8;
+    unsafe {
+        let mut state = None;
+        device.CreateBlendState(&desc, Some(&mut state))?;
+        Ok(state.unwrap())
+    }
+}
+
+#[inline]
 fn create_vertex_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11VertexShader> {
     unsafe {
         let mut shader = None;
@@ -1745,6 +1878,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        Premultiply,
         EmojiRasterization,
     }
 
@@ -1818,6 +1952,10 @@ pub(crate) mod shader_resources {
                 ShaderModule::PolychromeSprite => match target {
                     ShaderTarget::Vertex => POLYCHROME_SPRITE_VERTEX_BYTES,
                     ShaderTarget::Fragment => POLYCHROME_SPRITE_FRAGMENT_BYTES,
+                },
+                ShaderModule::Premultiply => match target {
+                    ShaderTarget::Vertex => PREMULTIPLY_VERTEX_BYTES,
+                    ShaderTarget::Fragment => PREMULTIPLY_FRAGMENT_BYTES,
                 },
                 ShaderModule::EmojiRasterization => match target {
                     ShaderTarget::Vertex => EMOJI_RASTERIZATION_VERTEX_BYTES,
@@ -1909,6 +2047,7 @@ pub(crate) mod shader_resources {
                 ShaderModule::MonochromeSprite => "monochrome_sprite",
                 ShaderModule::SubpixelSprite => "subpixel_sprite",
                 ShaderModule::PolychromeSprite => "polychrome_sprite",
+                ShaderModule::Premultiply => "premultiply",
                 ShaderModule::EmojiRasterization => "emoji_rasterization",
             }
         }

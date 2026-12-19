@@ -32,8 +32,8 @@ use crate::guard;
 use crate::i18n::{self, fill, tr};
 use crate::keys::Command;
 use crate::shelf::{
-    COPY_SELECTED, Confirm, Edge, Filter, Hovered, Jobs, Lane, Notice, Page, Place, SafeListener, Shelf, Target,
-    copy_id,
+    COPY_SELECTED, Confirm, Edge, Filter, Hovered, Jobs, Lane, Notice, Page, Picture, Place, SafeListener, Shelf,
+    Target, copy_id,
 };
 use crate::store::{self, Item, Kind, Layout};
 use crate::system::Caption;
@@ -41,6 +41,7 @@ use crate::theme::Theme;
 pub(super) use crate::theme::{fade, fade_until};
 use gpui::{prelude::*, *};
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 
 const ROW_CHROME: f32 = 210.;
@@ -473,6 +474,16 @@ impl Shelf {
 
     fn animated(&self) -> bool {
         self.interface_motion()
+    }
+
+    fn image_source(&self, path: &Path, cx: &App) -> Option<ImageSource> {
+        if !crate::preview::may_animate(path) {
+            return Some(ImageSource::from(path.to_path_buf()));
+        }
+        match self.animations(cx).picture(path) {
+            Some(Picture::Frame(image)) => Some(ImageSource::Render(image)),
+            Some(Picture::Failed) | None => None,
+        }
     }
 
     fn copied(&self, origin: &str, cx: &App) -> bool {

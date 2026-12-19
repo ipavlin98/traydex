@@ -15,6 +15,8 @@ windows-core = "0.62"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+gif = "0.14"
+image-webp = "0.2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate64", "aes-crypto", "bzip2", "lzma", "xz", "ppmd", "zstd"] }
 sevenz-rust2 = { version = "0.23", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
 unrar = "0.5"

@@ -313,12 +313,8 @@ impl Shelf {
         let least = device(TILE_SIZE).min(available);
         let columns = (((available + gap) / (least + gap)).floor() as usize).max(2);
         let room = available - gap * (columns - 1) as f32;
-        let fill = (room / columns as f32).floor();
-        let (base, wider) = if self.store().items().len() >= columns {
-            (fill, (room - fill * columns as f32) as usize)
-        } else {
-            (least.min(fill), 0)
-        };
+        let base = (room / columns as f32).floor().max(1.);
+        let wider = (room - base * columns as f32).max(0.) as usize;
         let height = base / scale;
         let real = |design: f32| f32::from(scaled(design, window));
         let rows = Rows::snapped(columns, real(GRID_TOP), real(height), real(TILE_GAP), window.scale_factor());

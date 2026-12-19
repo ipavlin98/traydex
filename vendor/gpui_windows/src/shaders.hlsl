@@ -1247,7 +1247,7 @@ SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentIn
 
 struct PolychromeSprite {
     uint order;
-    uint pad;
+    uint opaque;
     uint grayscale;
     float opacity;
     Bounds bounds;
@@ -1301,4 +1301,19 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     color.a *= sprite.opacity * saturate(0.5 - distance)
         * content_mask_alpha(input.position.xy, sprite.content_mask);
     return color;
+}
+
+/*
+**
+**              Premultiply alpha
+**
+*/
+
+float4 premultiply_vertex(uint vertex_id: SV_VertexID): SV_Position {
+    float2 uv = float2((vertex_id << 1) & 2u, vertex_id & 2u);
+    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+}
+
+float4 premultiply_fragment(): SV_Target {
+    return float4(0.0f, 0.0f, 0.0f, 0.0f);
 }

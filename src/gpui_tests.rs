@@ -778,3 +778,46 @@ fn anchored_element_lands_on_the_device_pixel_it_was_given(cx: &mut TestAppConte
         "half a logical pixel is a whole device pixel at scale 2 and must not be rounded away"
     );
 }
+
+#[test]
+fn opaque_images_and_translucent_sprites_batch_separately() {
+    let mut scene = gpui::Scene::default();
+    let tile = gpui::AtlasTile {
+        texture_id: gpui::AtlasTextureId { index: 0, kind: gpui::AtlasTextureKind::Polychrome },
+        tile_id: gpui::TileId(1),
+        padding: 0,
+        bounds: Bounds::new(point(DevicePixels(0), DevicePixels(0)), size(DevicePixels(8), DevicePixels(8))),
+    };
+    let sprite = |opaque: bool| gpui::PolychromeSprite {
+        order: 0,
+        opaque: opaque.into(),
+        grayscale: false.into(),
+        opacity: 1.,
+        bounds: Bounds::new(
+            point(gpui::ScaledPixels(0.), gpui::ScaledPixels(0.)),
+            size(gpui::ScaledPixels(8.), gpui::ScaledPixels(8.)),
+        ),
+        content_mask: gpui::ContentMask::new(Bounds::new(
+            point(gpui::ScaledPixels(0.), gpui::ScaledPixels(0.)),
+            size(gpui::ScaledPixels(32.), gpui::ScaledPixels(32.)),
+        )),
+        corner_radii: gpui::Corners::default(),
+        tile,
+    };
+    scene.insert_primitive(sprite(false));
+    scene.insert_primitive(sprite(true));
+    scene.insert_primitive(sprite(true));
+    scene.finish();
+    let ranges: Vec<_> = scene
+        .batches()
+        .filter_map(|batch| match batch {
+            gpui::PrimitiveBatch::PolychromeSprites { range, .. } => Some(range),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ranges,
+        vec![0..1, 1..3],
+        "opaque image sprites must not merge into the same batch as translucent emoji sprites"
+    );
+}

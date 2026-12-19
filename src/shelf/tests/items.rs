@@ -73,6 +73,36 @@ fn default_window_fits_three_tiles_in_a_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn grid_cards_keep_their_size_when_items_are_removed(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        store.settings_mut().layout = Layout::Grid;
+        for text in ["a", "b", "c"] {
+            store.add_text(text.into()).expect("text");
+        }
+    });
+    h.cx.simulate_resize(size(px(660.), px(store::DEFAULT_SIZE.1)));
+    h.render();
+    assert_eq!(h.read(|shelf| shelf.rows.get().columns), 3);
+    let ids = h.ids();
+    let mark = interned(&format!("item:{}", ids[0]));
+    let full = h.cx.debug_bounds(mark).expect("card bounds");
+    let pitch = h.read(|shelf| shelf.rows.get().pitch);
+
+    h.act(|shelf, _, cx| shelf.remove(&ids[2], cx));
+    h.render();
+    assert_eq!(
+        h.cx.debug_bounds(mark),
+        Some(full),
+        "removing the third card keeps the remaining two the same size and place"
+    );
+    assert_eq!(h.read(|shelf| shelf.rows.get().pitch), pitch);
+
+    h.act(|shelf, _, cx| shelf.remove(&ids[1], cx));
+    h.render();
+    assert_eq!(h.cx.debug_bounds(mark), Some(full), "removing down to one card keeps its size and place");
+}
+
+#[gpui::test]
 fn selection_supports_toggle_ranges_and_select_all(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b", "c", "d"]));
     let ids = h.ids();
@@ -773,4 +803,41 @@ fn the_wheel_glides_the_list_by_exactly_one_notch(cx: &mut TestAppContext) {
         h.settle();
     }
     assert_eq!(offset(&mut h), px(-NOTCH), "the list stops one notch down, not two");
+}
+
+#[gpui::test]
+fn animated_gif_advances_frames_pauses_when_hidden_and_clears_on_remove(cx: &mut TestAppContext) {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut bytes, 1, 1, &[]).expect("gif encoder");
+        encoder.set_repeat(gif::Repeat::Infinite).expect("repeat");
+        let mut first = gif::Frame::from_rgba_speed(1, 1, &mut [255, 0, 0, 255], 1);
+        first.delay = 5;
+        let mut second = gif::Frame::from_rgba_speed(1, 1, &mut [0, 255, 0, 255], 1);
+        second.delay = 5;
+        encoder.write_frame(&first).expect("first frame");
+        encoder.write_frame(&second).expect("second frame");
+    }
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("clip.gif", bytes)]);
+    });
+    let path = h.sandbox.join("clip.gif");
+    let frame_bytes = |h: &mut Harness| -> Option<Vec<u8>> {
+        h.read_cx(|shelf, cx| match shelf.animations(cx).picture(&path) {
+            Some(crate::shelf::Picture::Frame(image)) => image.as_bytes(0).map(<[u8]>::to_vec),
+            _ => None,
+        })
+    };
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 0, 255, 255]), "first frame is decoded when the shelf is visible");
+
+    h.elapse(Duration::from_millis(60));
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "second frame advances after its delay");
+
+    h.act(|shelf, _, cx| shelf.hide("test", cx));
+    h.elapse(Duration::from_millis(200));
+    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "hidden window pauses animation playback");
+
+    let id = h.ids()[0].clone();
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    assert_eq!(frame_bytes(&mut h), None, "removing the card clears its animation state");
 }

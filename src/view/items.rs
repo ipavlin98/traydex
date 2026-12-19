@@ -184,8 +184,11 @@ impl Shelf {
         let (selected, exists, detail) = self.item_state(item, text_width, window);
         let preview = if selected {
             badge_icon(t, "check", ICON_SIZE, true)
-        } else if item.kind == Kind::Image && exists {
-            badge(t, ICON_SIZE, false).child(img(item.path.clone()).size_full().object_fit(ObjectFit::Cover))
+        } else if item.kind == Kind::Image
+            && exists
+            && let Some(source) = self.image_source(&item.path, cx)
+        {
+            badge(t, ICON_SIZE, false).child(img(source).size_full().object_fit(ObjectFit::Cover))
         } else {
             badge_icon(t, item.icon(), ICON_SIZE, false)
         };
@@ -228,7 +231,7 @@ impl Shelf {
             )
     }
 
-    pub(super) fn cover(&self, t: Theme, item: &Item, exists: bool, width: f32, height: f32) -> Div {
+    pub(super) fn cover(&self, t: Theme, item: &Item, exists: bool, width: f32, height: f32, cx: &App) -> Div {
         let frame = div()
             .relative()
             .w_full()
@@ -242,7 +245,10 @@ impl Shelf {
             return frame.flex().items_center().justify_center().child(icon(item.icon(), t.danger, TILE_FALLBACK));
         }
         match item.kind {
-            Kind::Image => frame.child(img(item.path.clone()).size_full().object_fit(ObjectFit::Cover)),
+            Kind::Image => match self.image_source(&item.path, cx) {
+                Some(source) => frame.child(img(source).size_full().object_fit(ObjectFit::Cover)),
+                None => frame.flex().items_center().justify_center().child(icon(item.icon(), t.faint, TILE_FALLBACK)),
+            },
             Kind::Text | Kind::Note => frame
                 .child(
                     div()
@@ -316,7 +322,7 @@ impl Shelf {
             .bg(if lit { t.hover } else { t.bg })
             .overflow_hidden()
             .when(pointer, |d| d.hover(move |s| s.bg(t.hover).border_color(hover_border)));
-        let cover = self.cover(t, item, exists, width - 2., height - TILE_FOOTER - 2.);
+        let cover = self.cover(t, item, exists, width - 2., height - TILE_FOOTER - 2., cx);
         let mark = selected
             .then(|| badge_icon(t, "check", TILE_BADGE, true).rounded(rem(TILE_OVERLAY_RADIUS - size::HAIRLINE)));
         let covered = if mark.is_some() { TILE_BADGE + TILE_BADGE_GAP } else { 0. };

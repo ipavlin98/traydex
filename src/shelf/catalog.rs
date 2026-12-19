@@ -119,6 +119,7 @@ impl Shelf {
                 }
                 shelf.refresh_mentions(cx);
                 shelf.load_thumbnails(cx);
+                shelf.sync_animations(cx);
                 cx.notify();
             },
         );
@@ -141,6 +142,7 @@ impl Shelf {
                 if changed && shelf.catalog.searching() {
                     shelf.update_hits(cx);
                     shelf.load_thumbnails(cx);
+                    shelf.sync_animations(cx);
                     cx.notify();
                 }
             },

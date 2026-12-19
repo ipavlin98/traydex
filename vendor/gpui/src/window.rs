@@ -5052,7 +5052,7 @@ impl Window {
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
-                pad: 0,
+                opaque: false.into(),
                 grayscale: false.into(),
                 bounds,
                 corner_radii: Default::default(),
@@ -5224,7 +5224,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
+            opaque: true.into(),
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,
