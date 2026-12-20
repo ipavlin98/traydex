@@ -37,7 +37,7 @@ While it runs, **your mouse and keyboard are blocked** and the clipboard is over
 
 ## Code
 
-The architecture and code rules live in [CLAUDE.md](CLAUDE.md) (it doubles as the guide for AI coding assistants).
+The architecture and code rules live in [AGENTS.md](AGENTS.md) (it doubles as the guide for AI coding assistants).
 The short version:
 
 - Layers go one way: `view → shelf → domain (actions, store, …) → system ← platform`.
