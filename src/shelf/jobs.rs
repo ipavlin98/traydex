@@ -1,4 +1,5 @@
 use crate::actions::{Slot, TileId, Tool};
+use crate::store::WorkspaceId;
 use crate::system::Progress;
 use gpui::*;
 use std::time::Duration;
@@ -6,7 +7,10 @@ use std::time::Duration;
 const POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct JobId(usize);
+pub struct JobId {
+    number: usize,
+    pub(super) workspace: WorkspaceId,
+}
 
 pub enum Ended<T> {
     Finished(anyhow::Result<T>),
@@ -30,6 +34,10 @@ pub struct Job {
 }
 
 impl Job {
+    pub fn workspace(&self) -> WorkspaceId {
+        self.id.workspace
+    }
+
     pub fn place(&self) -> Option<&Slot> {
         match &self.kind {
             JobKind::Install { place, .. } | JobKind::Page(place) => Some(place),
@@ -75,12 +83,13 @@ pub struct Jobs {
 impl Jobs {
     pub fn start(
         &mut self,
+        workspace: WorkspaceId,
         label: String,
         subject: Option<String>,
         kind: JobKind,
         cx: &mut Context<Self>,
     ) -> (JobId, Progress) {
-        let id = JobId(self.next);
+        let id = JobId { number: self.next, workspace };
         self.next += 1;
         let progress = Progress::default();
         let mut deadline = None;
@@ -165,10 +174,10 @@ impl Jobs {
         self.list.iter().find(|job| job.tool() == Some(tool))
     }
 
-    pub(super) fn cancel_installs(&self, place: &Slot) {
+    pub(super) fn cancel_installs(&self, workspace: WorkspaceId, place: &Slot) {
         self.list
             .iter()
-            .filter(|job| job.tool().is_some() && job.place() == Some(place))
+            .filter(|job| job.workspace() == workspace && job.tool().is_some() && job.place() == Some(place))
             .for_each(|job| job.progress.cancel());
     }
 }

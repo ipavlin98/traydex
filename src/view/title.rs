@@ -1,11 +1,17 @@
 use super::*;
 
+fn crumb_dot(t: Theme, mark: &'static str) -> Div {
+    div().marked(mark).flex_shrink_0().font_weight(FontWeight::SEMIBOLD).text_color(t.faint).child("·")
+}
+
 impl Shelf {
-    pub(super) fn title_bar(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let caption = Rc::new(Cell::new(Caption { height: TITLE_HEIGHT, ..Caption::default() }));
+    pub(super) fn title_bar(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let caption = Rc::new(Cell::new(Caption::default()));
         let record_caption = self.caption_sink();
+        let menu_open = self.workspace_panel().is_some();
         div()
             .marked("title-bar")
+            .relative()
             .h(rem(TITLE_HEIGHT))
             .flex_shrink_0()
             .flex()
@@ -13,9 +19,12 @@ impl Shelf {
             .bg(t.surface)
             .border_b_1()
             .border_color(t.border)
-            .child(self.title_home(t, caption.clone(), cx))
+            .child(self.title_home(t, caption.clone(), window, cx))
             .child(self.title_buttons(t, caption.clone(), cx))
-            .child(tiles::probe(move |_| record_caption(caption.get())))
+            .child(tiles::probe(move |bounds| {
+                let height = if menu_open { 0. } else { bounds.size.height.into() };
+                record_caption(Caption { height, ..caption.get() })
+            }))
     }
 
     fn crumb(&self) -> Option<&'static str> {
@@ -33,10 +42,12 @@ impl Shelf {
         }
     }
 
-    fn title_home(&self, t: Theme, leading: Rc<Cell<Caption>>, cx: &mut Context<Self>) -> Div {
+    fn title_home(&self, t: Theme, leading: Rc<Cell<Caption>>, window: &Window, cx: &mut Context<Self>) -> Div {
         let crumb = self.crumb();
         let brand = self.store().settings().brand;
         let home = brand.logo() || brand.name();
+        let switcher = self.page() == Page::Shelf
+            || self.store().workspaces().len() > 1 && matches!(self.page(), Page::Actions | Page::Edit);
         div()
             .flex_1()
             .min_w_0()
@@ -45,27 +56,39 @@ impl Shelf {
             .flex()
             .items_center()
             .gap(rem(space::S))
-            .when(home, |d| d.child(self.title_brand(t, leading, cx)))
+            .when(home || switcher, |d| {
+                d.child(
+                    div()
+                        .relative()
+                        .h_full()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(rem(space::S))
+                        .when(home, |d| d.child(self.title_brand(t, cx)))
+                        .when(home && switcher, |d| d.child(crumb_dot(t, "workspace-dot")))
+                        .when(switcher, |d| d.child(self.workspace_trigger(t, window, cx)))
+                        .child(tiles::probe(move |bounds| {
+                            leading.set(Caption {
+                                leading: (bounds.left().into(), bounds.right().into()),
+                                ..leading.get()
+                            })
+                        })),
+                )
+            })
             .child(
                 div()
                     .id("caption")
+                    .marked("caption")
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rem(space::APART))
                     .h_full()
                     .flex()
                     .items_center()
                     .gap(rem(space::S))
                     .when_some(crumb, |d, crumb| {
-                        d.when(home, |d| {
-                            d.child(
-                                div()
-                                    .marked("crumb-dot")
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.faint)
-                                    .child("·"),
-                            )
-                        })
-                        .child(div().marked("crumb").text_color(t.muted).child(crumb))
+                        d.when(home || switcher, |d| d.child(crumb_dot(t, "crumb-dot")))
+                            .child(div().marked("crumb").min_w_0().truncate().text_color(t.muted).child(crumb))
                     })
                     .tooltip(hint(
                         t,
@@ -75,7 +98,7 @@ impl Shelf {
             )
     }
 
-    fn title_brand(&self, t: Theme, leading: Rc<Cell<Caption>>, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn title_brand(&self, t: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let brand = self.store().settings().brand;
         div()
             .id("home")
@@ -88,9 +111,6 @@ impl Shelf {
             .gap(rem(space::LABEL))
             .cursor_pointer()
             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx)))
-            .child(tiles::probe(move |bounds| {
-                leading.set(Caption { leading: (bounds.left().into(), bounds.right().into()), ..leading.get() })
-            }))
             .when(brand.logo(), |d| {
                 d.child(
                     div()
@@ -115,6 +135,7 @@ impl Shelf {
         div()
             .marked("title-buttons")
             .relative()
+            .flex_shrink_0()
             .h_full()
             .pr(rem(space::PAGE))
             .flex()

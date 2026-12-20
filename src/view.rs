@@ -16,6 +16,7 @@ mod status;
 mod tiles;
 mod title;
 mod widgets;
+mod workspaces;
 
 use self::motion::{Enter, Motion};
 use self::scroll::glide;
@@ -436,7 +437,7 @@ impl Shelf {
             .on_key_down(cx.safe_listener(Shelf::key))
             .capture_any_mouse_down(cx.safe_listener(|shelf, _: &MouseDownEvent, _, cx| shelf.pointer_pressed(cx)))
             .on_mouse_move(cx.safe_listener(|shelf, event: &MouseMoveEvent, _, cx| shelf.track(event, cx)))
-            .child(self.title_bar(t, cx))
+            .child(self.title_bar(t, window, cx))
             .child(content)
             .when(self.status_visible(), |d| d.child(self.status_bar(t, window, cx)))
             .children(self.notice_bar(t, window, cx))
@@ -530,15 +531,18 @@ impl Shelf {
         let root = self.store().storage().root().to_path_buf();
         let regions = self.regions().clone();
         let order: Vec<_> = self.tiles().iter().map(|tile| tile.id).collect();
-        Some(tiles::probe(move |_| {
-            if let Some(state) = state.take() {
-                let targets: Vec<_> = regions
-                    .tiles()
-                    .into_iter()
-                    .filter_map(|(bounds, id)| Some((bounds, order.iter().position(|tile| *tile == id)?)))
-                    .collect();
-                diagnostics::publish(&root, state, &targets, regions.zone());
-            }
-        }))
+        Some(
+            deferred(tiles::probe(move |_| {
+                if let Some(state) = state.take() {
+                    let targets: Vec<_> = regions
+                        .tiles()
+                        .into_iter()
+                        .filter_map(|(bounds, id)| Some((bounds, order.iter().position(|tile| *tile == id)?)))
+                        .collect();
+                    diagnostics::publish(&root, state, &targets, regions.zone());
+                }
+            }))
+            .with_priority(2),
+        )
     }
 }

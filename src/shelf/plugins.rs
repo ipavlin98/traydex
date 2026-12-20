@@ -21,6 +21,7 @@ impl Shelf {
 
     pub(super) fn install_plugins(&mut self, bundles: Vec<PathBuf>, cx: &mut Context<Self>) {
         let storage = self.store.storage().clone();
+        let workspace = self.store.workspace();
         self.background(
             cx,
             move || {
@@ -28,7 +29,7 @@ impl Shelf {
                     bundles.iter().map(|bundle| actions::install_plugin(&storage, bundle)).collect();
                 Ok((installed, actions::scan_plugins(&storage)))
             },
-            |shelf, result, cx| {
+            move |shelf, result, cx| {
                 let Ok((installed, plugins)) = result else {
                     return;
                 };
@@ -43,15 +44,23 @@ impl Shelf {
                         Err(error) => errors.push(format!("{error:#}")),
                     }
                 }
+                let here = shelf.store.workspace() == workspace;
+                if !here && shelf.tiles.add_plugin_tiles(workspace, &added) {
+                    shelf.save_tiles_in(workspace, cx);
+                }
                 match added.as_slice() {
                     [] => {}
                     [plugin] => {
-                        shelf.configure_plugin(plugin.id(), cx);
+                        if here {
+                            shelf.configure_plugin(plugin.id(), cx);
+                        }
                         shelf.show_toast(fill(tr().plugin_installed, plugin.name()), cx);
                     }
                     many => {
-                        shelf.show(Screen::Actions, cx);
-                        shelf.add_plugin_instances(many, cx);
+                        if here {
+                            shelf.show(Screen::Actions, cx);
+                            shelf.add_plugin_instances(many, cx);
+                        }
                         shelf.show_toast(fill(tr().plugins_installed, many.len()), cx);
                     }
                 }
@@ -110,8 +119,14 @@ impl Shelf {
                 };
                 log::info!("Plugin \"{}\" uninstalled", plugin.id());
                 if shelf.tiles.remove_plugin_tiles(plugin.id()) {
-                    shelf.leave_editor(cx);
-                    shelf.save_tiles(cx);
+                    if shelf.editor().is_some_and(|editor| shelf.tiles.get(editor.tile).is_none()) {
+                        shelf.leave_editor(cx);
+                    }
+                    shelf.save_tiles_in(crate::store::WorkspaceId::MAIN, cx);
+                    if shelf.store.workspaces().len() > 1 {
+                        shelf.save_workspace_tiles(cx);
+                    }
+                    shelf.fit(cx);
                 }
                 shelf.tiles.set_plugins(plugins);
                 shelf.show_toast(fill(tr().plugin_uninstalled, plugin.name()), cx);

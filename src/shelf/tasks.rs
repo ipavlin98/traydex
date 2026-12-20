@@ -46,7 +46,7 @@ impl Shelf {
     fn recover(&mut self, cx: &mut Context<Self>) {
         log::error!("A handler panicked, restoring the last committed state");
         self.store = self.store.reverted();
-        if let Err(error) = self.tiles.load(&*self.services) {
+        if let Err(error) = self.tiles.load_workspaces(&self.store, &*self.services) {
             log::error!("Couldn't reload the tiles: {error:#}");
         }
         let left = guard::or_else(
@@ -64,10 +64,12 @@ impl Shelf {
         self.hover.clear();
         self.session.release();
         self.confirming = None;
-        self.menu.close();
+        self.menu = Default::default();
         self.themes.close();
         self.animations.update(cx, |animations, cx| animations.clear(cx));
         self.stop_recording(cx);
+        self.schedule_scans(cx);
+        self.fit(cx);
         self.update_hits(cx);
         self.refresh(cx);
         self.fail(tr().internal_error, cx);
@@ -126,7 +128,8 @@ impl Shelf {
         work: impl FnOnce(&Progress) -> anyhow::Result<T> + Send + 'static,
         done: impl FnOnce(&mut Self, JobId, Ended<T>, &mut Context<Self>) + 'static,
     ) -> JobId {
-        let (id, progress) = self.jobs.update(cx, |jobs, cx| jobs.start(label, subject, kind, cx));
+        let workspace = self.store.workspace();
+        let (id, progress) = self.jobs.update(cx, |jobs, cx| jobs.start(workspace, label, subject, kind, cx));
         let watched = progress.clone();
         self.background(
             cx,

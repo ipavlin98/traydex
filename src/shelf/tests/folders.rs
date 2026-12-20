@@ -36,7 +36,7 @@ fn file_removed_from_the_shelf_stays_off_while_it_remains_in_the_folder(cx: &mut
     assert_eq!(h.titles(), ["a.txt"]);
     let mut reopened = h.saved();
     let listed = store::list_folder(&folder).expect("listing");
-    reopened.sync_folder(&folder, listed);
+    reopened.sync_folder(reopened.workspace(), &folder, listed);
     assert_eq!(reopened.items().iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["a.txt"]);
 }
 

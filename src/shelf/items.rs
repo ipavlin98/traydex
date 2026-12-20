@@ -79,14 +79,21 @@ impl Shelf {
         &self,
         data: store::ImageData,
         cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, PathBuf, String, &mut Context<Self>) + 'static,
+        done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
     ) {
         let storage = self.store.storage().clone();
+        let workspace = self.store.workspace();
         self.background(
             cx,
             move || store::save_image(&storage, data),
             move |shelf, result, cx| match result {
-                Ok((path, title)) => done(shelf, path, title, cx),
+                Ok((path, title)) => {
+                    let workspace = shelf.store.destination(workspace);
+                    shelf.store.add_image(workspace, path.clone(), title);
+                    if workspace == shelf.store.workspace() {
+                        done(shelf, path, cx);
+                    }
+                }
                 Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
             },
         );
@@ -125,10 +132,7 @@ impl Shelf {
                 Ok(count) => self.added(count, cx),
                 Err(error) => self.fail(fill(tr().add_failed, &error), cx),
             },
-            Payload::Image(data) => self.save_image(data, cx, |shelf, path, title, cx| {
-                let count = shelf.store.add_image(path, title);
-                shelf.added(count, cx);
-            }),
+            Payload::Image(data) => self.save_image(data, cx, |shelf, _, cx| shelf.added(1, cx)),
         }
     }
 

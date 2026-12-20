@@ -1,8 +1,9 @@
-use super::{Ended, JobKind, Qr, Renaming, Screen, Shelf};
-use crate::actions::{self, Batch, Digest, Lookup, Rule, Single, Slot, Verdict};
+use super::{Ended, JobId, JobKind, Qr, Renaming, SHARE_COPY, Screen, Share, Shelf};
+use crate::actions::{self, Batch, Digest, Lookup, Outcome, Rule, Show, Single, Slot, Verdict};
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::{self, Item, Kind};
+use crate::system::Server;
 use gpui::*;
 use qrcodegen::{QrCode, QrCodeEcc};
 use std::fs;
@@ -12,6 +13,96 @@ pub const QR_COPY: &str = "qr-copy";
 const QR_TITLE: usize = 40;
 
 impl Shelf {
+    pub(super) fn finish(
+        &mut self,
+        title: String,
+        job: JobId,
+        waited: bool,
+        result: anyhow::Result<Outcome>,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = self.waiting_for(job);
+        let workspace = self.store.destination(job.workspace);
+        let here = self.store.workspace() == workspace;
+        let opens = waiting || !waited && job.workspace == self.store.workspace();
+        let (text, failed) = match result {
+            Ok(outcome) => {
+                if let Some(text) = outcome.clipboard {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                match outcome.show {
+                    Some(_) if !opens => log::debug!("The page was left while \"{title}\" ran, its result is dropped"),
+                    Some(Show::Share(server)) => self.open_share(server, cx),
+                    Some(Show::Hashes(digests, lookup)) => self.open_hashes(digests, lookup, cx),
+                    Some(Show::Qr(text)) => self.open_qr(text, cx),
+                    Some(Show::Rename(batch)) => self.open_rename(batch, cx),
+                    Some(Show::Media(media)) => self.open_media(media, cx),
+                    Some(Show::Password(archives)) => self.open_password(archives, cx),
+                    None => {}
+                }
+                let added = self.store.add_paths_to(workspace, outcome.created);
+                let text_added = outcome.text.is_some();
+                if let Some(item) = outcome.text {
+                    self.store.insert_text(workspace, item);
+                }
+                if here && (added > 0 || text_added) {
+                    self.items_changed(cx);
+                }
+                log::info!("Action \"{title}\" finished: {}", outcome.message);
+                (outcome.message, false)
+            }
+            Err(error) => {
+                if waiting {
+                    self.navigate(Screen::Shelf, cx);
+                }
+                (format!("{title}: {error:#}"), true)
+            }
+        };
+        let text = if !here
+            && !text.is_empty()
+            && let Some(name) = self.store.workspace_name(workspace)
+        {
+            format!("{name} · {text}")
+        } else {
+            text
+        };
+        if failed {
+            if !self.shown(cx) {
+                self.desktop.notify(&text);
+            }
+            self.fail(text, cx);
+        } else if !text.is_empty() {
+            if self.shown(cx) {
+                self.show_toast(text, cx);
+            } else {
+                self.desktop.notify(&text);
+            }
+        }
+    }
+
+    fn open_share(&mut self, server: Server, cx: &mut Context<Self>) {
+        let code = match QrCode::encode_text(&server.url, QrCodeEcc::Medium) {
+            Ok(code) => code,
+            Err(error) => return self.fail(error.to_string(), cx),
+        };
+        self.show(Screen::Share(Share { server, code }), cx);
+        if !self.shown(cx) {
+            self.reveal(cx);
+        }
+    }
+
+    pub fn stop_share(&mut self, cx: &mut Context<Self>) {
+        self.navigate(Screen::Shelf, cx);
+    }
+
+    pub fn copy_share_link(&mut self, cx: &mut Context<Self>) {
+        let Some(url) = self.share().map(|share| share.server.url.clone()) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(url));
+        self.flash_copied(SHARE_COPY.into(), cx);
+    }
+
     pub fn copy_text(&mut self, text: String, origin: SharedString, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.flash_copied(origin, cx);
@@ -114,7 +205,7 @@ impl Shelf {
 
     pub fn keep_qr(&mut self, cx: &mut Context<Self>) {
         self.with_qr_item(cx, |shelf, item, cx| {
-            let count = shelf.store.add_image(item.path, item.title);
+            let count = shelf.store.add_image(shelf.store.workspace(), item.path, item.title);
             shelf.added(count, cx);
         });
     }
@@ -174,6 +265,7 @@ fn qr_item(text: &str, path: PathBuf) -> Item {
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(QR_TITLE).collect();
     Item {
         id: store::ItemId::new(),
+        workspace: store::WorkspaceId::MAIN,
         kind: Kind::Image,
         title: format!("QR · {text}"),
         path,

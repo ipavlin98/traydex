@@ -56,6 +56,12 @@ impl Shelf {
 
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
+        if self.workspace_panel().is_some() {
+            if self.workspace_key(key, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         let control = event.keystroke.modifiers.control;
         let slash = event.keystroke.key_char.as_deref() == Some("/") || matches!(key, "/" | ".");
         if self.search_input().read(cx).focused(window) {

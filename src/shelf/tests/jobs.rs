@@ -4,7 +4,7 @@ use super::*;
 fn job_progress_redraws_only_when_the_shown_percent_changes(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     let progress = h.pending(|shelf, _, cx| {
-        shelf.jobs.update(cx, |jobs, cx| jobs.start(String::new(), None, JobKind::Other, cx).1)
+        shelf.jobs.update(cx, |jobs, cx| jobs.start(shelf.store.workspace(), String::new(), None, JobKind::Other, cx).1)
     });
     let jobs = h.read(|shelf| shelf.jobs.clone());
     let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -22,7 +22,9 @@ fn parallel_jobs_show_progress_only_when_every_job_knows_it(cx: &mut TestAppCont
     let mut h = open(cx, true);
     let mut start = || {
         h.pending(|shelf, _, cx| {
-            shelf.jobs.update(cx, |jobs, cx| jobs.start(String::new(), None, JobKind::Other, cx).1)
+            shelf
+                .jobs
+                .update(cx, |jobs, cx| jobs.start(shelf.store.workspace(), String::new(), None, JobKind::Other, cx).1)
         })
     };
     let (first, second) = (start(), start());
@@ -40,7 +42,7 @@ fn parallel_jobs_show_progress_only_when_every_job_knows_it(cx: &mut TestAppCont
 fn progress_that_would_show_100_percent_spins_instead(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     let progress = h.pending(|shelf, _, cx| {
-        shelf.jobs.update(cx, |jobs, cx| jobs.start(String::new(), None, JobKind::Other, cx).1)
+        shelf.jobs.update(cx, |jobs, cx| jobs.start(shelf.store.workspace(), String::new(), None, JobKind::Other, cx).1)
     });
     let shown = |h: &mut Harness| {
         h.read_cx(|shelf, cx| {
@@ -178,7 +180,13 @@ fn job_tooltip_keeps_a_long_subject_inside_its_box(cx: &mut TestAppContext) {
     let subject = "МЕНЯЮТ МУЗЫКУ! Apple выпустила iOS 27.2 Beta 4 для iPhone! Стоит ли Ставить? Что Нового?";
     h.pending(|shelf, _, cx| {
         shelf.jobs.update(cx, |jobs, cx| {
-            jobs.start("Скачивание… · Скачать видео".into(), Some(subject.into()), JobKind::Other, cx)
+            jobs.start(
+                shelf.store.workspace(),
+                "Скачивание… · Скачать видео".into(),
+                Some(subject.into()),
+                JobKind::Other,
+                cx,
+            )
         })
     });
     h.cx.update(|window, _| window.refresh());

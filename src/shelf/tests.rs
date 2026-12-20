@@ -367,3 +367,4 @@ mod unpack;
 mod updates;
 mod visual;
 mod window;
+mod workspaces;

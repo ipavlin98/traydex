@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub struct Snapshot {
     pub(super) storage: Storage,
     pub(super) shelf: Arc<[u8]>,
+    pub(super) workspace_actions: Option<Arc<[u8]>>,
     pub(super) notes: Vec<(ItemId, PathBuf, String)>,
     pub(super) doomed: Vec<PathBuf>,
     pub(super) binned: Vec<PathBuf>,
@@ -18,6 +19,12 @@ impl Snapshot {
         let root = self.storage.root();
         let temp = root.join("shelf.tmp");
         fs::write(&temp, &*self.shelf)?;
+        if let Some(data) = &self.workspace_actions {
+            let path = self.storage.workspace_actions();
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, data)?;
+            fs::rename(temp, path)?;
+        }
         fs::rename(temp, root.join("shelf.json"))?;
         for (_, path, text) in &self.notes {
             restore_note(path, text)?;
@@ -48,6 +55,7 @@ impl Snapshot {
         doomed.extend(newer.doomed);
         let mut binned = self.binned;
         binned.extend(newer.binned);
-        Snapshot { storage: newer.storage, shelf: newer.shelf, notes, doomed, binned }
+        let workspace_actions = newer.workspace_actions.or(self.workspace_actions);
+        Snapshot { storage: newer.storage, shelf: newer.shelf, workspace_actions, notes, doomed, binned }
     }
 }

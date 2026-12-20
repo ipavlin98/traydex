@@ -1,4 +1,4 @@
-use super::{Page, Screen, Shelf};
+use super::{Page, Screen, Shelf, WorkspacePanel};
 use crate::i18n::{self, Language, fill, tr};
 use crate::keys::{Command, Scope, Shortcut};
 use crate::store::{self, Preference, Settings};
@@ -20,19 +20,34 @@ pub enum Dropdown {
     Theme,
 }
 
+pub(super) enum Popup {
+    Options(Dropdown),
+    Workspaces(WorkspacePanel),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Trigger {
+    Options(Dropdown),
+    Workspaces,
+}
+
 #[derive(Default)]
 pub struct Menu {
-    open: Option<Dropdown>,
-    dismissed: Option<Dropdown>,
+    pub(super) popup: Option<Popup>,
+    pub(super) dismissed: Option<Trigger>,
+    pub(super) wheel_pixels: f32,
 }
 
 impl Menu {
     pub fn open(&self) -> Option<Dropdown> {
-        self.open
+        match self.popup {
+            Some(Popup::Options(menu)) => Some(menu),
+            Some(Popup::Workspaces(_)) | None => None,
+        }
     }
 
     pub(super) fn close(&mut self) -> bool {
-        self.open.take().is_some()
+        self.popup.take().is_some()
     }
 }
 
@@ -255,15 +270,18 @@ impl Shelf {
     }
 
     pub fn toggle_menu(&mut self, menu: Dropdown, cx: &mut Context<Self>) {
-        if self.menu.dismissed.take() == Some(menu) {
+        if self.menu.dismissed.take() == Some(Trigger::Options(menu)) {
             return;
         }
-        self.menu.open = if self.menu.open == Some(menu) { None } else { Some(menu) };
+        self.menu.popup = (self.menu.open() != Some(menu)).then_some(Popup::Options(menu));
         cx.notify();
     }
 
     pub fn dismiss_menu(&mut self, cx: &mut Context<Self>) {
-        self.menu.dismissed = self.menu.open;
+        self.menu.dismissed = self.menu.popup.as_ref().map(|popup| match popup {
+            Popup::Options(menu) => Trigger::Options(*menu),
+            Popup::Workspaces(_) => Trigger::Workspaces,
+        });
         if self.menu.close() {
             cx.notify();
         }
