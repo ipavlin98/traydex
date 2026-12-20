@@ -58,7 +58,7 @@ pub use screen::{Attempt, Confirm, Editor, Fetching, Page, Qr, Renaming, Share, 
 use screen::{Screen, Waiting};
 pub(crate) use selection::Selection;
 pub use session::Launch;
-pub(crate) use session::{Regions, Session};
+pub(crate) use session::{Regions, Session, WorkspaceHover};
 pub use settings::Dropdown;
 pub(crate) use settings::{Menu, Recorder};
 pub use tasks::SafeListener;
@@ -303,6 +303,12 @@ impl Shelf {
             Event::DropBack => self.dropped_back(cx),
             Event::ExportEnd => self.lend_ended(cx),
             Event::Drop(payload) => {
+                let on_menu = self.pointer_on_workspace_menu();
+                self.end_workspace_drag(cx);
+                if on_menu {
+                    log::debug!("Drop on the workspace menu, ignored");
+                    return;
+                }
                 if self.session.automatic() {
                     log::debug!("Dropped into the window, it stays until a click outside");
                     self.session.end();

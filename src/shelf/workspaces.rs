@@ -1,14 +1,16 @@
 use super::settings::{Popup, Trigger};
-use super::{Filter, Page, Screen, Shelf};
+use super::{Filter, Page, Screen, Shelf, WorkspaceHover};
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::{WorkspaceId, WorkspaceRemoval};
 use gpui::*;
+use std::time::Duration;
 
 const PIXELS_PER_STEP: f32 = 80.;
+const WORKSPACE_DWELL: Duration = Duration::from_millis(350);
 
 pub(crate) enum WorkspacePanel {
-    List { scroll: ScrollHandle, chosen: Option<WorkspaceId> },
+    List { scroll: ScrollHandle, chosen: Option<WorkspaceId>, drag_anchor: Option<Pixels> },
     Name { target: Option<WorkspaceId>, input: Entity<TextInput>, _subscriptions: Vec<Subscription> },
     Delete { id: WorkspaceId, contents: WorkspaceRemoval },
 }
@@ -42,6 +44,21 @@ impl Shelf {
         self.workspace_list(self.store.workspace(), None, window, cx);
     }
 
+    fn open_workspace_list(
+        &mut self,
+        reveal: WorkspaceId,
+        chosen: Option<WorkspaceId>,
+        drag_anchor: Option<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let scroll = ScrollHandle::new();
+        if let Some(index) = self.store.workspaces().iter().position(|space| space.id() == reveal) {
+            scroll.scroll_to_item(index);
+        }
+        self.menu.popup = Some(Popup::Workspaces(WorkspacePanel::List { scroll, chosen, drag_anchor }));
+        cx.notify();
+    }
+
     fn workspace_list(
         &mut self,
         reveal: WorkspaceId,
@@ -49,13 +66,8 @@ impl Shelf {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let scroll = ScrollHandle::new();
-        if let Some(index) = self.store.workspaces().iter().position(|space| space.id() == reveal) {
-            scroll.scroll_to_item(index);
-        }
-        self.menu.popup = Some(Popup::Workspaces(WorkspacePanel::List { scroll, chosen }));
+        self.open_workspace_list(reveal, chosen, None, cx);
         window.focus(&self.focus, cx);
-        cx.notify();
     }
 
     pub(crate) fn cancel_workspace_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -161,12 +173,29 @@ impl Shelf {
     }
 
     fn workspace_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu.close();
+        self.apply_workspace_change(false, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    fn switch_workspace_during_drag(&mut self, id: WorkspaceId, cx: &mut Context<Self>) {
+        if self.session.picking() || id == self.store.workspace() || self.store.workspace_name(id).is_none() {
+            return;
+        }
+        self.store.select_workspace(id);
+        self.tiles.switch_workspace(id);
+        self.apply_workspace_change(true, cx);
+    }
+
+    fn apply_workspace_change(&mut self, keep_menu: bool, cx: &mut Context<Self>) {
+        if !keep_menu {
+            self.menu.close();
+        }
         self.themes.close();
         self.stop_recording(cx);
         self.confirming = None;
         self.leave_editor(cx);
         self.session.release();
+        self.session.clear_over();
         self.selection = Default::default();
         self.hover.clear();
         self.clear_search(cx);
@@ -178,8 +207,104 @@ impl Shelf {
         self.notices.update(cx, |notices, cx| notices.clear(cx));
         self.items_changed(cx);
         self.fit(cx);
-        window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    pub(super) fn pointer_on_workspace_menu(&self) -> bool {
+        self.workspace_panel().is_some()
+            && self.session.pointer_position().is_some_and(|position| self.regions.in_workspace_menu(position))
+    }
+
+    pub(super) fn end_workspace_drag(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.session.clear_workspace_dwell();
+        if matches!(self.workspace_panel(), Some(WorkspacePanel::List { drag_anchor: Some(_), .. })) {
+            self.close_workspaces(cx);
+        } else if cleared {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn drag_workspace_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
+            if self.regions.in_workspace_menu(position) {
+                let row = self.regions.workspace_row_at(position);
+                let hover = row.map(WorkspaceHover::Row);
+                let changed = self.session.set_workspace_hover(hover) | self.session.clear_over();
+                match row {
+                    Some(id) if id != self.store.workspace() => self.arm_workspace_dwell(WorkspaceHover::Row(id), cx),
+                    _ => self.session.disarm_workspace_dwell(),
+                }
+                self.desktop.set_reject(true);
+                if changed {
+                    cx.notify();
+                }
+                return true;
+            }
+            if self.regions.in_workspace_trigger(position) {
+                let changed =
+                    self.session.set_workspace_hover(Some(WorkspaceHover::Trigger)) | self.session.clear_over();
+                self.session.disarm_workspace_dwell();
+                self.desktop.set_reject(self.desktop.exporting() || self.regions.zone().is_some());
+                if changed {
+                    cx.notify();
+                }
+                return true;
+            }
+            if self.regions.in_drop_area(position) {
+                self.session.clear_workspace_dwell();
+                self.close_workspaces(cx);
+                return false;
+            }
+            let changed = self.session.clear_workspace_dwell() | self.session.clear_over();
+            self.desktop.set_reject(self.desktop.exporting() || self.regions.zone().is_some());
+            if changed {
+                cx.notify();
+            }
+            return true;
+        }
+        if self.store.workspaces().len() > 1 && self.regions.in_workspace_trigger(position) {
+            let changed = self.session.set_workspace_hover(Some(WorkspaceHover::Trigger));
+            self.arm_workspace_dwell(WorkspaceHover::Trigger, cx);
+            if changed {
+                cx.notify();
+            }
+        } else if self.session.clear_workspace_dwell() {
+            cx.notify();
+        }
+        false
+    }
+
+    fn arm_workspace_dwell(&mut self, target: WorkspaceHover, cx: &mut Context<Self>) {
+        if self.session.workspace_dwell_armed() == Some(target) {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(WORKSPACE_DWELL).await;
+            let _ = this.update(cx, |shelf, cx| {
+                shelf.guarded(cx, |shelf, cx| shelf.workspace_dwell_fired(target, cx));
+            });
+        });
+        self.session.arm_workspace_dwell(target, task);
+    }
+
+    fn workspace_dwell_fired(&mut self, target: WorkspaceHover, cx: &mut Context<Self>) {
+        if self.session.workspace_dwell_armed() != Some(target) || self.session.pointer_position().is_none() {
+            return;
+        }
+        self.session.disarm_workspace_dwell();
+        match target {
+            WorkspaceHover::Trigger => {
+                if self.store.workspaces().len() > 1 && self.workspace_panel().is_none() && self.page() == Page::Shelf {
+                    let anchor = self.regions.workspace_trigger().map(|bounds| bounds.size.width);
+                    self.open_workspace_list(self.store.workspace(), None, anchor, cx);
+                }
+            }
+            WorkspaceHover::Row(id) => {
+                if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
+                    self.switch_workspace_during_drag(id, cx);
+                }
+            }
+        }
     }
 
     fn adjacent_workspace(&self, id: WorkspaceId, next: bool) -> Option<(usize, WorkspaceId)> {

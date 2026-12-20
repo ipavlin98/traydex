@@ -270,3 +270,42 @@ fn files_open_in_a_read_only_preview(cx: &mut TestAppContext) {
     h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
     assert!(h.read(|shelf| shelf.preview().is_some_and(|preview| preview.note.is_none())));
 }
+
+#[gpui::test]
+fn note_spellcheck_runs_on_open_and_debounces_edits(cx: &mut TestAppContext) {
+    let checked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = checked.clone();
+    let mut h = open_with(cx, true, move |_, store, fake| {
+        store.add_text("превет мир".into()).expect("note");
+        fake.state().spellcheck = Some(Box::new(move |text| {
+            log.lock().expect("log").push(text.to_owned());
+            ["превет", "helo"].into_iter().filter_map(|bad| text.find(bad).map(|at| at..at + bad.len())).collect()
+        }));
+    });
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
+    h.elapse(Duration::from_millis(60));
+    let area = h.note_area();
+    let first = 0.."превет".len();
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).misspelled().to_vec()), vec![first]);
+    assert_eq!(checked.lock().expect("log").len(), 1);
+
+    focus_note(&mut h);
+    h.keys("ctrl-end");
+    h.cx.simulate_input(" helo");
+    assert_eq!(checked.lock().expect("log").len(), 1, "typing does not spellcheck before the pause");
+    h.elapse(Duration::from_millis(200));
+    assert_eq!(checked.lock().expect("log").len(), 1);
+    h.elapse(Duration::from_millis(200));
+    assert_eq!(checked.lock().expect("log").len(), 2);
+    let expected_helo = "превет мир ".len();
+    assert_eq!(
+        h.cx.update(|_, cx| area.read(cx).misspelled().to_vec()),
+        vec![0.."превет".len(), expected_helo..expected_helo + "helo".len()]
+    );
+
+    h.cx.simulate_input("!");
+    h.act(|shelf, _, cx| shelf.leave_preview(cx));
+    h.elapse(Duration::from_millis(500));
+    assert_eq!(checked.lock().expect("log").len(), 2, "leaving the note cancels the pending check");
+}

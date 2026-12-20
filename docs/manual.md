@@ -101,7 +101,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   tab. By default (*Keep notes separate*) they aren't shown under *All* and *Text* and aren't included in *Drag
   everything*, copying the whole shelf or clearing it; clearing the *Notes* tab removes only notes. If the tabs
   don't fit a narrow window, scroll their row with the mouse wheel. Text and links on the shelf are edited right in
-  the preview (word wrap, selection with the mouse and `Shift`, `Ctrl+Z`/`Ctrl+Y`) and saved automatically; an
+  the preview (word wrap, selection with the mouse and `Shift`, `Ctrl+Z`/`Ctrl+Y`) and saved automatically;
+  misspelled words are underlined with a wavy red line in the background using the Windows spell checker for your
+  installed keyboard and UI languages (mention chips and active mention queries are skipped); an
   empty note is deleted when closed. The title is a field in the preview header that works like the search box:
   a click puts the caret in it, dragging selects text (and scrolls past the edge), a double-click selects a word,
   `F2` selects the whole title, `Tab` switches between the title and the text; edits are saved immediately. Until
@@ -148,6 +150,10 @@ check failed; automatic checks only write failures to the log. The version itsel
 The name in the shelf title bar shows the current workspace. Scroll down over it to go to the next workspace
 or up to go back. The list wraps in both directions. Click the name to open the list. A check marks the current
 workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
+When you have more than one workspace and are dragging files or text over the shelf, holding the cursor over the
+workspace name in the title bar opens the list without taking focus, holding over a row switches to that workspace
+while keeping the list open in place, and moving onto the shelf drop zone or an action tile closes the list so you
+can drop right away.
 
 - Choose *New workspace* and press `Enter` to accept the suggested name, or type another name first. The new
   workspace opens immediately. Its shelf starts empty, with a copy of the active tiles from *Main*, including
@@ -175,7 +181,7 @@ workspace. Click a row to switch, or use the arrow keys and press `Enter`. The l
 |---|---|
 | Show or hide the panel | `Ctrl+Shift+Space`, the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
-| Switch workspaces | Scroll over the current workspace name, or click it and choose a workspace |
+| Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
 | Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |
 | Resize | Drag an edge or a corner |
@@ -583,20 +589,28 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
 14. **Measurement support.** With `ZED_MEASUREMENTS=1`, `log_timing` in `vendor/gpui/src/window.rs` writes when each
     frame and each opacity change happens to stderr, which the E2E `--measure` option and the `motion` suite read. In
     debug builds, `layout_line` checks that the style runs cover the whole text.
-15. **Rounded clipping.** A box with rounded corners that hides its overflow on both axes cuts its content to the
-    inner edge of its corners, the way CSS does; upstream clipped only to the rectangle, so a child filling a row at
-    the edge of a rounded list (the drop line in the tile list) stuck out past the curve. `ContentMask` carries the
-    rounded rectangle and its radii besides the clip rectangle (`vendor/gpui/src/window.rs`; `overflow_mask` in
-    `vendor/gpui/src/style.rs` sets them, an inner rounded box wins over an outer one), and every fragment shader
-    multiplies its alpha by the mask's antialiased coverage (`content_mask_alpha` in
-    `vendor/gpui_windows/src/shaders.hlsl`, the path rasterization sprite in `directx_renderer.rs` carries the mask
-    too). The regression test is `rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners`; the shader part is
-    checked by eye.
+15. **Rounded clipping.** A box with rounded corners that hides its overflow on both axes cuts its content to its
+    corners, the way CSS does; upstream clipped only to the rectangle, so a child filling a row at the edge of a
+    rounded list (the drop line in the tile list) stuck out past the curve. `ContentMask` carries the rounded
+    rectangle and its radii besides the clip rectangle (`vendor/gpui/src/window.rs`; `overflow_mask` in
+    `vendor/gpui/src/style.rs` sets them using the same device-pixel bounds and stroke snapping as `paint_quad`, and
+    an inner rounded box wins over an outer one), and every fragment shader multiplies its alpha by the mask's
+    antialiased coverage (`content_mask_alpha` in `vendor/gpui_windows/src/shaders.hlsl`, the path rasterization
+    sprite in `directx_renderer.rs` carries the mask too). Under an opaque solid border, the rounded clip sits
+    0.5 device pixels inside the border rather than at its inner edge so clipped children (such as a hovered row in a
+    rounded card) meet the border at full coverage without a dark seam between the two antialiased edges. The
+    regression tests are `rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners` and
+    `rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones`; the shader part is checked by eye.
 16. **Frames over translucent fills.** The quad shader (`quad_fragment` in `vendor/gpui_windows/src/shaders.hlsl`)
     blends a border into its background in premultiplied alpha. Upstream lerps straight colors, so the anti-aliased
     inner edge of a frame over a transparent or translucent fill (every GPUI border, which is a quad of its own over
     a transparent fill) took the fill's RGB at full weight and came out dark and jagged on rounded shapes. Shader
     only: no headless test, check by eye.
+17. **Inset fills under solid frames.** When an element has both a background and an opaque solid border, `Style::paint`
+    (`vendor/gpui/src/style.rs`) paints the background inset by `(border_dp - 0.5)` device pixels via
+    `Window::paint_inset_quad` (`vendor/gpui/src/window.rs`) instead of at the full outer bounds. Upstream paints
+    background and border as two quads sharing the same outer curve, which antialiases the outer rounded edge twice
+    (`2a - a²`), making curves harsher and leaking a background fringe past contrasting borders. Checked by eye.
 
 The vendored crates leave out upstream's examples and test fonts, so their `Cargo.toml` lists no examples;
 `vendor/gpui` adds the `unicode-linebreak` dependency.

@@ -1,4 +1,4 @@
-use super::{child, corner, download, drag, media, ole, preview, registry, relay, shell, window};
+use super::{child, corner, download, drag, media, ole, preview, registry, relay, shell, spell, window};
 use crate::keys::{Command, Shortcut};
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
@@ -7,6 +7,7 @@ use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{self, Output};
 use windows::Win32::Foundation::RECT;
@@ -279,6 +280,10 @@ impl Services for Native {
 
     fn render_pdf(&self, path: &Path, each: &mut (dyn FnMut(RgbaImage) -> Result<()> + Send)) -> Result<()> {
         media::render_pdf(path, each)
+    }
+
+    fn spellcheck(&self, text: &str) -> Vec<Range<usize>> {
+        spell::check(text)
     }
 
     fn font(&self) -> Option<PathBuf> {

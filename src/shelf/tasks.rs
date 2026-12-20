@@ -63,6 +63,7 @@ impl Shelf {
         self.selection.reset();
         self.hover.clear();
         self.session.release();
+        self.session.clear_workspace_dwell();
         self.confirming = None;
         self.menu = Default::default();
         self.themes.close();

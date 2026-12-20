@@ -8,6 +8,7 @@ use image::RgbaImage;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io;
+use std::ops::Range;
 use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitStatus, Output};
@@ -238,6 +239,7 @@ pub enum Call {
 
 type Downloader = Box<dyn FnMut(&str, &Path, &Progress) -> Result<()> + Send>;
 type Streamer = Box<dyn FnMut(&Invocation) -> io::Result<Output> + Send>;
+type Spellchecker = Box<dyn FnMut(&str) -> Vec<Range<usize>> + Send>;
 
 #[derive(Default)]
 pub struct State {
@@ -280,6 +282,7 @@ pub struct State {
     pub languages: Vec<(String, String)>,
     pub pages: Vec<RgbaImage>,
     pub pages_error: Option<String>,
+    pub spellcheck: Option<Spellchecker>,
     pub font: Option<PathBuf>,
 }
 
@@ -706,6 +709,14 @@ impl Services for Fake {
             state.pages.clone()
         };
         pages.into_iter().try_for_each(each)
+    }
+
+    fn spellcheck(&self, text: &str) -> Vec<Range<usize>> {
+        let mut state = self.state();
+        match state.spellcheck.as_mut() {
+            Some(checker) => checker(text),
+            None => Vec::new(),
+        }
     }
 
     fn font(&self) -> Option<PathBuf> {

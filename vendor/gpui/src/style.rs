@@ -633,12 +633,37 @@ impl Style {
         }
     }
 
+    fn border_dp(&self, window: &Window) -> Edges<f32> {
+        if !self.is_border_visible() {
+            return Edges::default();
+        }
+        let scale = window.scale_factor();
+        self.border_widths
+            .to_pixels(window.rem_size())
+            .map(|width| crate::util::round_stroke_to_device_pixel(width.0, scale))
+    }
+
+    fn opaque_solid_border(&self, window: &Window) -> bool {
+        self.is_border_visible()
+            && self.border_style == BorderStyle::Solid
+            && self.border_color.is_some_and(|color| color.a >= 1.0)
+            && window.element_opacity() >= 1.0
+    }
+
+    fn under_border_inset_dp(&self, border_dp: Edges<f32>, window: &Window) -> Edges<f32> {
+        if self.opaque_solid_border(window) {
+            border_dp.map(|width| if *width >= 1.0 { *width - 0.5 } else { *width })
+        } else {
+            border_dp
+        }
+    }
+
     /// Get the content mask for this element style, based on the given bounds.
     /// If the element does not hide its overflow, this will return `None`.
     pub fn overflow_mask(
         &self,
         bounds: Bounds<Pixels>,
-        rem_size: Pixels,
+        window: &Window,
     ) -> Option<ContentMask<Pixels>> {
         match self.overflow {
             Point {
@@ -646,20 +671,21 @@ impl Style {
                 y: Overflow::Visible,
             } => None,
             _ => {
-                let mut min = bounds.origin;
-                let mut max = bounds.bottom_right();
-                let mut inset = Edges::default();
-
-                if self
-                    .border_color
-                    .is_some_and(|color| !color.is_transparent())
-                {
-                    inset = self.border_widths.to_pixels(rem_size);
-                    min.x += inset.left;
-                    max.x -= inset.right;
-                    min.y += inset.top;
-                    max.y -= inset.bottom;
-                }
+                let scale = window.scale_factor();
+                let snapped = window.snap_bounds(bounds);
+                let border_dp = self.border_dp(window);
+                let inset_bounds = |inset: Edges<f32>| {
+                    let left = snapped.left().0 + inset.left;
+                    let top = snapped.top().0 + inset.top;
+                    let right = (snapped.right().0 - inset.right).max(left);
+                    let bottom = (snapped.bottom().0 - inset.bottom).max(top);
+                    Bounds::from_corners(
+                        point(px(left / scale), px(top / scale)),
+                        point(px(right / scale), px(bottom / scale)),
+                    )
+                };
+                let inner_bounds = inset_bounds(border_dp);
+                let full_bounds = inset_bounds(Edges::default());
 
                 let bounds = match (
                     self.overflow.x == Overflow::Visible,
@@ -669,29 +695,42 @@ impl Style {
                     (true, true) => return None,
                     // x visible, y hidden
                     (true, false) => Bounds::from_corners(
-                        point(min.x, bounds.origin.y),
-                        point(max.x, bounds.bottom_right().y),
+                        point(inner_bounds.left(), full_bounds.top()),
+                        point(inner_bounds.right(), full_bounds.bottom()),
                     ),
                     // x hidden, y visible
                     (false, true) => Bounds::from_corners(
-                        point(bounds.origin.x, min.y),
-                        point(bounds.bottom_right().x, max.y),
+                        point(full_bounds.left(), inner_bounds.top()),
+                        point(full_bounds.right(), inner_bounds.bottom()),
                     ),
-                    // both hidden: also cut to the inner edge of the rounded corners
+                    // both hidden: also cut to the rounded corners
                     (false, false) => {
                         let outer = self
                             .corner_radii
-                            .to_pixels(rem_size)
+                            .to_pixels(window.rem_size())
                             .clamp_radii_for_quad_size(bounds.size);
-                        let inner = |radius: Pixels, a: Pixels, b: Pixels| (radius - a.max(b)).max(px(0.));
-                        let corner_radii = Corners {
-                            top_left: inner(outer.top_left, inset.top, inset.left),
-                            top_right: inner(outer.top_right, inset.top, inset.right),
-                            bottom_right: inner(outer.bottom_right, inset.bottom, inset.right),
-                            bottom_left: inner(outer.bottom_left, inset.bottom, inset.left),
+                        let corner_inset = self.under_border_inset_dp(border_dp, window);
+                        let corner_bounds = inset_bounds(corner_inset);
+                        let inner = |radius: Pixels, a: f32, b: f32| {
+                            px((radius.0 * scale - a.max(b)).max(0.) / scale)
                         };
-                        return Some(ContentMask::rounded(
-                            Bounds::from_corners(min, max),
+                        let corner_radii = Corners {
+                            top_left: inner(outer.top_left, corner_inset.top, corner_inset.left),
+                            top_right: inner(outer.top_right, corner_inset.top, corner_inset.right),
+                            bottom_right: inner(
+                                outer.bottom_right,
+                                corner_inset.bottom,
+                                corner_inset.right,
+                            ),
+                            bottom_left: inner(
+                                outer.bottom_left,
+                                corner_inset.bottom,
+                                corner_inset.left,
+                            ),
+                        };
+                        return Some(ContentMask::rounded_within(
+                            inner_bounds,
+                            corner_bounds,
                             corner_radii,
                         ));
                     }
@@ -745,14 +784,20 @@ impl Style {
                 None => Hsla::default(),
             };
             border_color.a = 0.;
-            window.paint_quad(quad(
+            let fill = quad(
                 bounds,
                 corner_radii,
                 background_color.unwrap_or_default(),
                 Edges::default(),
                 border_color,
                 self.border_style,
-            ));
+            );
+            if self.opaque_solid_border(window) {
+                let inset = self.under_border_inset_dp(self.border_dp(window), window);
+                window.paint_inset_quad(fill, inset);
+            } else {
+                window.paint_quad(fill);
+            }
         }
 
         window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);

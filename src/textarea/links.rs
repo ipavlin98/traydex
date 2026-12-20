@@ -25,6 +25,7 @@ pub(super) struct Painted {
 pub(super) fn runs(
     display: &Display,
     marked: Option<Range<usize>>,
+    misspelled: &[Range<usize>],
     style: &TextStyle,
     t: Theme,
     looks: &HashMap<ItemId, Chip>,
@@ -37,6 +38,9 @@ pub(super) fn runs(
     if let Some(marked) = &marked {
         cuts.extend([marked.start, marked.end]);
     }
+    for range in misspelled {
+        cuts.extend([range.start, range.end]);
+    }
     cuts.retain(|cut| *cut <= len);
     cuts.sort_unstable();
     cuts.dedup();
@@ -44,13 +48,17 @@ pub(super) fn runs(
         .filter_map(|pair| {
             let (from, to) = (*pair.first()?, *pair.get(1)?);
             let label = display.spans.iter().find(|span| span.label.contains(&from));
+            let in_chip = display.spans.iter().any(|span| span.display.contains(&from));
             let color: Hsla = match label {
                 Some(span) if looks.get(&span.id).is_none_or(|chip| chip.missing) => t.faint.into(),
                 _ => style.color,
             };
-            let underline = marked.as_ref().is_some_and(|marked| marked.contains(&from));
             let mut run = run(to - from, style, color);
-            run.underline = underline.then(|| UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false });
+            if marked.as_ref().is_some_and(|marked| marked.contains(&from)) {
+                run.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false });
+            } else if !in_chip && misspelled.iter().any(|range| range.contains(&from)) {
+                run.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(t.danger.into()), wavy: true });
+            }
             Some(run)
         })
         .collect()

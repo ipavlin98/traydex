@@ -36,6 +36,7 @@ pub struct TextArea {
     edit: EditBuffer,
     placeholder: SharedString,
     version: usize,
+    text_version: usize,
     goal: Option<Pixels>,
     history: History,
     layout: Option<Layout>,
@@ -45,6 +46,7 @@ pub struct TextArea {
     extent: Rc<Cell<(Pixels, Pixels)>>,
     refs: Refs,
     looks: HashMap<ItemId, Chip>,
+    misspelled: Vec<Range<usize>>,
     hovered: Option<ItemId>,
     pressed: Option<(ItemId, Point<Pixels>)>,
     asked: Option<(usize, String)>,
@@ -74,6 +76,7 @@ impl TextArea {
             edit: EditBuffer::new(edit, 0),
             placeholder: placeholder.into(),
             version: 0,
+            text_version: 0,
             goal: None,
             history: History::default(),
             layout: None,
@@ -83,6 +86,7 @@ impl TextArea {
             extent: Rc::default(),
             refs,
             looks: HashMap::new(),
+            misspelled: Vec::new(),
             hovered: None,
             pressed: None,
             asked: None,
@@ -155,8 +159,63 @@ impl TextArea {
         self.history.remember(edit, &self.edit);
     }
 
+    pub fn spell_snapshot(&self) -> (usize, String) {
+        let mut text = String::with_capacity(self.raw().len());
+        for c in self.raw().chars() {
+            if chips::is_chip(c) {
+                for _ in 0..c.len_utf8() {
+                    text.push(' ');
+                }
+            } else {
+                text.push(c);
+            }
+        }
+        (self.text_version, text)
+    }
+
+    pub fn set_misspelled(&mut self, version: usize, ranges: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        if version != self.text_version {
+            return;
+        }
+        let raw = self.raw();
+        let clean: Vec<Range<usize>> = ranges
+            .into_iter()
+            .filter(|range| {
+                range.start < range.end
+                    && range.end <= raw.len()
+                    && raw.is_char_boundary(range.start)
+                    && raw.is_char_boundary(range.end)
+            })
+            .collect();
+        if clean != self.misspelled {
+            self.misspelled = clean;
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn misspelled(&self) -> &[Range<usize>] {
+        &self.misspelled
+    }
+
+    pub(super) fn shift_misspelled(&mut self, edited: &Range<usize>, inserted: usize) {
+        let delta = inserted as isize - edited.len() as isize;
+        self.misspelled.retain_mut(|range| {
+            if range.end < edited.start {
+                return true;
+            }
+            if range.start > edited.end {
+                range.start = range.start.saturating_add_signed(delta);
+                range.end = range.end.saturating_add_signed(delta);
+                return range.start < range.end;
+            }
+            false
+        });
+    }
+
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
         self.version += 1;
+        self.text_version += 1;
         self.goal = None;
         self.reveal = true;
         self.ask(cx);
@@ -166,6 +225,7 @@ impl TextArea {
 
     fn restore(&mut self, redo: bool, cx: &mut Context<Self>) {
         if self.history.restore(redo, &mut self.edit) {
+            self.misspelled.clear();
             self.changed(cx);
         }
     }
@@ -180,6 +240,7 @@ impl TextArea {
             return;
         }
         self.remember(edit);
+        self.shift_misspelled(&range, text.len());
         self.edit.replace(range, text);
         self.changed(cx);
     }
@@ -330,14 +391,26 @@ impl TextArea {
         cx.stop_propagation();
     }
 
+    fn text_runs(&self, display: &Display, style: &TextStyle, t: Theme) -> Vec<TextRun> {
+        let marked = self.edit.marked().map(|m| display.to_display(m.start)..display.to_display(m.end));
+        let asked = self.asked.as_ref().map(|(at, _)| *at..self.cursor().max(*at));
+        let misspelled: Vec<Range<usize>> = self
+            .misspelled
+            .iter()
+            .filter(|range| asked.as_ref().is_none_or(|query| range.end <= query.start || range.start >= query.end))
+            .map(|range| display.to_display(range.start)..display.to_display(range.end))
+            .filter(|range| range.start < range.end)
+            .collect();
+        links::runs(display, marked, &misspelled, style, t, &self.looks)
+    }
+
     fn frame(&self, bounds: Bounds<Pixels>, focused: bool, t: Theme, window: &mut Window) -> Frame {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = design::scaled(LINE_HEIGHT, window);
         let width = (bounds.size.width - design::scaled(PADDING_X * 2., window)).max(px(10.));
         let display = Display::build(self.raw(), &self.refs, &self.looks);
-        let marked = self.edit.marked().map(|m| display.to_display(m.start)..display.to_display(m.end));
-        let runs = links::runs(&display, marked, &style, t, &self.looks);
+        let runs = self.text_runs(&display, &style, t);
         let lines = window
             .text_system()
             .shape_text(display.text.clone(), font_size, &runs, Some(width), None)

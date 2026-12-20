@@ -47,7 +47,9 @@ impl EntityInputHandler for TextArea {
         if self.edit.marked().is_none() {
             self.remember(Edit::Other);
         }
-        self.edit.mark(range, &chips::strip(&clean(text)), selected);
+        let cleaned = chips::strip(&clean(text));
+        self.shift_misspelled(&range, cleaned.len());
+        self.edit.mark(range, &cleaned, selected);
         self.changed(cx);
     }
 
