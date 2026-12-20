@@ -2,6 +2,18 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.0-alpha] — 2026-12-20
+
+- Workspaces: scroll over the workspace name in the title bar to switch shelves, or click it to create, rename and
+  delete workspaces (either moving their contents to the first workspace or deleting them). Each workspace has its own
+  cards, notes, watched folders (configured at the top of *Actions*) and action tiles.
+- New workspaces copy the active action tiles from your first workspace so you can customize each set independently.
+- Animated GIF and WebP images now play on the shelf, in previews and in note link previews, pausing while the window is
+  hidden.
+- Images stay fully opaque when window transparency is enabled, while keeping their own transparent areas.
+- Cards in grid view no longer shrink when you remove items.
+- Single-letter keys in shortcut labels now have a uniform square width.
+
 ## [0.8.0-alpha] — 2026-12-13
 
 - Choose the shelf, clipboard or both for tile results in Settings or per tile. The shelf is the default. File actions
@@ -188,6 +200,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[0.9.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.9.0-alpha
 [0.8.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.8.0-alpha
 [0.7.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.2-alpha
 [0.7.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.1-alpha
