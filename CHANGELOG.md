@@ -2,6 +2,16 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.1-alpha] — 2026-12-20
+
+- Hold a dragged file or text over the workspace name in the title bar to open the workspace list, hold over a
+  workspace to switch to it, then move onto the shelf or an action tile to close the list and drop.
+- Multiline note and text editing now underlines misspelled words with a wavy line using the built-in Windows spell
+  checker.
+- Shortcut keycaps now center letters accurately while keeping single-character keys the same width.
+- Rounded card corners and hovered rows inside rounded lists now render cleanly without a dark seam or
+  double-antialiased edges.
+
 ## [0.9.0-alpha] — 2026-12-20
 
 - Workspaces: scroll over the workspace name in the title bar to switch shelves, or click it to create, rename and
@@ -200,6 +210,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[0.9.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.9.1-alpha
 [0.9.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.9.0-alpha
 [0.8.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.8.0-alpha
 [0.7.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.7.2-alpha
