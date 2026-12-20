@@ -9,6 +9,7 @@ mod preview;
 mod registry;
 mod relay;
 mod shell;
+mod spell;
 mod window;
 
 #[cfg(test)]

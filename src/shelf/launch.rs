@@ -25,13 +25,19 @@ impl Shelf {
     }
 
     pub(super) fn dropped_back(&mut self, cx: &mut Context<Self>) {
-        let target = match self.dropped_target() {
-            Some(Target::Tile(tile)) if !self.refuses(tile) => Some(tile),
-            Some(Target::Cancel) => {
-                log::debug!("Shelf drag dropped onto the cancel tile");
-                None
+        let on_menu = self.pointer_on_workspace_menu();
+        self.end_workspace_drag(cx);
+        let target = if on_menu {
+            None
+        } else {
+            match self.dropped_target() {
+                Some(Target::Tile(tile)) if !self.refuses(tile) => Some(tile),
+                Some(Target::Cancel) => {
+                    log::debug!("Shelf drag dropped onto the cancel tile");
+                    None
+                }
+                _ => None,
             }
-            _ => None,
         };
         let items = self.session.returned();
         if let (Some(tile), Some(payload)) = (target, Payload::of(&items)) {
@@ -41,6 +47,7 @@ impl Shelf {
     }
 
     pub(super) fn lend_ended(&mut self, cx: &mut Context<Self>) {
+        self.end_workspace_drag(cx);
         self.session.lend_ended();
         cx.notify();
     }

@@ -1,7 +1,7 @@
 use super::widgets::{measure_weighted, switch};
 use super::*;
 use crate::input::TextInput;
-use crate::shelf::WorkspacePanel;
+use crate::shelf::{WorkspaceHover, WorkspacePanel};
 use crate::store::{Workspace, WorkspaceId, WorkspaceRemoval};
 
 const TRIGGER_WIDTH: f32 = 144.;
@@ -57,10 +57,13 @@ impl Shelf {
         if self.store().workspaces().len() > 1 {
             tip = tip.line(Tip::muted(tr().workspace_scroll));
         }
-        let color = if open { t.text } else { t.muted };
+        let drag_over = self.session().workspace_hover() == Some(WorkspaceHover::Trigger);
+        let color = if open || drag_over { t.text } else { t.muted };
+        let regions = self.regions().clone();
         let trigger = div()
             .id("workspace")
             .marked("workspace")
+            .relative()
             .h_full()
             .flex()
             .items_center()
@@ -71,7 +74,8 @@ impl Shelf {
             .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.toggle_workspaces(window, cx)))
             .on_scroll_wheel(cx.safe_listener(Shelf::scroll_workspace))
             .when(!open, |d| d.tooltip(hint(t, tip)))
-            .child(div().min_w_0().truncate().child(label));
+            .child(div().min_w_0().truncate().child(label))
+            .child(tiles::probe(move |bounds| regions.set_workspace_trigger(bounds)));
         div()
             .relative()
             .h_full()
@@ -82,14 +86,20 @@ impl Shelf {
     }
 
     fn workspace_popup(&self, t: Theme, panel: &WorkspacePanel, window: &Window, cx: &mut Context<Self>) -> Div {
+        let drag_anchor = match panel {
+            WorkspacePanel::List { drag_anchor, .. } => *drag_anchor,
+            WorkspacePanel::Name { .. } | WorkspacePanel::Delete { .. } => None,
+        };
         let content = match panel {
-            WorkspacePanel::List { scroll, chosen } => self.workspace_rows(t, *chosen, scroll, window, cx),
+            WorkspacePanel::List { scroll, chosen, .. } => self.workspace_rows(t, *chosen, scroll, window, cx),
             WorkspacePanel::Name { target, input, .. } => self.workspace_form(t, *target, input, cx),
             WorkspacePanel::Delete { id, contents } => self.workspace_confirmation(t, *id, *contents, window, cx),
         };
+        let regions = self.regions().clone();
         let popup = div()
             .id("workspace-menu")
             .marked("workspace-menu")
+            .relative()
             .w(rem(MENU_WIDTH))
             .rounded(rem(radius::LARGE))
             .border_1()
@@ -98,11 +108,22 @@ impl Shelf {
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(content)
+            .child(tiles::probe(move |bounds| regions.set_workspace_menu(bounds)))
             .enter("workspace-menu-enter", Motion::Drop, self.animated());
-        div().absolute().left_full().ml(rem(space::M)).top(rem(space::XL)).child(
-            deferred(anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(popup))
+        div()
+            .absolute()
+            .map(|d| match drag_anchor {
+                Some(offset) => d.left(offset),
+                None => d.left_full(),
+            })
+            .ml(rem(space::M))
+            .top(rem(space::XL))
+            .child(
+                deferred(
+                    anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(popup),
+                )
                 .with_priority(1),
-        )
+            )
     }
 
     fn workspace_rows(
@@ -158,8 +179,10 @@ impl Shelf {
     ) -> Stateful<Div> {
         let id = space.id();
         let current = id == self.store().workspace();
-        let lit = chosen == Some(id);
-        let pointer = chosen.is_none();
+        let drag_lit = self.session().workspace_hover() == Some(WorkspaceHover::Row(id));
+        let key_lit = chosen == Some(id);
+        let lit = key_lit || drag_lit;
+        let pointer = chosen.is_none() && !drag_lit;
         let mark = SharedString::from(format!("workspace-pick:{id}"));
         let label = SharedString::from(space.name().to_owned());
         let indicator =
@@ -195,9 +218,11 @@ impl Shelf {
             .child(label)
             .when_some(tip, |d, tip| d.tooltip(hint(t, tip)));
         let lead = div().flex_1().min_w_0().flex().items_center().gap(rem(space::M)).child(indicator).child(text);
+        let regions = self.regions().clone();
         div()
             .id(mark.clone())
             .marked(mark)
+            .relative()
             .group(OPTION)
             .h(rem(ROW))
             .flex_shrink_0()
@@ -211,7 +236,8 @@ impl Shelf {
             .when(lit, |d| d.bg(t.hover))
             .when(pointer, |d| d.hover(move |s| s.bg(t.hover).text_color(t.text)))
             .child(lead)
-            .child(self.workspace_tools(t, id, lit, pointer, cx))
+            .child(self.workspace_tools(t, id, key_lit, pointer, cx))
+            .child(tiles::probe(move |bounds| regions.add_workspace_row(bounds, id)))
             .on_mouse_move(cx.safe_listener(|shelf, _, _, cx| shelf.workspace_pointer_moved(cx)))
             .on_click(cx.safe_listener(move |shelf, _, window, cx| shelf.switch_workspace(id, window, cx)))
     }

@@ -249,13 +249,19 @@ impl Shelf {
             return self.drop_targets(t, viewport.map(|side| units(side, window)), cx);
         }
         let launcher = !self.tiles().is_empty();
+        let drop_hover = self.session().look().hovering && self.workspace_panel().is_none();
+        let regions = self.regions().clone();
         if self.store().items().is_empty() {
             return div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.drop_area(t, false, self.session().look().hovering, cx))
+                .child(
+                    self.drop_area(t, false, drop_hover, cx)
+                        .relative()
+                        .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds))),
+                )
                 .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(space::PAGE))))
                 .into_any_element();
         }
@@ -277,17 +283,18 @@ impl Shelf {
             .when(empty, |d| d.child(self.empty_list(t, cx)))
             .children(rows);
         div()
+            .relative()
+            .mt(rem(space::PAGE))
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                self.drop_area(t, true, self.session().look().hovering, cx).mt(rem(space::PAGE)).mb(rem(LIST_PADDING)),
-            )
+            .child(self.drop_area(t, true, drop_hover, cx).mt_0().mb(rem(LIST_PADDING)))
             .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(LIST_PADDING))))
             .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, cx) })
             .child(self.scroll_area(t, Page::Shelf, "items", list))
             .when(!empty, |d| d.child(self.drag_all(t, count, cx)))
+            .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds)))
             .into_any_element()
     }
 }

@@ -2278,13 +2278,21 @@ impl<P: Clone + Debug + Default + PartialEq> ContentMask<P> {
 impl ContentMask<Pixels> {
     /// A content mask cut to the rounded rectangle `bounds`.
     pub fn rounded(bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>) -> Self {
-        let corner_radii = corner_radii.clamp_radii_for_quad_size(bounds.size);
+        Self::rounded_within(bounds, bounds, corner_radii)
+    }
+
+    pub(crate) fn rounded_within(
+        bounds: Bounds<Pixels>,
+        corner_bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+    ) -> Self {
+        let corner_radii = corner_radii.clamp_radii_for_quad_size(corner_bounds.size);
         if corner_radii.is_zero() {
             return Self::new(bounds);
         }
         ContentMask {
             bounds,
-            corner_bounds: bounds,
+            corner_bounds,
             corner_radii,
         }
     }
@@ -3355,7 +3363,7 @@ impl Window {
     }
 
     #[inline]
-    fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
+    pub(crate) fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
         let left = round_to_device_pixel(bounds.left().0, scale_factor);
         let top = round_to_device_pixel(bounds.top().0, scale_factor);
@@ -4759,6 +4767,41 @@ impl Window {
     }
 
     /// Paint one or more quads into the scene for the next frame at the current stacking context.
+    pub(crate) fn paint_inset_quad(&mut self, quad: PaintQuad, inset_dp: Edges<f32>) {
+        self.invalidator.debug_assert_paint();
+
+        let opacity = self.element_opacity();
+        let snapped = self.snap_bounds(quad.bounds);
+        let left = snapped.left().0 + inset_dp.left;
+        let top = snapped.top().0 + inset_dp.top;
+        let right = (snapped.right().0 - inset_dp.right).max(left);
+        let bottom = (snapped.bottom().0 - inset_dp.bottom).max(top);
+        let bounds = Bounds::from_corners(
+            point(ScaledPixels(left), ScaledPixels(top)),
+            point(ScaledPixels(right), ScaledPixels(bottom)),
+        );
+        let radii = quad.corner_radii.scale(self.scale_factor());
+        let shrink = |radius: ScaledPixels, a: f32, b: f32| ScaledPixels((radius.0 - a.min(b)).max(0.));
+        let corner_radii = Corners {
+            top_left: shrink(radii.top_left, inset_dp.top, inset_dp.left),
+            top_right: shrink(radii.top_right, inset_dp.top, inset_dp.right),
+            bottom_right: shrink(radii.bottom_right, inset_dp.bottom, inset_dp.right),
+            bottom_left: shrink(radii.bottom_left, inset_dp.bottom, inset_dp.left),
+        }
+        .clamp_radii_for_quad_size(bounds.size);
+
+        self.next_frame.scene.insert_primitive(Quad {
+            order: 0,
+            bounds,
+            content_mask: self.snapped_content_mask(),
+            background: quad.background.opacity(opacity),
+            border_color: quad.border_color.opacity(opacity),
+            corner_radii,
+            border_widths: Edges::default(),
+            border_style: quad.border_style,
+        });
+    }
+
     /// Quads are colored rectangular regions with an optional background, border, and corner radius.
     /// see [`fill`], [`outline`], and [`quad`] to construct this type.
     ///

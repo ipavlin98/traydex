@@ -1,5 +1,6 @@
 use super::*;
 use crate::store::WorkspaceId;
+use crate::system::Offer;
 use gpui::{ScrollDelta, ScrollWheelEvent};
 
 fn create(h: &mut Harness, name: &str) -> WorkspaceId {
@@ -177,4 +178,126 @@ fn results_arrive_in_the_workspace_that_started_the_action(cx: &mut TestAppConte
     let original = saved.items_in(WorkspaceId::MAIN);
     assert_eq!(original.len(), 1);
     assert_eq!(original[0].text.as_deref(), file.to_str());
+}
+
+fn drag_to(h: &mut Harness, point: Point<Pixels>) {
+    h.send(Event::Pointer(f32::from(point.x), f32::from(point.y)));
+}
+
+fn drag_over(h: &mut Harness, mark: &str) {
+    let target = h.center(mark);
+    drag_to(h, target);
+}
+
+#[gpui::test]
+fn drag_dwell_on_workspace_trigger_opens_menu_only_when_multiple_workspaces_exist(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.send(Event::Hover(true));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(500));
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "single workspace has nothing to switch to");
+    h.send(Event::Hover(false));
+
+    create(&mut h, "Work");
+    h.send(Event::Hover(true));
+    let trigger = h.center("workspace");
+    drag_to(&mut h, trigger);
+    h.elapse(Duration::from_millis(200));
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "menu waits for dwell before opening");
+    drag_over(&mut h, "caption");
+    h.elapse(Duration::from_millis(300));
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "leaving trigger cancels dwell");
+
+    drag_to(&mut h, trigger);
+    h.elapse(Duration::from_millis(200));
+    drag_to(&mut h, point(trigger.x + px(1.), trigger.y));
+    h.elapse(Duration::from_millis(200));
+    assert!(h.cx.debug_bounds("workspace-menu").is_some(), "small jitter inside trigger does not reset dwell");
+}
+
+#[gpui::test]
+fn drag_dwell_switches_workspaces_keeps_menu_anchored_and_closes_on_drop_target(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let short = create(&mut h, "A");
+    let long = create(&mut h, "Очень длинная рабочая область");
+    h.act(|shelf, window, cx| shelf.switch_workspace(short, window, cx));
+
+    h.send(Event::Hover(true));
+    h.send(Event::Offer(Offer::Text));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    let initial_left = h.cx.debug_bounds("workspace-menu").expect("menu opened").left();
+
+    drag_over(&mut h, interned(&format!("workspace-pick:{long}")));
+    assert!(h.read(|shelf| shelf.session().look().over.is_none()), "targets behind menu stay inactive");
+    h.elapse(Duration::from_millis(400));
+    assert_eq!(h.saved().workspace(), long);
+    let menu = h.cx.debug_bounds("workspace-menu").expect("menu stays open after switching");
+    assert_eq!(menu.left(), initial_left, "menu does not jump horizontally when workspace name length changes");
+
+    drag_over(&mut h, interned(&format!("workspace-pick:{short}")));
+    h.elapse(Duration::from_millis(400));
+    assert_eq!(h.saved().workspace(), short);
+    assert!(h.cx.debug_bounds("workspace-menu").is_some());
+
+    let zone = h.cx.debug_bounds("drop-zone").expect("drop zone");
+    let drop_point = point(zone.right() - px(8.), zone.bottom() - px(8.));
+    assert!(!menu.contains(&drop_point), "pick a point on the drop zone outside the menu");
+    drag_to(&mut h, drop_point);
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "moving onto drop zone closes menu immediately");
+    assert_eq!(h.read(|shelf| shelf.session().look().over), Some(Target::Shelf));
+
+    h.send(Event::Drop(Payload::Text("delivered".into())));
+    assert_eq!(h.saved().items_in(short).len(), 1);
+    assert_eq!(h.saved().items_in(long).len(), 0);
+}
+
+#[gpui::test]
+fn dropping_on_workspace_menu_or_leaving_window_closes_menu_without_dropping(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let other = create(&mut h, "Work");
+    h.send(Event::Hover(true));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    drag_over(&mut h, interned(&format!("workspace-pick:{other}")));
+    h.send(Event::Drop(Payload::Text("ignored".into())));
+    assert!(h.cx.debug_bounds("workspace-menu").is_none());
+    assert!(h.titles().is_empty(), "dropping on the menu itself must not add to the shelf");
+
+    h.send(Event::Hover(true));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    assert!(h.cx.debug_bounds("workspace-menu").is_some());
+    h.send(Event::Hover(false));
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "leaving the window closes the drag menu");
+}
+
+#[gpui::test]
+fn drag_workspace_menu_closes_on_shelf_area_without_action_tiles(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let ids: Vec<_> = h.read(|shelf| shelf.tiles.iter().map(|tile| tile.id).collect());
+    for id in ids {
+        h.act(|shelf, _, cx| shelf.remove_action(id, cx));
+    }
+    let work = create(&mut h, "Work");
+    h.act(|shelf, window, cx| shelf.switch_workspace(WorkspaceId::MAIN, window, cx));
+
+    h.send(Event::Hover(true));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    let menu = h.cx.debug_bounds("workspace-menu").expect("menu opened");
+
+    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
+    h.elapse(Duration::from_millis(400));
+    assert_eq!(h.saved().workspace(), work);
+    assert!(h.cx.debug_bounds("workspace-menu").is_some());
+
+    let area = h.cx.debug_bounds("drop-area").expect("drop area");
+    let drop_point = point(area.right() - px(10.), area.bottom() - px(10.));
+    assert!(!menu.contains(&drop_point));
+    drag_to(&mut h, drop_point);
+    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "moving onto tile-less shelf closes menu");
+    h.send(Event::Drop(Payload::Text("in work".into())));
+    assert_eq!(h.saved().items_in(work).len(), 1);
+    assert_eq!(h.saved().items_in(WorkspaceId::MAIN).len(), 0);
 }

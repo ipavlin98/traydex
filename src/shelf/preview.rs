@@ -99,6 +99,7 @@ impl Shelf {
             }),
             cx,
         );
+        self.check_note_spelling(cx);
         let path = item.path.clone();
         let services = self.services.clone();
         self.background(

@@ -4,6 +4,7 @@ use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{self, Output};
 use std::sync::Arc;
@@ -235,5 +236,6 @@ pub trait Services: Send + Sync {
     fn recognize(&self, image: &RgbaImage, language: &str) -> Result<String>;
     fn ocr_languages(&self) -> Vec<(String, String)>;
     fn render_pdf(&self, path: &Path, each: &mut (dyn FnMut(RgbaImage) -> Result<()> + Send)) -> Result<()>;
+    fn spellcheck(&self, text: &str) -> Vec<Range<usize>>;
     fn font(&self) -> Option<PathBuf>;
 }

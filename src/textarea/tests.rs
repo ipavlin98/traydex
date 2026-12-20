@@ -331,3 +331,56 @@ fn a_mention_at_the_start_of_a_line_lines_up_with_the_text_and_stays_on_its_line
     assert!(chip.top() >= origin.y + line, "{chip:?} stays below the first line");
     assert!(chip.size.height <= line, "{chip:?} fits its line of {line:?}");
 }
+
+fn wavy_spans(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let area = area.read(cx);
+        let style = window.text_style();
+        let theme = crate::theme::Theme::system(window.appearance());
+        let display = super::Display::build(area.raw(), &area.refs, &area.looks);
+        let runs = area.text_runs(&display, &style, theme);
+        let mut found = Vec::new();
+        let mut at = 0;
+        for run in runs {
+            let end = at + run.len;
+            if run.underline.is_some_and(|u| u.wavy && u.color == Some(theme.danger.into())) {
+                found.push(display.text[at..end].to_owned());
+            }
+            at = end;
+        }
+        found
+    })
+}
+
+#[gpui::test]
+fn misspelled_ranges_render_wavy_underlines_and_track_edits(cx: &mut TestAppContext) {
+    let mention = token("5", "отчёт.pdf");
+    let (area, cx) = open(cx, &format!("превет {mention} helo"));
+    let (version, snapshot) = cx.update(|_, cx| area.read(cx).spell_snapshot());
+    assert!(!snapshot.contains("отчёт"), "mention chips are masked out of spellcheck text");
+    assert_eq!(snapshot.len(), cx.update(|_, cx| area.read(cx).raw().len()));
+    let first = snapshot.find("превет").expect("first");
+    let second = snapshot.find("helo").expect("second");
+    area.update(cx, |area, cx| {
+        area.set_misspelled(version, vec![first..first + "превет".len(), second..second + "helo".len()], cx);
+    });
+    assert_eq!(wavy_spans(&area, cx), vec!["превет", "helo"]);
+    cx.simulate_keystrokes("ctrl-home");
+    cx.simulate_input("А");
+    assert_eq!(wavy_spans(&area, cx), vec!["helo"], "editing the first word drops its squiggle and shifts the second");
+    let stale = 0..2;
+    area.update(cx, |area, cx| area.set_misspelled(version, vec![stale], cx));
+    assert_eq!(wavy_spans(&area, cx), vec!["helo"], "stale results from an older version are ignored");
+}
+
+#[gpui::test]
+fn active_mention_query_is_not_underlined_as_misspelled(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "");
+    cx.simulate_input("@отч");
+    let (version, snapshot) = cx.update(|_, cx| area.read(cx).spell_snapshot());
+    let start = snapshot.find("отч").expect("query");
+    let query = start..snapshot.len();
+    area.update(cx, |area, cx| area.set_misspelled(version, vec![query], cx));
+    assert!(wavy_spans(&area, cx).is_empty());
+}

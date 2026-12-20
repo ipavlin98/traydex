@@ -78,8 +78,10 @@ cursor during a drag.
 ### Workspaces
 
 Scroll over the workspace name in the title bar to switch shelves. Click the name to see all workspaces, create
-one, or hover over a row to rename or delete it. Each workspace has its own cards, notes, watched folders and
-action tiles. New workspaces start with a copy of the active tiles in *Main*. You can then change them independently.
+one, or hover over a row to rename or delete it. While dragging files or text, hold the cursor over the workspace
+name to open the list, hold over a workspace to switch to it, and move back onto the shelf or an action tile to close
+the list and drop. Each workspace has its own cards, notes, watched folders and action tiles. New workspaces start
+with a copy of the active tiles in *Main*. You can then change them independently.
 
 ### Actions on drop
 
@@ -132,7 +134,7 @@ moves it.<br><br>
 
 <img src="docs/media/notes.webp" alt="Creating a note and finding it with search" width="100%">
 
-`Ctrl+N` creates a note that saves as you type. Type `\` (or `@`) to link a file, picture, link or text from the shelf: hover the
+`Ctrl+N` creates a note that saves as you type and highlights spelling mistakes using the Windows spell checker. Type `\` (or `@`) to link a file, picture, link or text from the shelf: hover the
 link to peek, click to open it; removing a linked card asks first. `/` searches the shelf, tolerating typos and text typed in the wrong keyboard
 layout.<br><br>
 

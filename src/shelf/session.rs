@@ -1,7 +1,7 @@
 use super::{Screen, Shelf, Target};
 use crate::actions::TileId;
 use crate::design;
-use crate::store::Item;
+use crate::store::{Item, WorkspaceId};
 use crate::system::{Caption, Offer};
 use gpui::*;
 use std::cell::{Cell, RefCell};
@@ -26,6 +26,27 @@ pub struct Look {
     pub over: Option<Target>,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum WorkspaceHover {
+    Trigger,
+    Row(WorkspaceId),
+}
+
+#[derive(Default)]
+struct WorkspaceDwell {
+    hover: Option<WorkspaceHover>,
+    armed: Option<WorkspaceHover>,
+    task: Option<Task<()>>,
+}
+
+impl WorkspaceDwell {
+    fn clear(&mut self) -> bool {
+        self.armed = None;
+        self.task = None;
+        self.hover.take().is_some()
+    }
+}
+
 #[derive(Default)]
 pub struct Session {
     dragging: bool,
@@ -42,6 +63,7 @@ pub struct Session {
     displaced: bool,
     frozen: Option<Look>,
     task: Option<Task<()>>,
+    workspace_dwell: WorkspaceDwell,
 }
 
 impl Session {
@@ -61,6 +83,7 @@ impl Session {
         self.pointer = None;
         self.over = None;
         self.pressed = None;
+        self.workspace_dwell.clear();
     }
 
     pub fn automatic(&self) -> bool {
@@ -105,6 +128,43 @@ impl Session {
         self.lent = None;
         self.offer = None;
         self.over = None;
+        self.workspace_dwell.clear();
+    }
+
+    pub(crate) fn workspace_hover(&self) -> Option<WorkspaceHover> {
+        self.workspace_dwell.hover
+    }
+
+    pub(super) fn pointer_position(&self) -> Option<Point<Pixels>> {
+        self.pointer
+    }
+
+    pub(super) fn clear_over(&mut self) -> bool {
+        self.over.take().is_some()
+    }
+
+    pub(super) fn set_workspace_hover(&mut self, hover: Option<WorkspaceHover>) -> bool {
+        let changed = self.workspace_dwell.hover != hover;
+        self.workspace_dwell.hover = hover;
+        changed
+    }
+
+    pub(super) fn workspace_dwell_armed(&self) -> Option<WorkspaceHover> {
+        self.workspace_dwell.armed
+    }
+
+    pub(super) fn arm_workspace_dwell(&mut self, target: WorkspaceHover, task: Task<()>) {
+        self.workspace_dwell.armed = Some(target);
+        self.workspace_dwell.task = Some(task);
+    }
+
+    pub(super) fn disarm_workspace_dwell(&mut self) {
+        self.workspace_dwell.armed = None;
+        self.workspace_dwell.task = None;
+    }
+
+    pub(super) fn clear_workspace_dwell(&mut self) -> bool {
+        self.workspace_dwell.clear()
     }
 
     pub fn look(&self) -> Look {
@@ -163,12 +223,17 @@ impl Session {
 
 type TileBounds = Vec<(Bounds<Pixels>, TileId)>;
 type HitBounds = Vec<(usize, Bounds<Pixels>)>;
+type WorkspaceRowBounds = Vec<(Bounds<Pixels>, WorkspaceId)>;
 
 #[derive(Clone, Default)]
 pub struct Regions {
     tiles: Rc<RefCell<TileBounds>>,
     zone: Rc<Cell<Option<Bounds<Pixels>>>>,
+    shelf_area: Rc<Cell<Option<Bounds<Pixels>>>>,
     cancel: Rc<Cell<Option<Bounds<Pixels>>>>,
+    workspace_trigger: Rc<Cell<Option<Bounds<Pixels>>>>,
+    workspace_menu: Rc<Cell<Option<Bounds<Pixels>>>>,
+    workspace_rows: Rc<RefCell<WorkspaceRowBounds>>,
     hits: Rc<RefCell<HitBounds>>,
     found: Rc<Cell<usize>>,
 }
@@ -177,7 +242,11 @@ impl Regions {
     pub fn clear(&self) {
         self.tiles.borrow_mut().clear();
         self.zone.set(None);
+        self.shelf_area.set(None);
         self.cancel.set(None);
+        self.workspace_trigger.set(None);
+        self.workspace_menu.set(None);
+        self.workspace_rows.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.found.set(0);
     }
@@ -212,8 +281,51 @@ impl Regions {
         self.zone.set(Some(bounds));
     }
 
+    pub fn set_shelf_area(&self, bounds: Bounds<Pixels>) {
+        self.shelf_area.set(Some(bounds));
+    }
+
+    pub fn set_workspace_trigger(&self, bounds: Bounds<Pixels>) {
+        if !bounds.is_empty() {
+            self.workspace_trigger.set(Some(bounds));
+        }
+    }
+
+    pub fn set_workspace_menu(&self, bounds: Bounds<Pixels>) {
+        if !bounds.is_empty() {
+            self.workspace_menu.set(Some(bounds));
+        }
+    }
+
+    pub fn add_workspace_row(&self, bounds: Bounds<Pixels>, id: WorkspaceId) {
+        if !bounds.is_empty() {
+            self.workspace_rows.borrow_mut().push((bounds, id));
+        }
+    }
+
     pub fn zone(&self) -> Option<Bounds<Pixels>> {
         self.zone.get()
+    }
+
+    pub(super) fn workspace_trigger(&self) -> Option<Bounds<Pixels>> {
+        self.workspace_trigger.get()
+    }
+
+    pub(super) fn in_workspace_trigger(&self, position: Point<Pixels>) -> bool {
+        self.workspace_trigger.get().is_some_and(|bounds| bounds.contains(&position))
+    }
+
+    pub(super) fn in_workspace_menu(&self, position: Point<Pixels>) -> bool {
+        self.workspace_menu.get().is_some_and(|bounds| bounds.contains(&position))
+    }
+
+    pub(super) fn workspace_row_at(&self, position: Point<Pixels>) -> Option<WorkspaceId> {
+        self.workspace_rows.borrow().iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| *id)
+    }
+
+    pub(super) fn in_drop_area(&self, position: Point<Pixels>) -> bool {
+        self.target_at(position).is_some()
+            || (self.zone.get().is_none() && self.shelf_area.get().is_some_and(|bounds| bounds.contains(&position)))
     }
 
     #[cfg(test)]
@@ -391,6 +503,7 @@ impl Shelf {
         self.session.dragging = false;
         self.session.hovering = false;
         self.session.lingering = self.session.automatic && !inside;
+        self.end_workspace_drag(cx);
         cx.notify();
         if self.session.automatic {
             self.watch_session(cx);
@@ -406,6 +519,7 @@ impl Shelf {
         } else {
             self.session.pointer = None;
             self.session.over = None;
+            self.end_workspace_drag(cx);
             self.desktop.set_reject(false);
         }
         cx.notify();
@@ -413,6 +527,9 @@ impl Shelf {
 
     pub(super) fn pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.session.pointer = Some(position);
+        if self.drag_workspace_pointer(position, cx) {
+            return;
+        }
         let over = self.regions.target_at(position);
         let exporting = self.desktop.exporting();
         let lands = match over {

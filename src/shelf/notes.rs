@@ -4,6 +4,10 @@ use crate::input::{Changed, Submitted, TextInput};
 use crate::store::{Item, ItemId};
 use crate::textarea::{AreaEvent, Peek, TextArea};
 use gpui::*;
+use std::time::Duration;
+
+const OPEN_SPELL_DELAY: Duration = Duration::from_millis(50);
+const SPELL_DELAY: Duration = Duration::from_millis(350);
 
 fn placeholder(title: String) -> SharedString {
     if title.is_empty() { tr().new_note.into() } else { title.into() }
@@ -15,6 +19,7 @@ pub struct Note {
     pub picker: Option<Picker>,
     pub peek: Option<Peek>,
     pub(super) peeking: Option<Task<()>>,
+    pub(super) spelling: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -62,7 +67,15 @@ impl Shelf {
         ];
         let looks = self.chip_looks(&area.read(cx).referenced());
         area.update(cx, |area, cx| area.set_looks(looks, cx));
-        Some(Note { area, title, picker: None, peek: None, peeking: None, _subscriptions: subscriptions })
+        Some(Note {
+            area,
+            title,
+            picker: None,
+            peek: None,
+            peeking: None,
+            spelling: None,
+            _subscriptions: subscriptions,
+        })
     }
 
     fn note_changed(&mut self, area: Entity<TextArea>, cx: &mut Context<Self>) {
@@ -84,6 +97,54 @@ impl Shelf {
             });
         }
         self.note_edited(key, cx);
+        self.schedule_spellcheck(SPELL_DELAY, cx);
+    }
+
+    pub(super) fn check_note_spelling(&mut self, cx: &mut Context<Self>) {
+        self.schedule_spellcheck(OPEN_SPELL_DELAY, cx);
+    }
+
+    fn schedule_spellcheck(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        let Some(area) = self.note().map(|note| note.area.clone()) else {
+            return;
+        };
+        let (version, text) = area.read(cx).spell_snapshot();
+        if text.trim().is_empty() {
+            if let Some(note) = self.note_mut() {
+                note.spelling = None;
+            }
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this
+                .update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.run_spellcheck(area, version, text, cx)));
+        });
+        if let Some(note) = self.note_mut() {
+            note.spelling = Some(task);
+        }
+    }
+
+    fn run_spellcheck(&mut self, area: Entity<TextArea>, version: usize, text: String, cx: &mut Context<Self>) {
+        if !self.note().is_some_and(|note| note.area == area) {
+            return;
+        }
+        let services = self.services.clone();
+        let task = self.background_task(
+            cx,
+            move || Ok(services.spellcheck(&text)),
+            move |shelf, result, cx| {
+                let Ok(ranges) = result else {
+                    return;
+                };
+                if shelf.note().is_some_and(|note| note.area == area) {
+                    area.update(cx, |area, cx| area.set_misspelled(version, ranges, cx));
+                }
+            },
+        );
+        if let Some(note) = self.note_mut() {
+            note.spelling = Some(task);
+        }
     }
 
     fn title_changed(&mut self, input: Entity<TextInput>, cx: &mut Context<Self>) {

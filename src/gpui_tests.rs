@@ -599,16 +599,95 @@ fn rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners(cx: &mut TestA
     let [inside, nested] = masks.as_slice() else {
         panic!("both probes paint once, got {} masks", masks.len());
     };
-    let inner = Bounds::from_corners(
+    let rect_inner = Bounds::from_corners(
         point(gpui::ScaledPixels(2.), gpui::ScaledPixels(2.)),
         point(gpui::ScaledPixels(78.), gpui::ScaledPixels(78.)),
     );
-    let radius = gpui::ScaledPixels(14.);
-    assert_eq!(inside.corner_bounds, inner, "the cut follows the inside of the 1 px border");
-    assert_eq!(inside.corner_radii.top_left, radius, "8 px corners minus the 1 px border, at 2x");
+    let rounded_inner = Bounds::from_corners(
+        point(gpui::ScaledPixels(1.5), gpui::ScaledPixels(1.5)),
+        point(gpui::ScaledPixels(78.5), gpui::ScaledPixels(78.5)),
+    );
+    let radius = gpui::ScaledPixels(14.5);
+    assert_eq!(inside.bounds, rect_inner, "the rectangular clip matches the snapped 1 px border");
+    assert_eq!(
+        inside.corner_bounds, rounded_inner,
+        "the rounded cut sits 0.5 dp under an opaque solid border so no dark seam forms"
+    );
+    assert_eq!(inside.corner_radii.top_left, radius, "8 px corners minus 1.5 dp, at 2x");
     assert_eq!(inside.corner_radii.bottom_right, radius);
-    assert_eq!(nested.corner_bounds, inner, "a rectangular clip inside keeps the rounded cut around it");
+    assert_eq!(nested.corner_bounds, rounded_inner, "a rectangular clip inside keeps the rounded cut around it");
     assert_eq!(nested.corner_radii.bottom_left, radius);
+}
+
+struct FractionalRoundedClip {
+    masks: Masks,
+}
+
+impl Render for FractionalRoundedClip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let probe = |masks: Masks| {
+            canvas(|_, _, _| {}, move |_, _, window, _| masks.borrow_mut().push(window.snapped_content_mask()))
+                .size_full()
+        };
+        div()
+            .flex()
+            .child(
+                div()
+                    .size(px(40.))
+                    .rounded(px(8.))
+                    .border(px(0.6))
+                    .border_color(gpui::black())
+                    .overflow_hidden()
+                    .child(probe(self.masks.clone())),
+            )
+            .child(
+                div()
+                    .size(px(40.))
+                    .rounded(px(8.))
+                    .border(px(0.6))
+                    .border_color(gpui::black().opacity(0.5))
+                    .overflow_hidden()
+                    .child(probe(self.masks.clone())),
+            )
+    }
+}
+
+#[gpui::test]
+fn rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones(cx: &mut TestAppContext) {
+    let masks = Masks::default();
+    let shared = Rc::clone(&masks);
+    let (_, cx) = cx.add_window_view(move |_, _| FractionalRoundedClip { masks: shared });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
+    let masks = masks.borrow();
+    let [opaque, translucent] = masks.as_slice() else {
+        panic!("both probes paint once, got {} masks", masks.len());
+    };
+    assert_eq!(
+        opaque.bounds,
+        Bounds::from_corners(
+            point(gpui::ScaledPixels(1.), gpui::ScaledPixels(1.)),
+            point(gpui::ScaledPixels(79.), gpui::ScaledPixels(79.)),
+        ),
+        "0.6 px at 2x snaps to a 1 dp stroke, matching paint_quad"
+    );
+    assert_eq!(
+        opaque.corner_bounds,
+        Bounds::from_corners(
+            point(gpui::ScaledPixels(0.5), gpui::ScaledPixels(0.5)),
+            point(gpui::ScaledPixels(79.5), gpui::ScaledPixels(79.5)),
+        ),
+    );
+    assert_eq!(opaque.corner_radii.top_left, gpui::ScaledPixels(15.5));
+    assert_eq!(
+        translucent.corner_bounds,
+        Bounds::from_corners(
+            point(gpui::ScaledPixels(81.), gpui::ScaledPixels(1.)),
+            point(gpui::ScaledPixels(159.), gpui::ScaledPixels(79.)),
+        ),
+        "translucent borders clip right at their snapped inner edge so children don't bleed under them"
+    );
+    assert_eq!(translucent.corner_radii.top_left, gpui::ScaledPixels(15.));
 }
 
 struct Segments {
