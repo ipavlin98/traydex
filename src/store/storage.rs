@@ -30,6 +30,10 @@ impl Storage {
         self.root.join("content")
     }
 
+    pub fn workspace_actions(&self) -> PathBuf {
+        self.root.join("workspace-actions.json")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.root.join("themes")
     }

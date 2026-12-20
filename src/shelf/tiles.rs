@@ -1,13 +1,11 @@
-use super::{Editor, Ended, Job, JobId, JobKind, Page, SHARE_COPY, Screen, Share, Shelf, Waiting};
-use crate::actions::{self, Action, Field, Outcome, Presence, Show, Slot, TileId, Tiles, Tool};
+use super::{Editor, Ended, Job, JobKind, Page, Screen, Shelf, Waiting};
+use crate::actions::{self, Action, Field, Presence, Slot, TileId, Tiles, Tool};
 use crate::geometry;
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::Payload;
 use crate::system::PathPicker;
-use crate::system::Server;
 use gpui::*;
-use qrcodegen::{QrCode, QrCodeEcc};
 use std::path::PathBuf;
 
 const STRIP_SLACK: f32 = 0.5;
@@ -184,90 +182,19 @@ impl Shelf {
     }
 
     pub fn open_job(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tile = self.jobs.read(cx).iter().rev().find_map(|job| self.tiles.find(job.place()?));
-        if let Some(tile) = tile {
-            self.open_editor(tile, None, window, cx);
-        }
-    }
-
-    pub(super) fn finish(
-        &mut self,
-        title: String,
-        job: JobId,
-        waited: bool,
-        result: anyhow::Result<Outcome>,
-        cx: &mut Context<Self>,
-    ) {
-        let waiting = self.waiting_for(job);
-        let opens = waiting || !waited;
-        let (text, failed) = match result {
-            Ok(outcome) => {
-                if let Some(text) = outcome.clipboard {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                }
-                match outcome.show {
-                    Some(_) if !opens => log::debug!("The page was left while \"{title}\" ran, its result is dropped"),
-                    Some(Show::Share(server)) => self.open_share(server, cx),
-                    Some(Show::Hashes(digests, lookup)) => self.open_hashes(digests, lookup, cx),
-                    Some(Show::Qr(text)) => self.open_qr(text, cx),
-                    Some(Show::Rename(batch)) => self.open_rename(batch, cx),
-                    Some(Show::Media(media)) => self.open_media(media, cx),
-                    Some(Show::Password(archives)) => self.open_password(archives, cx),
-                    None => {}
-                }
-                let added = self.store.add_paths(outcome.created);
-                let text_added = outcome.text.is_some();
-                if let Some(item) = outcome.text {
-                    self.store.insert_text(item);
-                }
-                if added > 0 || text_added {
-                    self.items_changed(cx);
-                }
-                log::info!("Action \"{title}\" finished: {}", outcome.message);
-                (outcome.message, false)
-            }
-            Err(error) => {
-                if waiting {
-                    self.navigate(Screen::Shelf, cx);
-                }
-                (format!("{title}: {error:#}"), true)
-            }
-        };
-        if failed {
-            if !self.shown(cx) {
-                self.desktop.notify(&text);
-            }
-            self.fail(text, cx);
-        } else if !text.is_empty() {
-            if self.shown(cx) {
-                self.show_toast(text, cx);
-            } else {
-                self.desktop.notify(&text);
-            }
-        }
-    }
-
-    fn open_share(&mut self, server: Server, cx: &mut Context<Self>) {
-        let code = match QrCode::encode_text(&server.url, QrCodeEcc::Medium) {
-            Ok(code) => code,
-            Err(error) => return self.fail(error.to_string(), cx),
-        };
-        self.show(Screen::Share(Share { server, code }), cx);
-        if !self.shown(cx) {
-            self.reveal(cx);
-        }
-    }
-
-    pub fn stop_share(&mut self, cx: &mut Context<Self>) {
-        self.navigate(Screen::Shelf, cx);
-    }
-
-    pub fn copy_share_link(&mut self, cx: &mut Context<Self>) {
-        let Some(url) = self.share().map(|share| share.server.url.clone()) else {
+        let target = self
+            .jobs
+            .read(cx)
+            .iter()
+            .rev()
+            .find_map(|job| Some((job.workspace(), self.tiles.find_in(job.workspace(), job.place()?)?)));
+        let Some((workspace, tile)) = target else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(url));
-        self.flash_copied(SHARE_COPY.into(), cx);
+        self.switch_workspace(workspace, window, cx);
+        if workspace == self.store.workspace() {
+            self.open_editor(tile, None, window, cx);
+        }
     }
 
     pub(super) fn fit(&self, cx: &mut Context<Self>) {
@@ -278,11 +205,16 @@ impl Shelf {
     }
 
     pub(super) fn save_tiles(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = self.tiles.save() {
-            self.fail(fill(tr().actions_save_failed, &error), cx);
-        }
+        self.save_tiles_in(self.store.workspace(), cx);
         self.fit(cx);
         cx.notify();
+    }
+
+    pub(super) fn save_tiles_in(&mut self, workspace: crate::store::WorkspaceId, cx: &mut Context<Self>) {
+        let result = if workspace.is_main() { self.tiles.save() } else { self.tiles.save_workspaces(&mut self.store) };
+        if let Err(error) = result {
+            self.fail(fill(tr().actions_save_failed, &error), cx);
+        }
     }
 
     pub(super) fn leave_editor(&mut self, cx: &mut Context<Self>) {
@@ -558,7 +490,7 @@ impl Shelf {
         let Some(slot) = self.tiles.remove(tile) else {
             return;
         };
-        self.jobs.read(cx).cancel_installs(&slot);
+        self.jobs.read(cx).cancel_installs(self.store.workspace(), &slot);
         self.leave_editor(cx);
         self.save_tiles(cx);
     }
@@ -589,6 +521,8 @@ impl Shelf {
     pub(super) fn reset_tiles(&mut self, cx: &mut Context<Self>) {
         if let Err(error) = self.tiles.reset(&*self.services) {
             self.fail(fill(tr().actions_save_failed, &error), cx);
+        } else if !self.store.workspace().is_main() {
+            self.save_tiles_in(self.store.workspace(), cx);
         }
         self.detect_tools(cx);
         self.fit(cx);

@@ -5,8 +5,20 @@ use gpui::{Bounds, size};
 
 const SIZES: [(f32, f32); 2] = [NARROW_SIZE, store::DEFAULT_SIZE];
 const EPS: f32 = 0.5;
-const TITLE_ITEMS: [&str; 9] =
-    ["home", "pin", "actions", "settings", "hide", "alert", "toast-icon", "jobs-stop", "jobs"];
+const TITLE_ITEMS: [&str; 12] = [
+    "home",
+    "workspace-dot",
+    "workspace",
+    "caption",
+    "pin",
+    "actions",
+    "settings",
+    "hide",
+    "alert",
+    "toast-icon",
+    "jobs-stop",
+    "jobs",
+];
 const SWITCHES: [&str; 10] = [
     "blur",
     "window-animations",
@@ -55,6 +67,9 @@ const LONG_NAME: &str = "очень-длинное-имя-файла-для-пр
 #[derive(Clone, Copy, Debug)]
 enum Scene {
     Empty,
+    Workspaces,
+    WorkspaceName,
+    WorkspaceDelete,
     List,
     Grid,
     GridSelection,
@@ -297,6 +312,26 @@ fn prepare(h: &mut Harness, scene: Scene) {
     let ids = h.ids();
     match scene {
         Scene::Empty => {}
+        Scene::Workspaces | Scene::WorkspaceName | Scene::WorkspaceDelete => {
+            h.act(|shelf, window, cx| shelf.name_workspace(None, window, cx));
+            h.cx.simulate_input(LONG_NAME);
+            h.keys("enter");
+            let folder = h.sandbox.join("Очень длинное имя папки/которое не помещается в одну строку/Загрузки");
+            h.act(|shelf, _, cx| {
+                shelf.store.watch(folder);
+                if matches!(scene, Scene::WorkspaceDelete) {
+                    shelf.ingest(Payload::Text("item".into()), cx);
+                }
+            });
+            h.act(|shelf, window, cx| shelf.toggle_workspaces(window, cx));
+            if matches!(scene, Scene::WorkspaceName) {
+                h.act(|shelf, window, cx| shelf.name_workspace(None, window, cx));
+            } else if matches!(scene, Scene::WorkspaceDelete) {
+                h.act(|shelf, _, cx| shelf.ask_delete_workspace(shelf.store.workspace(), cx));
+            } else {
+                h.keys("up down");
+            }
+        }
         Scene::List => h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx)),
         Scene::Grid => h.act(|shelf, _, cx| {
             shelf.toggle_layout(cx);
@@ -546,6 +581,30 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
     check.inside("title-buttons", "title-bar", true);
     check.apart(&["home", "title-buttons"]);
     match scene {
+        Scene::Workspaces | Scene::WorkspaceName | Scene::WorkspaceDelete => {
+            check.inside("workspace", "title-bar", true);
+            check.in_window("workspace-menu", true);
+            if matches!(scene, Scene::Workspaces) {
+                check.group_inside("workspace-menu", &["workspace-list", "workspace-new"], true);
+                check.group_inside("workspace-list", &["workspace-pick:0", "workspace-pick:1"], true);
+                check.group_inside("workspace-pick:1", &["workspace-rename:1", "workspace-delete:1"], true);
+            } else if matches!(scene, Scene::WorkspaceName) {
+                check.group_inside(
+                    "workspace-menu",
+                    &["workspace-heading", "workspace-name", "workspace-detail", "workspace-buttons"],
+                    true,
+                );
+                check.group_inside("workspace-buttons", &["workspace-cancel", "workspace-save"], true);
+            } else {
+                check.group_inside(
+                    "workspace-menu",
+                    &["workspace-heading", "workspace-removal", "workspace-detail", "workspace-buttons"],
+                    true,
+                );
+                check.inside("switch:workspace-delete-contents", "workspace-removal", true);
+                check.group_inside("workspace-buttons", &["workspace-cancel", "workspace-confirm"], true);
+            }
+        }
         Scene::Empty => {
             check.in_window("drop-area", true);
             check.apart(&["title-bar", "drop-area"]);
@@ -687,8 +746,6 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                         "tile-input",
                         "tile-output",
                         "check-updates",
-                        "watch-folder",
-                        "watched:0",
                     ]
                     .map(String::from),
                 )
@@ -708,6 +765,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         }
         Scene::Actions | Scene::FullActions => {
             check.in_window("actions-page", false);
+            check.all_in_window(&["watch-folder", "watched:0"], false);
             if matches!(scene, Scene::Actions) {
                 check.in_window("disabled-tiles", false);
                 check.inside("chip:restore:0", "disabled-tiles", true);
@@ -942,6 +1000,11 @@ fn shelf_layouts_keep_elements_inside_and_apart(cx: &mut TestAppContext) {
         cx,
         &[Scene::Empty, Scene::List, Scene::Grid, Scene::GridSelection, Scene::Selection, Scene::Notes, Scene::Search],
     );
+}
+
+#[gpui::test]
+fn workspace_controls_fit_the_title_bar_and_popup(cx: &mut TestAppContext) {
+    run(cx, &[Scene::Workspaces, Scene::WorkspaceName, Scene::WorkspaceDelete]);
 }
 
 #[gpui::test]

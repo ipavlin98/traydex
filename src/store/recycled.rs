@@ -28,11 +28,11 @@ impl Store {
         }
         let mut count = 0;
         for mut item in back {
-            if self.items.iter().any(|other| other.path == item.path) {
+            if self.items_in(item.workspace).iter().any(|other| other.path == item.path) {
                 continue;
             }
             item.managed = self.storage.owned(&item.path);
-            let at = if item.pinned { 0 } else { self.front() };
+            let at = self.front(item.workspace, item.pinned);
             self.items.insert(at, item);
             count += 1;
         }

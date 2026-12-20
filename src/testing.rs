@@ -93,6 +93,7 @@ impl Drop for Switched {
 pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item {
     Item {
         id: ItemId::new(),
+        workspace: Default::default(),
         kind,
         title: title.into(),
         path,

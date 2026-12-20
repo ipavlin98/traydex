@@ -25,6 +25,7 @@ mod themes;
 mod tiles;
 mod unpack;
 mod updates;
+mod workspaces;
 
 use crate::actions::{TileId, Tiles, Tool};
 use crate::i18n::{fill, tr};
@@ -65,6 +66,7 @@ use themes::Themes;
 pub use themes::{Paint, Picking};
 pub use tiles::{Edge, Lane};
 use updates::{Check, Due, Updates};
+pub(crate) use workspaces::WorkspacePanel;
 
 pub const SHARE_COPY: &str = "share-copy";
 pub const COPY_SELECTED: &str = "copy-selected";
@@ -174,6 +176,7 @@ impl Shelf {
                     shelf.focus_password(window, cx);
                 } else {
                     shelf.stop_recording(cx);
+                    shelf.close_workspaces(cx);
                     shelf.guarded(cx, |shelf, cx| shelf.dismiss(false, cx));
                 }
             }),
@@ -267,7 +270,7 @@ impl Shelf {
         if let Some(trouble) = self.store.take_trouble() {
             self.fail(trouble, cx);
         }
-        if let Err(error) = self.tiles.load(&*self.services) {
+        if let Err(error) = self.tiles.load_workspaces(&self.store, &*self.services) {
             self.fail(fill(tr().actions_failed, &error), cx);
         }
         self.detect_tools(cx);

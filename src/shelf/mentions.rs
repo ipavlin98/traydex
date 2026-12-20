@@ -249,10 +249,7 @@ impl Shelf {
                     area.update(cx, |area, cx| area.insert_text(&text, cx));
                 }
             }
-            Payload::Image(data) => self.save_image(data, cx, |shelf, path, title, cx| {
-                shelf.store.add_image(path.clone(), title);
-                shelf.mention_paths(&[path], cx);
-            }),
+            Payload::Image(data) => self.save_image(data, cx, |shelf, path, cx| shelf.mention_paths(&[path], cx)),
         }
     }
 

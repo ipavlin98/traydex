@@ -80,7 +80,9 @@ fn shape(name: &str) -> Option<&'static str> {
         "file-text" => {
             "<path d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z'/><path d='M14 3v5h5'/><path d='M9 13h6M9 17h4'/>"
         }
-        "rename" => "<path d='M12 20h8'/><path d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'/>",
+        "rename" => {
+            "<path d='M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5'/><path d='M16.5 4.5a2.12 2.12 0 0 1 3 3L12 15l-3.5.5.5-3.5Z'/><path d='m14.5 6.5 3 3'/>"
+        }
         "qr" => {
             "<rect x='4' y='4' width='6' height='6' rx='1'/><rect x='14' y='4' width='6' height='6' rx='1'/><rect x='4' y='14' width='6' height='6' rx='1'/><path d='M14 14h2v2h-2zM18 18h2v2h-2zM14 18v2M18 14h2'/>"
         }

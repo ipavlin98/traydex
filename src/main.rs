@@ -82,9 +82,9 @@ fn main() {
             return;
         }
     };
+    let saved = store::Store::load();
     Application::with_platform(std::rc::Rc::new(windows)).with_assets(icons::Assets).run(move |cx: &mut App| {
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
-        let saved = store::Store::load();
         i18n::set(saved.settings().language.unwrap_or_else(i18n::Language::system));
         let (width, height) = saved.settings().window_size();
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);

@@ -143,7 +143,6 @@ impl Session {
         self.pointer
     }
 
-    #[cfg(test)]
     pub(super) fn picking(&self) -> bool {
         self.picking
     }
@@ -401,6 +400,7 @@ impl Shelf {
     pub(super) fn hover_changed(&mut self, hovering: bool, cx: &mut Context<Self>) {
         self.session.hovering = hovering;
         if hovering {
+            self.menu.close();
             self.navigate(Screen::Shelf, cx);
             self.confirming = None;
         } else {

@@ -13,6 +13,7 @@ fn specs() -> Vec<Spec> {
         spec("dismiss", "Esc and a click outside hide the panel, a pinned one stays", true),
         spec("hot-corner", "The hot corner shows the panel", true),
         spec("move-resize", "Position and size survive a restart", true),
+        spec("workspaces", "Click the workspace name and switch shelves with the wheel", true),
         spec("cursor-shape", "The cursor changes shape on the first mouse move, not the next one", true),
     ]
 }
@@ -39,13 +40,8 @@ fn toggle(ctx: &Ctx, shown: bool) -> Result<()> {
 
 fn caption(ctx: &Ctx) -> Result<POINT> {
     let app = ctx.app()?;
-    let diag = app.wait_diag("the panel title bar is drawn", Duration::from_secs(5), |d| {
-        d.has("home") && d.has("title-buttons")
-    })?;
-    let home = app.rect(&diag, "home")?;
-    let buttons = app.rect(&diag, "title-buttons")?;
-    let bar = app.rect(&diag, "title-bar")?;
-    Ok(POINT { x: (home[2] + buttons[0]) / 2, y: (bar[1] + bar[3]) / 2 })
+    let diag = app.wait_diag("the panel title bar is drawn", Duration::from_secs(5), |d| d.has("caption"))?;
+    app.point(&diag, "caption")
 }
 
 fn activate(ctx: &Ctx) -> Result<()> {
@@ -183,6 +179,30 @@ fn run(s: &mut Session) {
         pointer_after(beside, "cursor in the page margin", win::Pointer::Arrow)?;
         pointer_after(inside, "cursor on a card after one move", win::Pointer::Hand)?;
         pointer_after(beside, "cursor back in the margin after one move", win::Pointer::Arrow)?;
+        Ok(())
+    });
+
+    s.run("workspaces", |ctx| {
+        ctx.reset()?;
+        let item = app::note_item(ctx, "Main shelf")?;
+        ctx.start(app::settings(ctx), vec![item], none(), &[])?;
+        let app = ctx.app()?;
+        let timeout = Duration::from_secs(5);
+        app.wait_shown(true, "the panel is visible", timeout)?;
+        for mark in ["workspace", "workspace-new", "workspace-save"] {
+            let diag = app.wait_diag(mark, timeout, |d| d.has(mark))?;
+            input::click(app.point(&diag, mark)?)?;
+        }
+        let empty = app.wait_diag("the new shelf is empty", timeout, |d| {
+            d.items.is_empty() && d.has("workspace") && !d.has("workspace-menu")
+        })?;
+        let trigger = app.point(&empty, "workspace")?;
+        input::wheel(trigger, -1)?;
+        app.wait_diag("wheel up restores the first shelf", timeout, |d| {
+            d.items.first().and_then(|item| item.text.as_deref()) == Some("Main shelf")
+        })?;
+        input::wheel(trigger, 1)?;
+        app.wait_diag("wheel down returns to the new shelf", timeout, |d| d.items.is_empty())?;
         Ok(())
     });
 

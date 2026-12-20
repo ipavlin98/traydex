@@ -292,7 +292,7 @@ fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     add_tile(&mut h, actions::Kind::Pdf);
     h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(900.)));
+    h.cx.simulate_resize(size(px(540.), px(1100.)));
     h.settle();
     let before = h.order();
     let last = before.len() - 1;
@@ -328,7 +328,7 @@ fn dragging_a_row_puts_the_tile_in_the_place_of_the_target(cx: &mut TestAppConte
     add_tile(&mut h, actions::Kind::Pdf);
     add_tile(&mut h, actions::Kind::Qr);
     h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(900.)));
+    h.cx.simulate_resize(size(px(540.), px(1100.)));
     h.settle();
     let before = h.order();
     assert_eq!(before.len(), 6, "five tiles and the cancel tile");
@@ -353,7 +353,7 @@ fn dragging_a_row_puts_the_tile_in_the_place_of_the_target(cx: &mut TestAppConte
 fn dropping_a_row_on_itself_or_outside_the_list_keeps_the_order(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(900.)));
+    h.cx.simulate_resize(size(px(540.), px(1100.)));
     h.settle();
     let before = h.order();
     let from = h.center("action-row:1");

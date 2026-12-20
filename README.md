@@ -75,6 +75,12 @@ The shelf opens when a drag starts and hides when you click outside it. It can a
 `Ctrl+Shift+Space` (configurable) or the tray icon. With *Only on shake* enabled, it opens only when you shake the
 cursor during a drag.
 
+### Workspaces
+
+Scroll over the workspace name in the title bar to switch shelves. Click the name to see all workspaces, create
+one, or hover over a row to rename or delete it. Each workspace has its own cards, notes, watched folders and
+action tiles. New workspaces start with a copy of the active tiles in *Main*. You can then change them independently.
+
 ### Actions on drop
 
 <img src="docs/media/actions.webp" alt="Dropping photos on Compress and To PDF tiles" width="100%">
@@ -170,8 +176,9 @@ Available in English, Russian, Chinese, Hindi, Spanish and French.<br><br>
 
 ### Watched folders
 
-Add folders such as *Downloads* in Settings, and their files and subfolders appear on the shelf by themselves, new
-ones included. A card goes away when its file is deleted or moved; a card you remove yourself doesn't come back.
+Add folders such as *Downloads* at the top of the *Actions* page, and their files and subfolders appear on that
+workspace's shelf by themselves, new ones included. A card goes away when its file is deleted or moved; a card you
+remove yourself doesn't come back.
 
 ## Quick actions
 

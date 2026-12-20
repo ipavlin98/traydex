@@ -133,14 +133,41 @@ check failed; automatic checks only write failures to the log. The version itsel
   notes keeps mentions.
 - The *Send to Traydex shelf* item in the Explorer context menu for files and folders puts the selection straight
   on the shelf. On by default, can be turned off in Settings. On Windows 11 it's under *Show more options*.
-- Watched folders: *Add* in the *Folders* section of Settings picks a folder, and everything at its top level, files
-  and subfolders (a subfolder is one card), goes on the shelf at once, newest first; whatever appears in it later
-  follows within two seconds, including while Traydex was closed. Hidden files and unfinished downloads
-  (`.crdownload`, `.part`, `.partial`, `.tmp`) are skipped. Cards are links, nothing is copied. When a file is deleted
-  or moved out of the folder, its card leaves the shelf, pinned or not; a renamed file gets a new card. A card you
-  remove from the shelf stays off until its file leaves the folder and comes back. If the folder can't be read (a disconnected drive), its cards stay
-  as they are. The cross next to a folder stops watching it and removes its unpinned cards. The list and the names
-  already seen in each folder are stored in `shelf.json` under `watched` and aren't affected by *Reset all*.
+- Watched folders: *Add* in the *Folders* section at the top of the *Actions* page picks a folder, and everything at
+  its top level, files and subfolders (a subfolder is one card), goes on the current workspace's shelf at once, newest
+  first; whatever appears in it later follows within two seconds, including while Traydex was closed. Hidden files and
+  unfinished downloads (`.crdownload`, `.part`, `.partial`, `.tmp`) are skipped. Cards are links, nothing is copied.
+  When a file is deleted or moved out of the folder, its card leaves the shelf, pinned or not; a renamed file gets a
+  new card. A card you remove from the shelf stays off until its file leaves the folder and comes back. If the folder
+  can't be read (a disconnected drive), its cards stay as they are. The cross next to a folder stops watching it and
+  removes its unpinned cards. The list and the names already seen in each folder are stored in `shelf.json` under
+  `watched` and aren't affected by *Reset all*.
+
+### Workspaces
+
+The name in the shelf title bar shows the current workspace. Scroll down over it to go to the next workspace
+or up to go back. The list wraps in both directions. Click the name to open the list. A check marks the current
+workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
+
+- Choose *New workspace* and press `Enter` to accept the suggested name, or type another name first. The new
+  workspace opens immediately. Its shelf starts empty, with a copy of the active tiles from *Main*, including
+  their order and configuration. Disabled tiles stay in their original workspace. Editing either set leaves
+  the other untouched. The lightning button always edits the current workspace's tiles.
+- Hover over a row to rename it with the pencil or delete it with the trash button. The keyboard equivalents
+  are `F2` and `Delete`. Names must be unique and nonempty. `Esc` cancels an edit or confirmation, then closes
+  the list. Clicking outside closes the list without applying an unfinished edit.
+- The first workspace, *Main*, holds your existing shelf and tiles. You can rename it. It stays first and
+  supplies the tiles for new workspaces. Deleting any other workspace requires confirmation and removes its tile
+  settings. When the workspace has cards, notes or watched folders, you can either move them to the first workspace
+  (merging duplicate files while keeping pins and note links) or delete them with the workspace (original files on
+  disk stay in place; managed items follow the *Delete to Recycle Bin* setting). If you delete the current workspace,
+  the first one opens.
+- Search, selection, clearing and dragging all cards apply to the current workspace. Switching clears the query
+  and selection and opens the *All* tab. Each workspace tracks its own folders, including while another is open.
+  Drops, pastes and files sent from Explorer go to the current workspace. Background actions deliver shelf
+  results to the workspace they started in, or to the first one if it has since been deleted.
+- Traydex remembers the current workspace on restart. Appearance, keyboard shortcuts, installed plugins, tools
+  and the default tile input and output settings are shared. Uninstalling a plugin removes its tiles everywhere.
 
 ## Controls
 
@@ -148,6 +175,7 @@ check failed; automatic checks only write failures to the log. The version itsel
 |---|---|
 | Show or hide the panel | `Ctrl+Shift+Space`, the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
+| Switch workspaces | Scroll over the current workspace name, or click it and choose a workspace |
 | Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |
 | Resize | Drag an edge or a corner |
@@ -175,7 +203,7 @@ check failed; automatic checks only write failures to the log. The version itsel
 | Rename a note or a link | Click the title in the preview or press `F2` and edit; `Enter`, `Esc` or `Tab` go back to the text. An empty title brings back the automatic one |
 | Show the shelf as a list or a grid | The grid (or list) button next to the storage button, `Ctrl+G` |
 | Keep the panel from hiding | The pin button |
-| Theme, accent, background and text colors, themes folder, transparency and blur, title bar, scale, auto-show, hot corner, autostart, context menu, preview on double-click, keep notes separate, delete to the Recycle Bin, watched folders, reset position and size, reset all settings | The settings button |
+| Theme, accent, background and text colors, themes folder, transparency and blur, title bar, scale, auto-show, hot corner, autostart, context menu, preview on double-click, keep notes separate, delete to the Recycle Bin, reset position and size, reset all settings | The settings button |
 | Add or remove quick action tiles | The lightning button |
 | Run an action | Drop files, an image or text on a tile |
 | Add files from Explorer | Right click → *Send to Traydex shelf* |
@@ -292,10 +320,10 @@ text, icons, spacing and the minimum window size. It's stored as `scale` (percen
 it stored a font size (`font_size`, 12–16 at 13 = 100%); on the first start such a value becomes the nearest scale
 (12 → 90%, 14 and 15 → 110%, 16 → 125%).
 
-*Title bar* in *Appearance* (a drop-down list) picks what the left side of the title bar shows: the logo and the name
-(the default), only the logo, only the name, or nothing. Clicking the logo or the name returns to the shelf. On other
-pages the page name follows, after a dot; with nothing chosen the page name starts the title bar on its own. It's
-stored as `brand` (`LogoAndName`, `Logo`, `Name`, `Hidden`) in `shelf.json`.
+*Title bar* in *Appearance* controls the Traydex logo and name. You can show both (the default), just the logo,
+just the name or neither. Clicking the logo or the app name returns to the shelf. The workspace switcher remains
+available on the shelf. With multiple workspaces it also appears on the Actions, tile editor and Settings pages.
+The brand choice is stored as `brand` (`LogoAndName`, `Logo`, `Name`, `Hidden`) in `shelf.json`.
 
 The log of work and errors, including caught crashes and a detailed drag trace (debug level; change it with the
 `RUST_LOG` variable), goes to `%LOCALAPPDATA%\Traydex\logs`: the current file is `traydex_rCURRENT.log`, it rolls
@@ -312,13 +340,13 @@ server tiles open their settings right away, with the caret in the field that ne
 `PATH`.
 
 Tiles with default settings are omitted from recovery, including old entries and tiles reset to defaults.
-Disabling a customized tile keeps its settings, including API keys, in the same `actions.json` file with `disabled: true`.
+Disabling a customized tile keeps its settings, including API keys, in its workspace's tile file with `disabled: true`.
 Disabled tiles do not count toward the limit. Re-enabling a single tile or plugin restores its settings.
 Choosing the same folder, program or search engine when adding a tile also restores its saved configuration.
 Under *Disabled tiles*, click a saved configuration to restore it and open its editor. Use this for a specific
 upload server, since adding a new server starts with a blank address and no credentials. The trash button in this
-section deletes the saved configuration after confirmation. Resetting all settings also clears disabled tiles,
-and uninstalling a plugin clears its tile settings.
+section deletes the saved configuration after confirmation. Resetting all settings also clears disabled tiles
+in the current workspace. Uninstalling a plugin clears its tile settings in every workspace.
 
 Clicking a tile in the list opens its settings: the name, keys and addresses are entered right in Traydex and saved
 immediately, and secret keys are masked. Here you also choose whether a folder tile moves or copies, and which
@@ -351,10 +379,15 @@ for shelf inputs or when the source folder is read-only. This keeps paths valid 
 File path and Base64 produce text, just like OCR and uploaded links. File hash has its own automatic copy choice of Off, SHA-256 or MD5. Both hashes remain
 available to copy manually on the result page.
 
-By default the panel has these tiles: copy to the Desktop, ZIP, PNG and Google search. *Reset all settings* at the
-end of Settings restores the theme, language, behavior, tiles, window position and size; the shelf keeps its items.
-Tiles are stored in `%LOCALAPPDATA%\Traydex\actions.json`; changes to the file are picked up when the Traydex window
-becomes active again. If the file is corrupted, a copy is kept as `actions.broken.json`.
+The original tiles are Copy to Desktop, ZIP, PNG and Google search. *Reset all settings* restores these tiles
+in the current workspace and resets shared settings, including the theme, language, behavior, window position
+and size. It keeps all workspaces and their contents.
+
+The data folder contains `shelf.json`, with workspace names, IDs and the active ID under `workspaces`. The
+`items`, `watched` and `recycled` lists use the optional `workspace` field. Missing IDs refer to the first
+workspace. Its tile list stays in `actions.json`. Additional tile lists are stored by ID in
+`workspace-actions.json`. Both files can contain credentials. Restart Traydex after editing them by hand.
+If a tile file is corrupted, Traydex keeps a backup with the `.broken.json` suffix.
 
 | `type` | Fields | What it does |
 |---|---|---|

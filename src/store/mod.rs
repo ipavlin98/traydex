@@ -1,11 +1,13 @@
 mod files;
 mod images;
+mod items;
 pub mod mention;
 mod recycled;
 mod settings;
 mod snapshot;
 mod storage;
 mod watched;
+mod workspaces;
 
 pub use files::{is_archive, is_image, restore_note, save_virtual, set_aside, vacant};
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
@@ -16,12 +18,12 @@ pub use settings::{
 pub use snapshot::Snapshot;
 pub use storage::{Scratch, Storage, id};
 pub use watched::{Watched, list_folder};
+pub use workspaces::{Workspace, WorkspaceId, WorkspaceRemoval};
 
 use self::files::{copy_path, save_note};
 use crate::i18n::{fill, tr};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::path::{Component, MAIN_SEPARATOR_STR, Path, PathBuf};
@@ -67,6 +69,8 @@ impl fmt::Display for ItemId {
 #[serde(from = "StoredItem")]
 pub struct Item {
     pub id: ItemId,
+    #[serde(skip_serializing_if = "WorkspaceId::is_main")]
+    pub(crate) workspace: WorkspaceId,
     pub kind: Kind,
     pub title: String,
     pub path: PathBuf,
@@ -79,6 +83,8 @@ pub struct Item {
 #[derive(Deserialize)]
 struct StoredItem {
     id: ItemId,
+    #[serde(default)]
+    workspace: WorkspaceId,
     kind: Kind,
     title: String,
     path: PathBuf,
@@ -92,8 +98,8 @@ struct StoredItem {
 
 impl From<StoredItem> for Item {
     fn from(stored: StoredItem) -> Self {
-        let StoredItem { id, kind, title, path, text, managed, named, pinned } = stored;
-        let mut item = Item { id, kind, title, path, text, managed, named: false, pinned };
+        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned } = stored;
+        let mut item = Item { id, workspace, kind, title, path, text, managed, named: false, pinned };
         if item.editable() {
             let text = item.text.as_deref().unwrap_or_default();
             let auto = title_of(text);
@@ -175,6 +181,7 @@ impl Item {
     pub fn saved_text(storage: &Storage, text: String) -> Result<Self> {
         Ok(Self {
             id: ItemId::new(),
+            workspace: WorkspaceId::MAIN,
             kind: kind_of(&text),
             title: title_of(&text),
             path: save_note(storage, &text)?,
@@ -314,6 +321,8 @@ pub enum Unsaved {
 pub struct Store {
     items: Vec<Item>,
     #[serde(default)]
+    workspaces: workspaces::Workspaces,
+    #[serde(default)]
     watched: Vec<Watched>,
     #[serde(flatten)]
     settings: Settings,
@@ -333,6 +342,10 @@ pub struct Store {
     trouble: Option<String>,
     #[serde(skip)]
     last: Option<Arc<[u8]>>,
+    #[serde(skip)]
+    workspace_actions: Option<Arc<[u8]>>,
+    #[serde(skip)]
+    actions_changed: bool,
 }
 
 pub fn root() -> PathBuf {
@@ -379,7 +392,12 @@ impl Store {
             return Self::read(self.storage.clone(), None).0;
         };
         match serde_json::from_slice::<Self>(&last) {
-            Ok(store) => Self { last: Some(last), ..store.attached(self.storage.clone()) },
+            Ok(store) => Self {
+                last: Some(last),
+                workspace_actions: self.workspace_actions.clone(),
+                actions_changed: self.actions_changed,
+                ..store.attached(self.storage.clone())
+            },
             Err(error) => {
                 log::error!("Couldn't restore the last snapshot, reading the shelf from disk: {error:#}");
                 Self::read(self.storage.clone(), None).0
@@ -393,7 +411,7 @@ impl Store {
         for item in &mut self.items {
             item.managed = self.storage.owned(&item.path);
         }
-        self.items.sort_by_key(|item| !item.pinned);
+        self.attach_workspaces();
         self
     }
 
@@ -426,6 +444,14 @@ impl Store {
             }
         }
         let mut store = store.attached(storage);
+        if store.workspaces().len() > 1 {
+            let path = store.storage.workspace_actions();
+            match fs::read(&path) {
+                Ok(data) => store.workspace_actions = Some(data.into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => store.trouble = Some(fill(tr().actions_failed, format!("{} · {error}", path.display()))),
+            }
+        }
         let gathered = store.gather_notes();
         if (legacy.is_some() || gathered)
             && let Err(error) = store.save()
@@ -469,11 +495,11 @@ impl Store {
     }
 
     pub fn items(&self) -> &[Item] {
-        &self.items
+        self.items_in(self.workspace())
     }
 
     pub fn item(&self, id: &ItemId) -> Option<&Item> {
-        self.items.iter().find(|item| item.id == *id)
+        self.items().iter().find(|item| item.id == *id)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -512,13 +538,18 @@ impl Store {
         let notes = edited
             .iter()
             .filter_map(|key| {
-                let item = self.item(key)?;
+                let item = self.items.iter().find(|item| item.id == *key)?;
                 Some((key.clone(), item.path.clone(), item.text.clone()?))
             })
             .collect();
         Ok(Snapshot {
             storage: self.storage.clone(),
             shelf,
+            workspace_actions: if std::mem::take(&mut self.actions_changed) {
+                self.workspace_actions.clone()
+            } else {
+                None
+            },
             notes,
             doomed: std::mem::take(&mut self.doomed),
             binned: std::mem::take(&mut self.binned),
@@ -526,6 +557,7 @@ impl Store {
     }
 
     pub fn restore(&mut self, unsaved: Snapshot) {
+        self.actions_changed |= unsaved.workspace_actions.is_some();
         for (key, ..) in unsaved.notes {
             if !self.edited.contains(&key) {
                 self.edited.push(key);
@@ -542,196 +574,6 @@ impl Store {
             self.restore(snapshot);
         }
         written
-    }
-
-    pub fn add_paths(&mut self, paths: Vec<PathBuf>) -> usize {
-        let front = self.front();
-        let mut count = 0;
-        for path in paths {
-            if !path.exists() || self.items.iter().any(|i| i.path == path) {
-                continue;
-            }
-            let kind = if path.is_dir() {
-                Kind::Folder
-            } else if is_image(&path) {
-                Kind::Image
-            } else {
-                Kind::File
-            };
-            let title = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-            let managed = self.storage.owned(&path);
-            let item = Item { id: ItemId::new(), kind, title, managed, path, text: None, named: false, pinned: false };
-            self.items.insert(front + count, item);
-            count += 1;
-        }
-        if count > 0 {
-            self.touch(Unsaved::Now);
-        }
-        count
-    }
-
-    pub fn add_text(&mut self, text: String) -> Result<usize> {
-        if text.trim().is_empty() || self.items.iter().any(|i| i.text.as_ref() == Some(&text)) {
-            return Ok(0);
-        }
-        let item = Item::saved_text(&self.storage, text)?;
-        self.insert_text(item);
-        Ok(1)
-    }
-
-    pub fn insert_text(&mut self, item: Item) {
-        self.items.insert(self.front(), item);
-        self.touch(Unsaved::Now);
-    }
-
-    pub fn add_note(&mut self) -> ItemId {
-        let key = ItemId::new();
-        self.items.insert(
-            self.front(),
-            Item {
-                id: key.clone(),
-                kind: Kind::Note,
-                title: String::new(),
-                path: self.storage.note(),
-                text: Some(String::new()),
-                managed: true,
-                named: false,
-                pinned: false,
-            },
-        );
-        self.touch(Unsaved::Now);
-        key
-    }
-
-    pub fn edit_text(&mut self, key: &ItemId, text: &str) {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == *key && item.editable()) else {
-            return;
-        };
-        let old = item.text.as_deref().unwrap_or_default();
-        if old == text {
-            return;
-        }
-        if !item.named {
-            item.title = title_of(text);
-        }
-        if !item.note() {
-            item.kind = kind_of(text);
-        }
-        item.text = Some(text.to_owned());
-        if self.storage.owned(&item.path) && !self.edited.contains(key) {
-            self.edited.push(key.clone());
-        }
-        self.touch(Unsaved::Soon);
-    }
-
-    pub fn rename(&mut self, key: &ItemId, title: &str) -> bool {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == *key && item.editable()) else {
-            return false;
-        };
-        let custom = title_of(title);
-        let named = !custom.is_empty();
-        let title = if named { custom } else { title_of(item.text.as_deref().unwrap_or_default()) };
-        if item.title == title && item.named == named {
-            return false;
-        }
-        item.title = title;
-        item.named = named;
-        self.touch(Unsaved::Soon);
-        true
-    }
-
-    pub fn add_image(&mut self, path: PathBuf, title: String) -> usize {
-        let item = Item {
-            id: ItemId::new(),
-            kind: Kind::Image,
-            title,
-            path,
-            text: None,
-            managed: true,
-            named: false,
-            pinned: false,
-        };
-        self.items.insert(self.front(), item);
-        self.touch(Unsaved::Now);
-        1
-    }
-
-    fn front(&self) -> usize {
-        self.items.iter().take_while(|item| item.pinned).count()
-    }
-
-    pub fn set_pinned(&mut self, keys: &HashSet<ItemId>, pinned: bool) -> bool {
-        let (mut moved, kept): (Vec<Item>, Vec<Item>) = std::mem::take(&mut self.items)
-            .into_iter()
-            .partition(|item| keys.contains(&item.id) && item.pinned != pinned);
-        self.items = kept;
-        if moved.is_empty() {
-            return false;
-        }
-        for item in &mut moved {
-            item.pinned = pinned;
-        }
-        let at = if pinned { 0 } else { self.front() };
-        self.items.splice(at..at, moved);
-        self.touch(Unsaved::Now);
-        true
-    }
-
-    pub fn relocate(&mut self, moves: &[(PathBuf, PathBuf)]) {
-        for item in &mut self.items {
-            for (from, to) in moves {
-                if item.path == *from {
-                    item.title = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    item.path = to.clone();
-                    break;
-                }
-                if let Ok(rest) = item.path.strip_prefix(from) {
-                    item.path = to.join(rest);
-                    break;
-                }
-            }
-        }
-        self.touch(Unsaved::Now);
-    }
-
-    pub fn adopt(&mut self, scratch: Scratch) -> usize {
-        let paths = scratch.keep();
-        let count = self.add_paths(paths.clone());
-        for path in paths.iter().filter(|path| !self.items.iter().any(|i| i.path == **path)) {
-            self.storage.release(path);
-        }
-        count
-    }
-
-    pub fn remove(&mut self, keys: &HashSet<ItemId>) {
-        let (gone, kept): (Vec<Item>, Vec<Item>) =
-            std::mem::take(&mut self.items).into_iter().partition(|item| keys.contains(&item.id));
-        self.items = kept;
-        if !gone.is_empty() {
-            self.touch(Unsaved::Now);
-        }
-        self.forget(gone);
-    }
-
-    fn forget(&mut self, gone: Vec<Item>) {
-        for item in gone.into_iter().filter(|item| item.managed) {
-            let Some(slot) = self.storage.slot(&item.path) else {
-                continue;
-            };
-            let others: Vec<&Path> =
-                self.items.iter().filter(|other| other.managed).map(|other| other.path.as_path()).collect();
-            let unshared = !others.iter().any(|other| storage::related(other, &slot));
-            if !unshared && others.iter().any(|other| storage::related(other, &item.path)) {
-                continue;
-            }
-            if self.settings.recycle {
-                self.remember_recycled(item);
-            } else if unshared {
-                self.doomed.push(slot);
-            } else {
-                self.doomed.push(item.path);
-            }
-        }
     }
 }
 

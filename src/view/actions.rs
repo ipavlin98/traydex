@@ -20,6 +20,7 @@ use gpui::{prelude::*, *};
 use serde_json::Value;
 
 mod editor;
+mod folders;
 mod saved;
 
 const PERCENT_TEXT: f32 = text::BODY;
@@ -559,6 +560,7 @@ impl Shelf {
         });
         page("actions")
             .gap(rem(space::SECTION))
+            .child(self.folders_section(t, finder, cx))
             .child(
                 section(t, tr().section_add)
                     .children(limit)

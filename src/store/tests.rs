@@ -266,6 +266,114 @@ fn old_format_without_settings_uses_defaults() {
 }
 
 #[test]
+fn old_shelves_keep_their_cards_when_a_new_workspace_is_open_at_startup() {
+    let sandbox = Sandbox::new();
+    let file = sandbox.file("root/content/shared.txt", "kept");
+    shelf(&sandbox, &serde_json::json!({"items": [entry("old", "File", &file, true)]}).to_string());
+    let mut store = sandbox.store();
+    assert_eq!(store.workspace(), WorkspaceId::MAIN);
+    let old = store.items()[0].id.clone();
+    let id = store.create_workspace("Work").expect("workspace");
+    assert!(store.select_workspace(id));
+    assert!(store.items().is_empty() && store.item(&old).is_none());
+    store.settings_mut().recycle = false;
+    assert_eq!(store.add_paths(vec![file.clone()]), 1);
+    let added = store.items()[0].id.clone();
+    store.remove(&keys(&[&added]));
+    let note = store.add_note();
+    store.edit_text(&note, "new note");
+    assert!(store.set_pinned(&keys(&[&note]), true));
+    store.save().expect("save");
+    let mut reopened = sandbox.store();
+    assert_eq!(reopened.workspace(), id);
+    assert!(reopened.item(&note).is_some_and(|item| item.pinned));
+    assert!(file.exists(), "an inactive workspace still owns its managed content");
+    assert!(reopened.select_workspace(WorkspaceId::MAIN));
+    assert_eq!(reopened.item(&old).expect("old card").path, file);
+    assert!(!reopened.delete_workspace(WorkspaceId::MAIN, WorkspaceRemoval::Move));
+    assert!(reopened.delete_workspace(id, WorkspaceRemoval::Move));
+    assert_eq!(reopened.items()[0].id, note);
+    assert_eq!(reopened.items()[1].id, old);
+}
+
+#[test]
+fn merging_a_workspace_keeps_one_card_per_file_and_relinks_notes() {
+    let sandbox = Sandbox::new();
+    let file = sandbox.file("shared/report.txt", "report");
+    let mut store = sandbox.store();
+    store.add_paths(vec![file.clone()]);
+    let original = store.items()[0].id.clone();
+    let id = store.create_workspace("Work").expect("workspace");
+    store.select_workspace(id);
+    store.add_paths(vec![file]);
+    let copy = store.items()[0].id.clone();
+    store.set_pinned(&keys(&[&copy]), true);
+    let note = store.add_note();
+    store.edit_text(&note, &mention::token(&copy, "report"));
+    store.save().expect("save before merging");
+    store.delete_workspace(id, WorkspaceRemoval::Move);
+    store.save().expect("save merged shelf");
+    let saved = sandbox.store();
+    assert_eq!(saved.items().len(), 2);
+    assert!(saved.item(&original).expect("one file").pinned);
+    let body = fs::read_to_string(&saved.item(&note).expect("moved note").path).expect("note file");
+    assert_eq!(body, mention::token(&original, "report"));
+}
+
+#[test]
+fn watching_and_recycling_follow_the_original_workspace() {
+    let sandbox = Sandbox::new();
+    let mut store = sandbox.store();
+    let folder = sandbox.folder("watch");
+    let file = sandbox.file("watch/photo.jpg", "photo");
+    let id = store.create_workspace("Photos").expect("workspace");
+    store.select_workspace(id);
+    assert!(store.watch(folder.clone()));
+    store.add_text("restore".into()).expect("text");
+    let key = store.items()[0].id.clone();
+    store.remove(&keys(&[&key]));
+    let found = store.recycled();
+    store.select_workspace(WorkspaceId::MAIN);
+    assert!(store.sync_folder(id, &folder, vec![file.clone()]));
+    assert_eq!(store.bring_back(&found), 1);
+    assert!(store.watched().is_empty() && store.items().is_empty());
+    store.select_workspace(id);
+    assert!(store.item(&key).is_some());
+    assert_eq!(store.items()[1].path, file);
+    store.delete_workspace(id, WorkspaceRemoval::Move);
+    assert_eq!(store.watched()[0].path(), folder);
+    assert!(store.item(&key).is_some());
+}
+
+#[test]
+fn deleting_a_workspace_with_contents_drops_its_cards_and_watched_folders_but_keeps_disk_files() {
+    let sandbox = Sandbox::new();
+    let mut store = sandbox.store();
+    store.settings_mut().recycle = false;
+    let disk_file = sandbox.file("keep/report.txt", "report");
+    let folder = sandbox.folder("watched");
+    store.add_text("main-card".into()).expect("main");
+    let id = store.create_workspace("Temp").expect("workspace");
+    store.select_workspace(id);
+    store.add_paths(vec![disk_file.clone()]);
+    let note = store.add_note();
+    store.edit_text(&note, "temp note");
+    let note_path = store.item(&note).expect("note").path.clone();
+    store.set_pinned(&keys(&[&note]), true);
+    assert!(store.watch(folder));
+    store.save().expect("save");
+    assert!(store.delete_workspace(id, WorkspaceRemoval::Delete));
+    store.save().expect("save deleted");
+    let reopened = sandbox.store();
+    assert_eq!(reopened.workspace(), WorkspaceId::MAIN);
+    assert_eq!(reopened.items().len(), 1);
+    assert_eq!(reopened.items()[0].title, "main-card");
+    assert!(reopened.all_watched().is_empty());
+    assert!(disk_file.exists(), "deleting a workspace must never delete user disk files");
+    assert!(!note_path.exists(), "managed note is deleted when recycle is off");
+}
+
+#[test]
 fn shake_switch_from_older_versions_becomes_a_level() {
     for (value, expected) in [
         ("true", ShakeLevel::Low),

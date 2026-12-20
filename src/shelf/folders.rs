@@ -2,7 +2,7 @@ use super::Shelf;
 use crate::i18n::tr;
 use crate::store;
 use gpui::*;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
@@ -56,19 +56,25 @@ impl Shelf {
     }
 
     pub(super) fn schedule_scans(&mut self, cx: &mut Context<Self>) {
-        let enabled = !self.store.watched().is_empty();
+        let enabled = !self.store.all_watched().is_empty();
         self.folders.update(cx, |folders, cx| folders.schedule(enabled, cx));
     }
 
     pub(super) fn scan_folders(&mut self, cx: &mut Context<Self>) {
-        let folders: Vec<PathBuf> = self.store.watched().iter().map(|watched| watched.path().to_path_buf()).collect();
+        let folders: Vec<_> =
+            self.store.all_watched().iter().map(|w| (w.workspace(), w.path().to_path_buf())).collect();
         if folders.is_empty() || self.folders.read(cx).scanning {
             return;
         }
         self.folders.update(cx, |folders, _| folders.scanning = true);
         self.background(
             cx,
-            move || Ok(folders.into_iter().map(|folder| (store::list_folder(&folder), folder)).collect::<Vec<_>>()),
+            move || {
+                Ok(folders
+                    .into_iter()
+                    .map(|(id, folder)| (store::list_folder(&folder), id, folder))
+                    .collect::<Vec<_>>())
+            },
             |shelf, result, cx| {
                 shelf.folders.update(cx, |folders, _| folders.scanning = false);
                 let listings = match result {
@@ -76,9 +82,11 @@ impl Shelf {
                     Err(error) => return log::warn!("Couldn't scan the watched folders: {error:#}"),
                 };
                 let mut changed = false;
-                for (listed, folder) in listings {
+                for (listed, id, folder) in listings {
                     match listed {
-                        Ok(entries) => changed |= shelf.store.sync_folder(&folder, entries),
+                        Ok(entries) => {
+                            changed |= shelf.store.sync_folder(id, &folder, entries) && id == shelf.store.workspace()
+                        }
                         Err(error) => log::debug!("Couldn't read the watched folder {}: {error}", folder.display()),
                     }
                 }
