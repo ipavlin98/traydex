@@ -227,7 +227,12 @@ pub(super) fn find_matches(display: &Display, query: &str) -> Vec<Range<usize>> 
     hits
 }
 
-pub(super) fn range_bounds(layout: &Layout, origin: Point<Pixels>, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
+pub(super) fn range_bounds(
+    layout: &Layout,
+    origin: Point<Pixels>,
+    range: &Range<usize>,
+    newline: Pixels,
+) -> Vec<Bounds<Pixels>> {
     let line_height = layout.line_height();
     let (from, to) = (range.start, range.end);
     if from >= to {
@@ -246,7 +251,9 @@ pub(super) fn range_bounds(layout: &Layout, origin: Point<Pixels>, range: &Range
         }
         for visual in 0..row.rows() {
             let (a, b) = (row.start + row.edge(visual), row.start + row.edge(visual + 1));
-            if from >= b || to <= a {
+            let last = visual + 1 == row.rows();
+            let beyond = to > b;
+            if from > b || to < a || (from == b && (!last || newline <= px(0.))) {
                 continue;
             }
             let y = row_top + line_height * visual as f32;
@@ -254,11 +261,15 @@ pub(super) fn range_bounds(layout: &Layout, origin: Point<Pixels>, range: &Range
                 continue;
             }
             let (left, right) = (from.max(a), to.min(b));
-            if left >= right {
+            if left == right && !(beyond && last && newline > px(0.)) {
                 continue;
             }
             let x1 = row.x_in(visual, left - row.start);
-            let x2 = row.x_in(visual, right - row.start);
+            let x2 = match (beyond, last) {
+                (true, false) => row.x_in(visual, b - row.start),
+                (true, true) => row.x_in(visual, b - row.start) + newline,
+                (false, _) => row.x_in(visual, right - row.start),
+            };
             let corners = Bounds::from_corners(point(origin.x + x1, y), point(origin.x + x2, y + line_height));
             rects.push(pixel_bounds(corners, layout.scale));
         }
@@ -273,7 +284,7 @@ pub(super) fn place_urls(layout: &Layout, origin: Point<Pixels>, spans: &[Range<
         let Some(raw) = text.get(range.clone()) else {
             continue;
         };
-        let rects = range_bounds(layout, origin, range);
+        let rects = range_bounds(layout, origin, range, px(0.));
         if rects.is_empty() {
             continue;
         }
@@ -292,7 +303,7 @@ pub(super) fn place_tasks(layout: &Layout, origin: Point<Pixels>, list: &[Task])
     let r = layout.scaled(radius::SMALL);
     let mut placed = Vec::new();
     for task in list {
-        let Some(bounds) = range_bounds(layout, origin, &task.display_box).into_iter().next() else {
+        let Some(bounds) = range_bounds(layout, origin, &task.display_box, px(0.)).into_iter().next() else {
             continue;
         };
         let box_x = bounds.left() + (bounds.size.width - side).max(px(0.)) / 2.;
@@ -351,18 +362,11 @@ impl TextArea {
 
     pub fn set_find(&mut self, query: &str, current: usize, scroll: bool, cx: &mut Context<Self>) -> usize {
         self.find_query = query.to_owned();
-        let display = Display::build(self.raw(), &self.refs, &self.looks);
-        let hits = find_matches(&display, query);
-        let count = hits.len();
-        if count > 0 {
-            let picked = current.min(count - 1);
-            self.find_current = Some(picked);
-            self.reveal_display = scroll.then(|| hits.get(picked).map(|range| range.start)).flatten();
-        } else {
-            self.find_current = None;
-            self.reveal_display = None;
-        }
-        self.find_hits = hits;
+        self.refresh_find_hits();
+        let count = self.find_hits.len();
+        self.find_current = (count > 0).then(|| current.min(count - 1));
+        self.reveal_display =
+            scroll.then(|| self.find_current.and_then(|i| self.find_hits.get(i)).map(|r| r.start)).flatten();
         cx.notify();
         count
     }
@@ -371,13 +375,9 @@ impl TextArea {
         if self.find_query.is_empty() && self.find_current.is_none() {
             return;
         }
-        if let Some(current) = self.find_current {
+        if let Some(hit) = self.find_current.and_then(|current| self.find_hits.get(current)) {
             let display = Display::build(self.raw(), &self.refs, &self.looks);
-            let hits = find_matches(&display, &self.find_query);
-            if let Some(hit) = hits.get(current) {
-                let at = display.to_edit(hit.start);
-                self.edit.move_to(at);
-            }
+            self.edit.move_to(display.to_edit(hit.start));
         }
         self.find_query.clear();
         self.find_hits.clear();

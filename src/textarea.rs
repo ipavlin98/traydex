@@ -1,5 +1,5 @@
 use crate::design::{self, line, rem, space};
-use crate::input::{Changed, caret_bounds, pixel_bounds};
+use crate::input::{Changed, caret_bounds};
 use crate::store::ItemId;
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
@@ -68,11 +68,9 @@ impl EventEmitter<AreaEvent> for TextArea {}
 struct Frame {
     layout: Layout,
     find_rects: Vec<(Bounds<Pixels>, bool)>,
-    selections: Vec<Bounds<Pixels>>,
     cursor: Option<Bounds<Pixels>>,
     placeholder: Option<ShapedLine>,
     chips: Vec<Painted>,
-    tasks: Vec<rich::PlacedTask>,
     anchor: Option<Bounds<Pixels>>,
 }
 
@@ -519,39 +517,31 @@ impl TextArea {
             rem: rem_size,
         };
         let mut scroll = self.scroll;
-        if let Some(shown) = self.reveal_display {
-            let at = layout.shown_point(shown);
-            if at.y < scroll {
-                scroll = at.y;
-            }
-            if at.y + line_height > scroll + view {
-                scroll = at.y + line_height - view;
-            }
-        } else if self.reveal {
-            let caret = layout.point(self.cursor());
-            if caret.y < scroll {
-                scroll = caret.y;
-            }
-            if caret.y + line_height > scroll + view {
-                scroll = caret.y + line_height - view;
-            }
+        let reveal_at = self
+            .reveal_display
+            .map(|shown| layout.shown_point(shown))
+            .or_else(|| self.reveal.then(|| layout.point(self.cursor())));
+        if let Some(at) = reveal_at {
+            scroll = scroll.min(at.y).max(at.y + line_height - view);
         }
         layout.scroll = scroll.min((height - view).max(px(0.))).max(px(0.));
         let origin = layout.origin();
         let chips = links::place(&mut layout, origin, &self.looks, self.hovered.as_ref());
-        let tasks = rich::place_tasks(&layout, origin, &task_list);
-        layout.tasks = tasks.clone();
+        layout.tasks = rich::place_tasks(&layout, origin, &task_list);
         layout.urls = rich::place_urls(&layout, origin, &url_spans);
         let mut find_rects = Vec::new();
         for (index, range) in self.find_hits.iter().enumerate() {
             let current = self.find_current == Some(index);
-            for rect in rich::range_bounds(&layout, origin, range) {
+            for rect in rich::range_bounds(&layout, origin, range, px(0.)) {
                 find_rects.push((rect, current));
             }
         }
         let collapsed = self.edit.selected().is_empty();
-        let selections = if focused && !collapsed { self.selection_bounds(&layout, origin) } else { Vec::new() };
-        layout.selections = selections.clone();
+        if focused && !collapsed {
+            let Range { start, end } = self.edit.selected();
+            let range = layout.display.to_display(start)..layout.display.to_display(end);
+            layout.selections = rich::range_bounds(&layout, origin, &range, layout.scaled(NEWLINE_WIDTH));
+        }
         let cursor = (focused && collapsed).then(|| {
             let at = layout.point(self.cursor());
             caret_bounds(
@@ -567,38 +557,7 @@ impl TextArea {
         });
         let anchor =
             self.asked.as_ref().map(|(at, _)| Bounds::new(origin + layout.point(*at), size(px(1.), line_height)));
-        Frame { layout, find_rects, selections, cursor, placeholder, chips, tasks, anchor }
-    }
-
-    fn selection_bounds(&self, layout: &Layout, origin: Point<Pixels>) -> Vec<Bounds<Pixels>> {
-        let line_height = layout.line_height();
-        let Range { start, end } = self.edit.selected();
-        let (from, to) = (layout.display.to_display(start), layout.display.to_display(end));
-        let mut rects = Vec::new();
-        for row in &layout.rows {
-            for visual in 0..row.rows() {
-                let (a, b) = (row.start + row.edge(visual), row.start + row.edge(visual + 1));
-                let last = visual + 1 == row.rows();
-                let beyond = to > b;
-                if from > b || to < a || (from == b && !last) {
-                    continue;
-                }
-                let (left, right) = (from.max(a), to.min(b));
-                if left == right && !beyond {
-                    continue;
-                }
-                let x1 = row.x_in(visual, left - row.start);
-                let x2 = match (beyond, last) {
-                    (true, false) => row.x_in(visual, b - row.start),
-                    (true, true) => row.x_in(visual, b - row.start) + layout.scaled(NEWLINE_WIDTH),
-                    (false, _) => row.x_in(visual, right - row.start),
-                };
-                let y = origin.y + row.top + line_height * visual as f32;
-                let corners = Bounds::from_corners(point(origin.x + x1, y), point(origin.x + x2, y + line_height));
-                rects.push(pixel_bounds(corners, layout.scale));
-            }
-        }
-        rects
+        Frame { layout, find_rects, cursor, placeholder, chips, anchor }
     }
 }
 
@@ -654,7 +613,7 @@ impl Render for TextArea {
                                 .iter()
                                 .map(|chip| (chip.bounds, CursorStyle::PointingHand))
                                 .chain(frame.layout.tasks.iter().map(|task| (task.bounds, CursorStyle::PointingHand)))
-                                .chain(frame.selections.iter().map(|rect| (*rect, CursorStyle::OpenHand)))
+                                .chain(frame.layout.selections.iter().map(|rect| (*rect, CursorStyle::OpenHand)))
                                 .chain(urls.iter().map(|url| (url.bounds, CursorStyle::PointingHand)))
                                 .map(|(rect, style)| (window.insert_hitbox(rect, HitboxBehavior::Normal), style))
                                 .collect()
@@ -691,7 +650,7 @@ fn paint(
         for &(rect, current) in &frame.find_rects {
             window.paint_quad(fill(rect, if current { t.selection } else { t.selection_faint }));
         }
-        for selection in &frame.selections {
+        for selection in &frame.layout.selections {
             window.paint_quad(fill(*selection, t.selection));
         }
         if let Some(placeholder) = &frame.placeholder {
@@ -705,7 +664,7 @@ fn paint(
             }
             let _ = row.line.paint(point(origin.x, top), line_height, TextAlign::Left, None, window, cx);
         }
-        rich::paint_tasks(&frame.tasks, t, window, cx);
+        rich::paint_tasks(&frame.layout.tasks, t, window, cx);
         links::paint_icons(&frame.chips, t, window, cx);
         if let Some(cursor) = frame.cursor {
             window.paint_quad(fill(cursor, t.accent));

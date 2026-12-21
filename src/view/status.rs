@@ -40,10 +40,7 @@ impl Shelf {
         )
     }
 
-    pub(super) fn focus_search(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    fn focus_search(&self, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         cx.safe_listener(|shelf, _: &MouseDownEvent, window, cx| {
             shelf.search_input().update(cx, |input, cx| input.focus(window, cx));
             window.prevent_default();
@@ -52,9 +49,15 @@ impl Shelf {
         })
     }
 
-    pub(super) fn search_field(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let input = self.search_input();
+    pub(super) fn search_input_field(
+        &self,
+        t: Theme,
+        input: &Entity<crate::input::TextInput>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let focused = input.read(cx).focused(window);
+        let focus_target = input.clone();
         div()
             .flex_1()
             .min_w_0()
@@ -63,7 +66,15 @@ impl Shelf {
             .items_center()
             .gap(rem(BAR_GAP))
             .cursor(CursorStyle::IBeam)
-            .on_mouse_down(MouseButton::Left, self.focus_search(cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.safe_listener(move |_, _: &MouseDownEvent, window, cx| {
+                    focus_target.update(cx, |input, cx| input.focus(window, cx));
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .child(div().w(rem(BAR_ICON)).flex().justify_center().child(leading_icon(
                 "search",
                 if focused { t.text } else { t.faint },
@@ -72,7 +83,11 @@ impl Shelf {
             .child(div().flex_1().min_w_0().child(input.clone()))
     }
 
-    pub(super) fn search_trailing(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn search_field(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        self.search_input_field(t, self.search_input(), window, cx)
+    }
+
+    fn search_trailing(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let input = self.search_input().read(cx);
         if !input.text().is_empty() {
             let count = self.regions().hit_count();

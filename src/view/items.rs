@@ -25,7 +25,7 @@ impl Shelf {
         }
     }
 
-    pub(super) fn item_events(&self, element: Stateful<Div>, item: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn item_events(&self, element: Stateful<Div>, item: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = item.id.clone();
         let press_key = key.clone();
         let select_key = key.clone();
@@ -69,7 +69,7 @@ impl Shelf {
             }))
     }
 
-    pub(super) fn item_buttons(&self, t: Theme, item: &Item, lit: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn item_buttons(&self, t: Theme, item: &Item, lit: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = item.id.clone();
         let open_key = key.clone();
         let remove_key = key.clone();
@@ -79,64 +79,69 @@ impl Shelf {
         let copy_id = copy_id(&key);
         let copied = self.copied(&copy_id, cx);
         let stick_tip = if item.pinned { tr().unpin_item } else { tr().pin_item };
-        let buttons = vec![
-            row_button(
-                t,
-                SharedString::from(format!("remove-{key}")),
-                "close",
-                Tip::keys(tr().remove, &self.keys(Command::Remove)),
-            )
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| {
-                cx.stop_propagation();
-                shelf.remove(&remove_key, cx);
-            })),
-            copy_button(
-                t,
-                copy_id.clone(),
-                copied,
-                Tip::keys(tr().copy, &self.keys(Command::Copy)).or(&[tr().right_click]),
-                t.bg,
-            )
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| {
-                cx.stop_propagation();
-                shelf.copy(vec![copy_item.clone()], copy_id.clone(), cx);
-            })),
-            row_button(
-                t,
-                SharedString::from(format!("preview-{key}")),
-                "eye",
-                Tip::keys(tr().preview, &self.keys(Command::Preview)),
-            )
-            .on_click(cx.safe_listener(move |shelf, _, window, cx| {
-                cx.stop_propagation();
-                shelf.show_preview(preview_key.clone(), window, cx);
-            })),
-            row_button(t, SharedString::from(format!("open-{key}")), "open", self.open_tip()).on_click(
-                cx.safe_listener(move |shelf, event: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    shelf.open(&open_key, event.modifiers().control, cx);
-                }),
-            ),
-            bare_button(
-                t,
-                SharedString::from(format!("stick-{key}")),
-                icon("pin", if item.pinned { t.accent } else { t.muted }, glyph::M),
-                Tip::keys(stick_tip, &self.keys(Command::Stick)),
-                false,
-                t.bg,
-            )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| {
-                cx.stop_propagation();
-                shelf.toggle_stuck(&stick_key, cx);
-            })),
-        ];
         div()
             .id("item-buttons")
             .marked(format!("item-buttons:{key}"))
             .flex()
             .gap(rem(BUTTON_GAP))
-            .children(buttons)
+            .child(
+                row_button(
+                    t,
+                    SharedString::from(format!("remove-{key}")),
+                    "close",
+                    Tip::keys(tr().remove, &self.keys(Command::Remove)),
+                )
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| {
+                    cx.stop_propagation();
+                    shelf.remove(&remove_key, cx);
+                })),
+            )
+            .child(
+                copy_button(
+                    t,
+                    copy_id.clone(),
+                    copied,
+                    Tip::keys(tr().copy, &self.keys(Command::Copy)).or(&[tr().right_click]),
+                    t.bg,
+                )
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| {
+                    cx.stop_propagation();
+                    shelf.copy(vec![copy_item.clone()], copy_id.clone(), cx);
+                })),
+            )
+            .child(
+                row_button(
+                    t,
+                    SharedString::from(format!("preview-{key}")),
+                    "eye",
+                    Tip::keys(tr().preview, &self.keys(Command::Preview)),
+                )
+                .on_click(cx.safe_listener(move |shelf, _, window, cx| {
+                    cx.stop_propagation();
+                    shelf.show_preview(preview_key.clone(), window, cx);
+                })),
+            )
+            .child(row_button(t, SharedString::from(format!("open-{key}")), "open", self.open_tip()).on_click(
+                cx.safe_listener(move |shelf, event: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    shelf.open(&open_key, event.modifiers().control, cx);
+                }),
+            ))
+            .child(
+                bare_button(
+                    t,
+                    SharedString::from(format!("stick-{key}")),
+                    icon("pin", if item.pinned { t.accent } else { t.muted }, glyph::M),
+                    Tip::keys(stick_tip, &self.keys(Command::Stick)),
+                    false,
+                    t.bg,
+                )
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| {
+                    cx.stop_propagation();
+                    shelf.toggle_stuck(&stick_key, cx);
+                })),
+            )
             .flex_shrink_0()
             .when(!lit, |d| d.invisible())
             .when(!self.hovered().keyboard(), |d| d.group_hover("row", |s| s.visible()))
@@ -160,7 +165,7 @@ impl Shelf {
         })
     }
 
-    pub(super) fn item_state(&self, item: &Item, width: f32, window: &Window) -> (bool, bool, SharedString) {
+    fn item_state(&self, item: &Item, width: f32, window: &Window) -> (bool, bool, SharedString) {
         let selected = self.selection().contains(&item.id);
         let meta = self.catalog().meta(&item.id);
         let exists = meta.is_none_or(|m| m.exists);
@@ -191,6 +196,26 @@ impl Shelf {
                 .items_center()
                 .child(icon("note", t.faint, glyph::XS))
                 .tooltip(hint(t, fill(tr().cited_in, names.join(", ")))),
+        )
+    }
+
+    fn item_detail(
+        &self,
+        t: Theme,
+        item: &Item,
+        text_width: f32,
+        (detail, exists): (SharedString, bool),
+        covered: f32,
+    ) -> Div {
+        let pointer = !self.hovered().keyboard();
+        let lit = self.hovered().lit(&Hovered::Item(item.id.clone()));
+        let cited = self.cited_badge(t, item);
+        let detail_width = if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
+        div().flex().items_center().gap(rem(space::XS)).children(cited).child(
+            faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, covered)
+                .flex_1()
+                .min_w_0()
+                .text_color(if exists { t.muted } else { t.danger }),
         )
     }
 
@@ -228,20 +253,13 @@ impl Shelf {
             .gap(rem(space::L))
             .when(pointer, |d| d.hover(move |s| s.bg(t.hover)))
             .when(lit, |d| d.bg(t.hover));
-        let cited = self.cited_badge(t, item);
-        let detail_width = if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
         self.item_events(row, item, cx)
             .child(preview)
             .child(
                 subtitled(
                     subtitle_lift(cx),
                     self.item_title(t, item, text_width, TEXT_SIZE, 0., window),
-                    div().flex().items_center().gap(rem(space::XS)).children(cited).child(
-                        faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, 0.)
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(if exists { t.muted } else { t.danger }),
-                    ),
+                    self.item_detail(t, item, text_width, (detail, exists), 0.),
                 )
                 .flex_1()
                 .min_w_0()
@@ -366,19 +384,11 @@ impl Shelf {
                         self.item_title(t, item, text_width, CARD_TEXT_SIZE, covered, window)
                             .line_height(rem(line::SMALL)),
                     )
-                    .child({
-                        let cited = self.cited_badge(t, item);
-                        let detail_width =
-                            if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
-                        div().flex().items_center().gap(rem(space::XS)).children(cited).child(
-                            faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, covered)
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(rem(text::CAPTION))
-                                .line_height(rem(line::CAPTION))
-                                .text_color(if exists { t.muted } else { t.danger }),
-                        )
-                    }),
+                    .child(
+                        self.item_detail(t, item, text_width, (detail, exists), covered)
+                            .text_size(rem(text::CAPTION))
+                            .line_height(rem(line::CAPTION)),
+                    ),
             )
             .when_some(mark, |d, mark| {
                 d.child(

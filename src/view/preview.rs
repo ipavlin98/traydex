@@ -387,31 +387,27 @@ impl Shelf {
                     .flex_shrink_0()
                     .gap(rem(BUTTON_GAP))
                     .when(item.note(), |d| {
-                        let stick_key = item.id.clone();
-                        let stick_tip = if item.pinned { tr().unpin_item } else { tr().pin_item };
                         d.child(
                             icon_button(t, "note-attach", "paperclip", Tip::plain(tr().attach_file), false)
                                 .marked("note-attach")
                                 .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.attach_files(cx))),
                         )
-                        .child(
-                            copy_button(
-                                t,
-                                copy.clone(),
-                                copied,
-                                Tip::keys(tr().copy, &self.keys(Command::Copy)),
-                                t.hover,
-                            )
+                    })
+                    .child(
+                        copy_button(t, copy, copied, Tip::keys(tr().copy, &self.keys(Command::Copy)), t.hover)
                             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_previewed(cx))),
-                        )
-                        .child(
-                            icon_button(t, "preview-open", "open", self.open_tip(), false)
-                                .marked("preview-open")
-                                .on_click(cx.safe_listener(|shelf, event: &ClickEvent, _, cx| {
-                                    shelf.open_previewed(event.modifiers().control, cx)
-                                })),
-                        )
-                        .child(
+                    )
+                    .child(
+                        icon_button(t, "preview-open", "open", self.open_tip(), false)
+                            .when(item.note(), |d| d.marked("preview-open"))
+                            .on_click(cx.safe_listener(|shelf, event: &ClickEvent, _, cx| {
+                                shelf.open_previewed(event.modifiers().control, cx)
+                            })),
+                    )
+                    .when(item.note(), |d| {
+                        let stick_key = item.id.clone();
+                        let stick_tip = if item.pinned { tr().unpin_item } else { tr().pin_item };
+                        d.child(
                             icon_button(
                                 t,
                                 "note-pin",
@@ -432,17 +428,6 @@ impl Shelf {
                             )
                             .marked("note-remove")
                             .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.remove_previewed(window, cx))),
-                        )
-                    })
-                    .when(!item.note(), |d| {
-                        d.child(
-                            copy_button(t, copy, copied, Tip::keys(tr().copy, &self.keys(Command::Copy)), t.hover)
-                                .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_previewed(cx))),
-                        )
-                        .child(
-                            icon_button(t, "preview-open", "open", self.open_tip(), false).on_click(cx.safe_listener(
-                                |shelf, event: &ClickEvent, _, cx| shelf.open_previewed(event.modifiers().control, cx),
-                            )),
                         )
                     })
                     .child(

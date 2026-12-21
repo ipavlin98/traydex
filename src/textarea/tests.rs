@@ -296,12 +296,17 @@ fn copied_mentions_paste_back_as_mentions_and_read_as_names_elsewhere(cx: &mut T
 
 #[gpui::test]
 fn clipboard_without_text_is_left_to_the_shelf(cx: &mut TestAppContext) {
-    let (area, cx) = open(cx, "");
+    let (area, cx) = open(cx, "Файлы: ");
     let seen = watch(&area, cx);
     let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![1, 2, 3]);
     cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
-    cx.simulate_keystrokes("ctrl-v");
+    cx.simulate_keystrokes("ctrl-end ctrl-v");
     assert_eq!(seen.borrow().last(), Some(&Seen::Paste));
+    let paths = gpui::ExternalPaths(vec![std::path::PathBuf::from("C:\\отчёт.pdf")].into());
+    cx.write_to_clipboard(ClipboardItem::from(gpui::ClipboardEntry::ExternalPaths(paths)));
+    cx.simulate_keystrokes("ctrl-v");
+    assert_eq!(seen.borrow().iter().filter(|e| matches!(e, Seen::Paste)).count(), 2);
+    assert_eq!(text(&area, cx), "Файлы: ");
 }
 
 #[gpui::test]
@@ -392,25 +397,6 @@ fn active_mention_query_is_not_underlined_as_misspelled(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn pasting_external_paths_emits_paste_event_instead_of_inserting_raw_paths(cx: &mut TestAppContext) {
-    let (area, cx) = open(cx, "Файлы: ");
-    let pasted = Rc::new(Cell::new(false));
-    let seen = pasted.clone();
-    let _sub = cx.update(|_, cx| {
-        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
-            if matches!(event, super::AreaEvent::Paste) {
-                seen.set(true);
-            }
-        })
-    });
-    let paths = gpui::ExternalPaths(vec![std::path::PathBuf::from("C:\\отчёт.pdf")].into());
-    cx.write_to_clipboard(ClipboardItem::from(gpui::ClipboardEntry::ExternalPaths(paths)));
-    cx.simulate_keystrokes("ctrl-end ctrl-v");
-    assert!(pasted.get(), "file clipboard entries delegate to shelf attachment");
-    assert_eq!(text(&area, cx), "Файлы: ");
-}
-
-#[gpui::test]
 fn lists_continue_on_enter_and_exit_when_empty(cx: &mut TestAppContext) {
     let (area, cx) = open(cx, "");
     cx.simulate_input("- хлеб");
@@ -455,28 +441,31 @@ fn clicking_checkbox_toggles_task_and_ctrl_click_opens_url(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn right_clicking_misspelled_word_emits_spell_event(cx: &mut TestAppContext) {
-    let (area, cx) = open(cx, "превет мир");
-    let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
-    let span = 0.."превет".len();
-    area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
-    let captured = Rc::new(std::cell::RefCell::new(None::<String>));
-    let seen = captured.clone();
-    let _sub = cx.update(|_, cx| {
-        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
-            if let super::AreaEvent::Spell { word, .. } = event {
-                *seen.borrow_mut() = Some(word.clone());
-            }
-        })
-    });
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let at = cx.update(|_, cx| {
-        let layout = area.read(cx).layout.as_ref().expect("layout");
-        layout.origin() + layout.point(2) + point(px(2.), px(6.))
-    });
-    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
-    assert_eq!(captured.borrow().as_deref(), Some("превет"));
+fn right_clicking_misspelled_word_emits_spell_event_except_inside_urls(cx: &mut TestAppContext) {
+    for (initial, span, offset, expected) in
+        [("превет мир", 0.."превет".len(), 2, Some("превет")), ("https://exmple.com/typo", 8..14, 10, None)]
+    {
+        let (area, cx) = open(cx, initial);
+        let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
+        area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
+        let captured = Rc::new(std::cell::RefCell::new(None::<String>));
+        let seen = captured.clone();
+        let _sub = cx.update(|_, cx| {
+            cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
+                if let super::AreaEvent::Spell { word, .. } = event {
+                    *seen.borrow_mut() = Some(word.clone());
+                }
+            })
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let at = cx.update(|_, cx| {
+            let layout = area.read(cx).layout.as_ref().expect("layout");
+            layout.origin() + layout.point(offset) + point(px(2.), px(6.))
+        });
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        assert_eq!(captured.borrow().as_deref(), expected, "{initial}");
+    }
 }
 
 #[gpui::test]
@@ -513,31 +502,6 @@ fn urls_keep_balanced_parentheses_and_find_matches_chip_punctuation_without_jump
     cx.run_until_parked();
     let scrolled = cx.update(|_, cx| area.read(cx).extent().get().0);
     assert!(scrolled > px(100.), "editing at bottom while find is open must not jump scroll back to top");
-}
-
-#[gpui::test]
-fn right_clicking_misspelled_word_inside_url_does_not_emit_spell_event(cx: &mut TestAppContext) {
-    let (area, cx) = open(cx, "https://exmple.com/typo");
-    let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
-    let span = 8..14;
-    area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
-    let captured = Rc::new(std::cell::RefCell::new(None::<String>));
-    let seen = captured.clone();
-    let _sub = cx.update(|_, cx| {
-        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
-            if let super::AreaEvent::Spell { word, .. } = event {
-                *seen.borrow_mut() = Some(word.clone());
-            }
-        })
-    });
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let at = cx.update(|_, cx| {
-        let layout = area.read(cx).layout.as_ref().expect("layout");
-        layout.origin() + layout.point(10) + point(px(2.), px(6.))
-    });
-    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
-    assert_eq!(captured.borrow().as_deref(), None);
 }
 
 #[gpui::test]
