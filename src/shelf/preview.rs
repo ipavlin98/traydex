@@ -102,14 +102,16 @@ impl Shelf {
             }),
             cx,
         );
-        if focus_note && let Some(area) = self.note().map(|note| note.area.clone()) {
-            area.update(cx, |area, cx| area.focus_end(window, cx));
-        }
-        if self.catalog.searching()
-            && let Some(area) = self.note().map(|note| note.area.clone())
-        {
-            let query = self.search.read(cx).text().to_owned();
-            area.update(cx, |area, cx| area.reveal_text(&query, cx));
+        if let Some(area) = self.note_area() {
+            let query = self.catalog.searching().then(|| self.search.read(cx).text().to_owned());
+            area.update(cx, |area, cx| {
+                if focus_note {
+                    area.focus_end(window, cx);
+                }
+                if let Some(query) = query {
+                    area.reveal_text(&query, cx);
+                }
+            });
         }
         self.check_note_spelling(cx);
         let path = item.path.clone();
@@ -262,11 +264,7 @@ impl Shelf {
 
     pub fn open_previewed(&mut self, reveal: bool, cx: &mut Context<Self>) {
         if let Some(key) = self.previewed() {
-            if self.note().is_some() {
-                self.when_saved(cx, move |shelf, cx| shelf.open(&key, reveal, cx));
-            } else {
-                self.open(&key, reveal, cx);
-            }
+            self.open(&key, reveal, cx);
         }
     }
 

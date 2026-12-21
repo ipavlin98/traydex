@@ -4,7 +4,7 @@ use crate::design;
 use crate::store::{Item, WorkspaceId};
 use crate::system::{Caption, Offer};
 use gpui::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -33,16 +33,32 @@ pub(crate) enum WorkspaceHover {
 }
 
 #[derive(Default)]
-struct WorkspaceDwell {
+pub(super) struct WorkspaceDwell {
     hover: Option<WorkspaceHover>,
-    armed: Option<WorkspaceHover>,
-    task: Option<Task<()>>,
+    armed: Option<(WorkspaceHover, Task<()>)>,
 }
 
 impl WorkspaceDwell {
-    fn clear(&mut self) -> bool {
+    pub(super) fn set_hover(&mut self, hover: Option<WorkspaceHover>) -> bool {
+        let changed = self.hover != hover;
+        self.hover = hover;
+        changed
+    }
+
+    pub(super) fn armed(&self) -> Option<WorkspaceHover> {
+        self.armed.as_ref().map(|(target, _)| *target)
+    }
+
+    pub(super) fn arm(&mut self, target: WorkspaceHover, task: Task<()>) {
+        self.armed = Some((target, task));
+    }
+
+    pub(super) fn disarm(&mut self) {
         self.armed = None;
-        self.task = None;
+    }
+
+    pub(super) fn clear(&mut self) -> bool {
+        self.armed = None;
         self.hover.take().is_some()
     }
 }
@@ -145,7 +161,7 @@ impl Session {
         self.workspace_dwell.hover
     }
 
-    pub(super) fn pointer_position(&self) -> Option<Point<Pixels>> {
+    pub(super) fn pointer(&self) -> Option<Point<Pixels>> {
         self.pointer
     }
 
@@ -153,28 +169,8 @@ impl Session {
         self.over.take().is_some()
     }
 
-    pub(super) fn set_workspace_hover(&mut self, hover: Option<WorkspaceHover>) -> bool {
-        let changed = self.workspace_dwell.hover != hover;
-        self.workspace_dwell.hover = hover;
-        changed
-    }
-
-    pub(super) fn workspace_dwell_armed(&self) -> Option<WorkspaceHover> {
-        self.workspace_dwell.armed
-    }
-
-    pub(super) fn arm_workspace_dwell(&mut self, target: WorkspaceHover, task: Task<()>) {
-        self.workspace_dwell.armed = Some(target);
-        self.workspace_dwell.task = Some(task);
-    }
-
-    pub(super) fn disarm_workspace_dwell(&mut self) {
-        self.workspace_dwell.armed = None;
-        self.workspace_dwell.task = None;
-    }
-
-    pub(super) fn clear_workspace_dwell(&mut self) -> bool {
-        self.workspace_dwell.clear()
+    pub(super) fn dwell_mut(&mut self) -> &mut WorkspaceDwell {
+        &mut self.workspace_dwell
     }
 
     pub fn look(&self) -> Look {
@@ -212,11 +208,6 @@ impl Session {
         self.lingering
     }
 
-    #[cfg(test)]
-    pub fn pointer(&self) -> Option<Point<Pixels>> {
-        self.pointer
-    }
-
     pub(super) fn picking(&self) -> bool {
         self.picking
     }
@@ -243,129 +234,126 @@ impl Session {
     }
 }
 
-type TileBounds = Vec<(Bounds<Pixels>, TileId)>;
-type HitBounds = Vec<(usize, Bounds<Pixels>)>;
-type WorkspaceRowBounds = Vec<(Bounds<Pixels>, WorkspaceId)>;
+#[derive(Default)]
+struct RegionData {
+    tiles: Vec<(Bounds<Pixels>, TileId)>,
+    zone: Option<Bounds<Pixels>>,
+    shelf_area: Option<Bounds<Pixels>>,
+    cancel: Option<Bounds<Pixels>>,
+    workspace_trigger: Option<Bounds<Pixels>>,
+    workspace_menu: Option<Bounds<Pixels>>,
+    workspace_rows: Vec<(Bounds<Pixels>, WorkspaceId)>,
+    hits: Vec<(usize, Bounds<Pixels>)>,
+    found: usize,
+}
 
 #[derive(Clone, Default)]
-pub struct Regions {
-    tiles: Rc<RefCell<TileBounds>>,
-    zone: Rc<Cell<Option<Bounds<Pixels>>>>,
-    shelf_area: Rc<Cell<Option<Bounds<Pixels>>>>,
-    cancel: Rc<Cell<Option<Bounds<Pixels>>>>,
-    workspace_trigger: Rc<Cell<Option<Bounds<Pixels>>>>,
-    workspace_menu: Rc<Cell<Option<Bounds<Pixels>>>>,
-    workspace_rows: Rc<RefCell<WorkspaceRowBounds>>,
-    hits: Rc<RefCell<HitBounds>>,
-    found: Rc<Cell<usize>>,
-}
+pub struct Regions(Rc<RefCell<RegionData>>);
 
 impl Regions {
     pub fn clear(&self) {
-        self.tiles.borrow_mut().clear();
-        self.zone.set(None);
-        self.shelf_area.set(None);
-        self.cancel.set(None);
-        self.workspace_trigger.set(None);
-        self.workspace_menu.set(None);
-        self.workspace_rows.borrow_mut().clear();
-        self.hits.borrow_mut().clear();
-        self.found.set(0);
+        *self.0.borrow_mut() = RegionData::default();
     }
 
     pub fn count_hit(&self) -> usize {
-        let index = self.found.get();
-        self.found.set(index + 1);
+        let mut data = self.0.borrow_mut();
+        let index = data.found;
+        data.found += 1;
         index
     }
 
     pub fn hit_count(&self) -> usize {
-        self.found.get()
+        self.0.borrow().found
     }
 
     pub fn add_hit(&self, index: usize, bounds: Bounds<Pixels>) {
-        self.hits.borrow_mut().push((index, bounds));
+        self.0.borrow_mut().hits.push((index, bounds));
     }
 
     pub(super) fn hit(&self, index: usize) -> Option<Bounds<Pixels>> {
-        self.hits.borrow().iter().find(|(hit, _)| *hit == index).map(|(_, bounds)| *bounds)
+        self.0.borrow().hits.iter().find(|(hit, _)| *hit == index).map(|(_, bounds)| *bounds)
     }
 
     pub fn set_cancel(&self, bounds: Bounds<Pixels>) {
-        self.cancel.set(Some(bounds));
+        self.0.borrow_mut().cancel = Some(bounds);
     }
 
     pub fn add_tile(&self, bounds: Bounds<Pixels>, id: TileId) {
-        self.tiles.borrow_mut().push((bounds, id));
+        self.0.borrow_mut().tiles.push((bounds, id));
     }
 
     pub fn set_zone(&self, bounds: Bounds<Pixels>) {
-        self.zone.set(Some(bounds));
+        self.0.borrow_mut().zone = Some(bounds);
     }
 
     pub fn set_shelf_area(&self, bounds: Bounds<Pixels>) {
-        self.shelf_area.set(Some(bounds));
+        self.0.borrow_mut().shelf_area = Some(bounds);
     }
 
     pub fn set_workspace_trigger(&self, bounds: Bounds<Pixels>) {
         if !bounds.is_empty() {
-            self.workspace_trigger.set(Some(bounds));
+            self.0.borrow_mut().workspace_trigger = Some(bounds);
         }
     }
 
     pub fn set_workspace_menu(&self, bounds: Bounds<Pixels>) {
         if !bounds.is_empty() {
-            self.workspace_menu.set(Some(bounds));
+            self.0.borrow_mut().workspace_menu = Some(bounds);
         }
     }
 
     pub fn add_workspace_row(&self, bounds: Bounds<Pixels>, id: WorkspaceId) {
         if !bounds.is_empty() {
-            self.workspace_rows.borrow_mut().push((bounds, id));
+            self.0.borrow_mut().workspace_rows.push((bounds, id));
         }
     }
 
     pub fn zone(&self) -> Option<Bounds<Pixels>> {
-        self.zone.get()
+        self.0.borrow().zone
     }
 
     pub(super) fn workspace_trigger(&self) -> Option<Bounds<Pixels>> {
-        self.workspace_trigger.get()
+        self.0.borrow().workspace_trigger
     }
 
     pub(super) fn in_workspace_trigger(&self, position: Point<Pixels>) -> bool {
-        self.workspace_trigger.get().is_some_and(|bounds| bounds.contains(&position))
+        self.0.borrow().workspace_trigger.is_some_and(|bounds| bounds.contains(&position))
     }
 
     pub(super) fn in_workspace_menu(&self, position: Point<Pixels>) -> bool {
-        self.workspace_menu.get().is_some_and(|bounds| bounds.contains(&position))
+        self.0.borrow().workspace_menu.is_some_and(|bounds| bounds.contains(&position))
     }
 
     pub(super) fn workspace_row_at(&self, position: Point<Pixels>) -> Option<WorkspaceId> {
-        self.workspace_rows.borrow().iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| *id)
+        self.0.borrow().workspace_rows.iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| *id)
     }
 
     pub(super) fn in_drop_area(&self, position: Point<Pixels>) -> bool {
         self.target_at(position).is_some()
-            || (self.zone.get().is_none() && self.shelf_area.get().is_some_and(|bounds| bounds.contains(&position)))
+            || (self.0.borrow().zone.is_none()
+                && self.0.borrow().shelf_area.is_some_and(|bounds| bounds.contains(&position)))
+    }
+
+    pub(super) fn drop_target(&self, position: Point<Pixels>, moving: bool) -> Option<Target> {
+        self.target_at(position).or_else(|| (moving && self.in_drop_area(position)).then_some(Target::Shelf))
     }
 
     #[cfg(test)]
     pub fn tile(&self, id: TileId) -> Option<Bounds<Pixels>> {
-        self.tiles.borrow().iter().find(|(_, tile)| *tile == id).map(|(bounds, _)| *bounds)
+        self.0.borrow().tiles.iter().find(|(_, tile)| *tile == id).map(|(bounds, _)| *bounds)
     }
 
     pub fn tiles(&self) -> Vec<(Bounds<Pixels>, TileId)> {
-        self.tiles.borrow().clone()
+        self.0.borrow().tiles.clone()
     }
 
     pub(super) fn target_at(&self, position: Point<Pixels>) -> Option<Target> {
-        if self.cancel.get().is_some_and(|bounds| bounds.contains(&position)) {
+        let data = self.0.borrow();
+        if data.cancel.is_some_and(|bounds| bounds.contains(&position)) {
             return Some(Target::Cancel);
         }
-        let tile =
-            self.tiles.borrow().iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| Target::Tile(*id));
-        tile.or_else(|| self.zone.get().filter(|bounds| bounds.contains(&position)).map(|_| Target::Shelf))
+        let tile = data.tiles.iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| Target::Tile(*id));
+        tile.or_else(|| data.zone.filter(|bounds| bounds.contains(&position)).map(|_| Target::Shelf))
     }
 }
 
@@ -568,9 +556,7 @@ impl Shelf {
         }
         let exporting = self.desktop.exporting();
         let moving = self.moving_workspace();
-        let over = self.regions.target_at(position).or_else(|| {
-            (moving && self.regions.zone().is_none() && self.regions.in_drop_area(position)).then_some(Target::Shelf)
-        });
+        let over = self.regions.drop_target(position, moving);
         let lands = match over {
             Some(Target::Tile(tile)) => !self.refuses(tile),
             Some(Target::Shelf) => !exporting || moving,
@@ -613,17 +599,16 @@ impl Shelf {
     }
 
     fn auto_hide(&mut self, reason: &'static str, cx: &mut Context<Self>) {
-        self.hide_window(reason, true, cx);
-        self.session.dismissed = Some(cx.background_executor().now());
+        self.hide_and_mark(reason, true, cx);
     }
 
-    fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
-        self.hide(reason, cx);
+    fn hide_and_mark(&mut self, reason: &'static str, keep_screen: bool, cx: &mut Context<Self>) {
+        self.hide_window(reason, keep_screen, cx);
         self.session.dismissed = Some(cx.background_executor().now());
     }
 
     pub(super) fn hide_during_drag(&mut self, cx: &mut Context<Self>) {
-        self.hide_and_mark("right button pressed during a drag", cx);
+        self.hide_and_mark("right button pressed during a drag", false, cx);
     }
 
     pub(super) fn recently_dismissed(&self, cx: &App) -> bool {
@@ -702,7 +687,6 @@ impl Shelf {
         self.session.thaw();
         self.confirming = None;
         self.menu.close();
-        self.themes.close();
         if !self.session.take_keep_screen() {
             self.navigate(Screen::Shelf, cx);
         } else if self.note().is_some() {

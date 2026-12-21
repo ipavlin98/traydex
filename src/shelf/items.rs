@@ -58,12 +58,16 @@ impl Shelf {
         scroll.set_offset(point(px(0.), px(-target)));
     }
 
-    pub(super) fn added(&mut self, count: usize, cx: &mut Context<Self>) {
+    pub(super) fn show_added(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.clear_search(cx);
-        self.tabs.pick(Filter::All);
+        self.tabs.pick(filter);
         self.reveal_tab();
         self.navigate(Screen::Shelf, cx);
         self.items_changed(cx);
+    }
+
+    pub(super) fn added(&mut self, count: usize, cx: &mut Context<Self>) {
+        self.show_added(Filter::All, cx);
         log::debug!("Added {count} item(s)");
     }
 
@@ -234,17 +238,15 @@ impl Shelf {
     }
 
     pub fn toggle_stuck(&mut self, key: &ItemId, cx: &mut Context<Self>) {
-        let pinned = self.store.items().iter().any(|item| item.id == *key && !item.pinned);
-        self.stick(HashSet::from([key.clone()]), pinned, cx);
+        self.stick_keys(HashSet::from([key.clone()]), cx);
     }
 
     pub(super) fn stick_targets(&mut self, cx: &mut Context<Self>) {
-        let keys: HashSet<ItemId> = self.targets().into_iter().collect();
-        let pinned = self.store.items().iter().any(|item| keys.contains(&item.id) && !item.pinned);
-        self.stick(keys, pinned, cx);
+        self.stick_keys(self.targets().into_iter().collect(), cx);
     }
 
-    fn stick(&mut self, keys: HashSet<ItemId>, pinned: bool, cx: &mut Context<Self>) {
+    fn stick_keys(&mut self, keys: HashSet<ItemId>, cx: &mut Context<Self>) {
+        let pinned = self.store.items().iter().any(|item| keys.contains(&item.id) && !item.pinned);
         if self.store.set_pinned(&keys, pinned) {
             self.items_changed(cx);
         }
@@ -408,7 +410,7 @@ impl Shelf {
             }
             for id in extra {
                 if seen.insert(id.clone())
-                    && let Some(attached) = self.store.item(&id).filter(|_| self.catalog.exists(&id)).cloned()
+                    && let Some(attached) = self.existing_item(&id)
                 {
                     result.push(attached);
                 }
@@ -417,14 +419,13 @@ impl Shelf {
         result
     }
 
-    fn grabbed(&self, key: &ItemId) -> (Vec<Item>, Vec<Item>) {
-        let items = if self.selection.contains(key) {
-            self.selected_items()
-        } else {
-            self.store.items().iter().filter(|i| i.id == *key).cloned().collect()
-        };
+    pub(super) fn existing_item(&self, id: &ItemId) -> Option<Item> {
+        self.store.item(id).filter(|_| self.catalog.exists(id)).cloned()
+    }
+
+    fn start_grab(&mut self, items: Vec<Item>, position: Point<Pixels>) {
         let export = self.expand_attachments(items.clone());
-        (items, export)
+        self.session.press_with_export(items, export, position);
     }
 
     pub fn press(&mut self, key: &ItemId, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -437,15 +438,18 @@ impl Shelf {
             return self.open(key, false, cx);
         }
         self.selection.press();
-        let (items, export) = self.grabbed(key);
-        self.session.press_with_export(items, export, event.position);
+        let items = if self.selection.contains(key) {
+            self.selected_items()
+        } else {
+            self.store.items().iter().filter(|i| i.id == *key).cloned().collect()
+        };
+        self.start_grab(items, event.position);
     }
 
     pub fn press_all(&mut self, event: &MouseDownEvent) {
         let items: Vec<Item> =
             self.visible_items().into_iter().filter(|item| self.catalog.exists(&item.id)).cloned().collect();
-        let export = self.expand_attachments(items.clone());
-        self.session.press_with_export(items, export, event.position);
+        self.start_grab(items, event.position);
     }
 
     pub(super) fn step_hover(&mut self, delta: isize, cx: &mut Context<Self>) {
