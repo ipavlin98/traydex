@@ -13,7 +13,7 @@ const OPENERS: [char; 6] = ['(', '[', '{', '"', '\'', '«'];
 pub(super) const TRIGGER: char = '\\';
 const TRIGGERS: [char; 2] = [TRIGGER, '@'];
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Chip {
     pub label: SharedString,
     pub icon: &'static str,

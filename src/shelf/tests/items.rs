@@ -841,3 +841,59 @@ fn animated_gif_advances_frames_pauses_when_hidden_and_clears_on_remove(cx: &mut
     h.act(|shelf, _, cx| shelf.remove(&id, cx));
     assert_eq!(frame_bytes(&mut h), None, "removing the card clears its animation state");
 }
+
+#[gpui::test]
+fn search_enter_opens_match_tab_focuses_list_and_ctrl_f_opens_search(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["alpha", "beta", "alphabet"]));
+    let ids = h.ids();
+    h.keys("ctrl-f");
+    assert!(h.searching(), "Ctrl+F focuses the shelf search box");
+    h.cx.simulate_input("alph");
+    h.settle();
+    h.fake.take_calls();
+    h.keys("enter");
+    assert_eq!(h.fake.take_calls(), [Call::Open(ids[0].clone())], "Enter opens the first match");
+    h.keys("ctrl-f down down enter");
+    assert_eq!(h.fake.take_calls(), [Call::Open(ids[2].clone())], "Down + Down + Enter opens the second match");
+    h.keys("ctrl-f tab");
+    assert!(!h.searching(), "Tab moves focus to the filtered list");
+    assert_eq!(h.titles(), ["alpha", "alphabet"], "Tab preserves the active search filter");
+    h.keys("space");
+    assert_eq!(h.previewed(), Some(ids[2].clone()), "Space acts on the focused search result");
+}
+
+#[gpui::test]
+fn hovered_item_ignores_items_hidden_by_filter_or_search(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.keys("down");
+    let hidden = h.read(|shelf| shelf.hovered_item()).expect("hovered on All");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    assert_eq!(h.read(|shelf| shelf.hovered_item()), None);
+    h.keys("delete");
+    assert!(h.read(|shelf| shelf.store.item(&hidden).is_some()), "Delete must not remove a card on another tab");
+}
+
+#[gpui::test]
+fn up_and_down_scroll_text_preview_while_left_and_right_step_items(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let body = (1..=80).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let first = sandbox.file("long.txt", body);
+        let second = sandbox.file("next.txt", "second");
+        store.add_paths(vec![first, second]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, window, cx| shelf.show_preview(ids[0].clone(), window, cx));
+    h.render();
+    let top =
+        |h: &mut Harness| h.read(|shelf| shelf.preview().expect("preview").list.scroll_px_offset_for_scrollbar().y);
+    assert_eq!(top(&mut h), px(0.));
+    h.keys("down");
+    h.render();
+    assert_eq!(h.previewed(), Some(ids[0].clone()), "Down scrolls instead of leaving the text file");
+    assert!(top(&mut h) < px(0.), "Down scrolled the text preview downward");
+    h.keys("home");
+    h.render();
+    assert_eq!(top(&mut h), px(0.));
+    h.keys("right");
+    assert_eq!(h.previewed(), Some(ids[1].clone()), "Right still advances to the next card");
+}

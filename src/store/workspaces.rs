@@ -218,6 +218,64 @@ impl Store {
         true
     }
 
+    pub fn move_items_to(&mut self, keys: &HashSet<ItemId>, target: WorkspaceId) -> bool {
+        if self.workspaces.find(target).is_none()
+            || !self.items.iter().any(|item| keys.contains(&item.id) && item.workspace != target)
+        {
+            return false;
+        }
+        let existing: HashMap<_, _> = self
+            .items_in(target)
+            .iter()
+            .filter(|item| !item.editable())
+            .map(|item| (item.path.clone(), item.id.clone()))
+            .collect();
+        let mut aliases = HashMap::<ItemId, ItemId>::new();
+        let mut pinned = HashSet::new();
+        for item in
+            self.items.iter().filter(|item| keys.contains(&item.id) && item.workspace != target && !item.editable())
+        {
+            let Some(kept) = existing.get(&item.path) else { continue };
+            if item.pinned {
+                pinned.insert(kept.clone());
+            }
+            aliases.insert(item.id.clone(), kept.clone());
+        }
+        self.items.retain(|item| !aliases.contains_key(&item.id));
+        let (mut moved, mut rest): (Vec<_>, Vec<_>) =
+            self.items.drain(..).partition(|item| keys.contains(&item.id) && item.workspace != target);
+        for item in &mut rest {
+            item.pinned |= pinned.contains(&item.id);
+        }
+        for item in &mut moved {
+            item.workspace = target;
+            if !aliases.is_empty() && item.editable() {
+                self.rewrite_mentions(item, &aliases);
+            }
+        }
+        moved.extend(rest);
+        self.items = moved;
+        self.sort_items();
+        self.touch(Unsaved::Now);
+        true
+    }
+
+    fn rewrite_mentions(&mut self, item: &mut Item, aliases: &HashMap<ItemId, ItemId>) {
+        let Some(text) = &mut item.text else { return };
+        let updates: Vec<_> = mention::mentions(text)
+            .into_iter()
+            .filter_map(|found| Some((found.range, mention::token(aliases.get(&found.id)?, found.name))))
+            .collect();
+        if !updates.is_empty() {
+            for (range, token) in updates.into_iter().rev() {
+                text.replace_range(range, &token);
+            }
+            if self.storage.owned(&item.path) && !self.edited.contains(&item.id) {
+                self.edited.push(item.id.clone());
+            }
+        }
+    }
+
     fn merge_files(&mut self, id: WorkspaceId) {
         let main: HashMap<_, _> = self
             .items_in(WorkspaceId::MAIN)
@@ -238,24 +296,13 @@ impl Store {
             return;
         }
         self.items.retain(|item| !aliases.contains_key(&item.id));
-        for item in &mut self.items {
+        let mut items = std::mem::take(&mut self.items);
+        for item in &mut items {
             item.pinned |= pinned.contains(&item.id);
-            if item.workspace != id || !item.note() {
-                continue;
-            }
-            let Some(text) = &mut item.text else { continue };
-            let updates: Vec<_> = mention::mentions(text)
-                .into_iter()
-                .filter_map(|found| Some((found.range, mention::token(aliases.get(&found.id)?, found.name))))
-                .collect();
-            if !updates.is_empty() {
-                for (range, token) in updates.into_iter().rev() {
-                    text.replace_range(range, &token);
-                }
-                if self.storage.owned(&item.path) && !self.edited.contains(&item.id) {
-                    self.edited.push(item.id.clone());
-                }
+            if item.workspace == id && item.note() {
+                self.rewrite_mentions(item, &aliases);
             }
         }
+        self.items = items;
     }
 }

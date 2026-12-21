@@ -1,5 +1,5 @@
-use super::{Page, Screen, Shelf};
-use crate::keys::Command;
+use super::{Hovered, Page, Screen, Shelf};
+use crate::keys::{self, Command};
 use crate::store::Layout;
 use gpui::*;
 
@@ -54,6 +54,51 @@ impl Shelf {
         }
     }
 
+    pub(super) fn open_search_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page() != Page::Shelf {
+            return;
+        }
+        let Some(target) = self.hovered_item().or_else(|| self.visible_ids().into_iter().next()) else {
+            return;
+        };
+        window.focus(&self.focus, cx);
+        self.open(&target, false, cx);
+    }
+
+    fn search_key(&mut self, key: &str, find: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if find {
+            self.search_input().update(cx, |input, cx| input.select_all(cx));
+            cx.stop_propagation();
+            return;
+        }
+        if self.page() == Page::Shelf && matches!(key, "up" | "down") {
+            let step = self.row_step();
+            self.step_hover(if key == "up" { -step } else { step }, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.page() == Page::Shelf && key == "tab" {
+            if self.hovered_item().is_none()
+                && let Some(first) = self.visible_ids().into_iter().next()
+            {
+                self.hover.step_to(Hovered::Item(first));
+                self.reveal_row(0);
+            }
+            window.focus(&self.focus, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if key == "escape" {
+            if self.search_input().read(cx).text().is_empty() {
+                window.focus(&self.focus, cx);
+            } else {
+                self.clear_current_search(cx);
+            }
+            cx.stop_propagation();
+        }
+    }
+
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         if self.workspace_panel().is_some() {
@@ -62,23 +107,15 @@ impl Shelf {
             }
             return;
         }
-        let control = event.keystroke.modifiers.control;
+        let modifiers = event.keystroke.modifiers;
+        let control = modifiers.control;
         let slash = event.keystroke.key_char.as_deref() == Some("/") || matches!(key, "/" | ".");
+        let find = control
+            && !modifiers.shift
+            && !modifiers.alt
+            && keys::matches_letter_with(key, 'f', |k| self.desktop.layout_char(k));
         if self.search_input().read(cx).focused(window) {
-            if self.page() == Page::Shelf && matches!(key, "up" | "down") {
-                let step = self.row_step();
-                self.step_hover(if key == "up" { -step } else { step }, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if key == "escape" {
-                if self.search_input().read(cx).text().is_empty() {
-                    window.focus(&self.focus, cx);
-                } else {
-                    self.clear_current_search(cx);
-                }
-                cx.stop_propagation();
-            }
+            self.search_key(key, find, window, cx);
             return;
         }
         if self.hex_focused(window, cx) && key == "escape" {
@@ -109,7 +146,7 @@ impl Shelf {
         let page = self.page();
         let grid = self.store.settings().layout == Layout::Grid;
         match key {
-            _ if slash && !control && self.searchable() => {
+            _ if (slash && !control || find) && self.searchable() => {
                 self.search_input().update(cx, |input, cx| input.focus(window, cx));
                 cx.stop_propagation();
                 cx.notify();
@@ -121,6 +158,8 @@ impl Shelf {
             "down" if page == Page::Shelf => self.step_hover(self.row_step(), cx),
             "left" if page == Page::Shelf && grid => self.step_hover(-1, cx),
             "right" if page == Page::Shelf && grid => self.step_hover(1, cx),
+            "up" | "down" | "pageup" | "pagedown" | "home" | "end"
+                if page == Page::Preview && self.scroll_preview(key, cx) => {}
             "left" | "up" if page == Page::Preview => self.step_preview(-1, window, cx),
             "right" | "down" if page == Page::Preview => self.step_preview(1, window, cx),
             "f2" if page == Page::Preview => self.focus_title(window, cx),

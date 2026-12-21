@@ -178,6 +178,21 @@ fn function_key(key: u16) -> Option<u16> {
     (VK_F1.0..=VK_F24.0).contains(&key).then(|| key - VK_F1.0 + 1)
 }
 
+pub fn matches_letter(key: &str, letter: char) -> bool {
+    matches_letter_with(key, letter, os::layout_char)
+}
+
+pub fn matches_letter_with(key: &str, letter: char, layout: impl Fn(u16) -> Option<char>) -> bool {
+    let expected = letter.to_ascii_lowercase();
+    let vk = expected.to_ascii_uppercase() as u16;
+    let same = |ch: char| key.chars().flat_map(char::to_lowercase).eq(ch.to_lowercase());
+    match layout(vk) {
+        Some(mapped) if mapped.is_ascii_alphabetic() => same(mapped),
+        Some(mapped) => same(mapped) || same(expected),
+        None => same(expected),
+    }
+}
+
 fn named(key: u16) -> Option<(&'static str, &'static str)> {
     NAMED.iter().find(|(vk, _, _)| vk.0 == key).map(|(_, name, label)| (*name, *label))
 }
@@ -251,7 +266,7 @@ impl Shortcut {
             && held.shift == self.shift
             && held.alt == self.alt
             && held.platform == self.win
-            && key_name(self.key, layout).is_some_and(|name| name == keystroke.key)
+            && key_name(self.key, layout).is_some_and(|name| name == keystroke.key.to_lowercase())
     }
 }
 

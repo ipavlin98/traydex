@@ -116,7 +116,7 @@ impl Shelf {
                 Some(offset) => d.left(offset),
                 None => d.left_full(),
             })
-            .ml(rem(space::M))
+            .ml(rem(space::S))
             .top(rem(space::XL))
             .child(
                 deferred(

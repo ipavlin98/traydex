@@ -128,6 +128,9 @@ pub(super) fn paint_icons(chips: &[Painted], t: Theme, window: &mut Window, cx: 
 
 impl TextArea {
     pub fn set_looks(&mut self, looks: HashMap<ItemId, Chip>, cx: &mut Context<Self>) {
+        if self.looks == looks {
+            return;
+        }
         self.looks = looks;
         self.version += 1;
         cx.notify();
@@ -197,11 +200,12 @@ impl TextArea {
 
     pub(super) fn suggestion_key(&mut self, keys: &Keystroke, cx: &mut Context<Self>) -> bool {
         let alt = keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift;
-        match keys.key.as_str() {
+        let key = keys.key.as_str();
+        match key {
             "up" => cx.emit(AreaEvent::Step(-1)),
             "down" => cx.emit(AreaEvent::Step(1)),
-            "k" if alt => cx.emit(AreaEvent::Step(-1)),
-            "j" if alt => cx.emit(AreaEvent::Step(1)),
+            _ if alt && crate::keys::matches_letter(key, 'k') => cx.emit(AreaEvent::Step(-1)),
+            _ if alt && crate::keys::matches_letter(key, 'j') => cx.emit(AreaEvent::Step(1)),
             "enter" | "tab" => cx.emit(AreaEvent::Choose),
             "escape" => self.dismiss(cx),
             _ => return false,
@@ -239,9 +243,24 @@ impl TextArea {
         let Some(item) = cx.read_from_clipboard() else {
             return cx.emit(AreaEvent::Paste);
         };
-        let Some(text) = item.text() else {
+        let has_media = item
+            .entries()
+            .iter()
+            .any(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_) | ClipboardEntry::Image(_)));
+        if has_media {
             return cx.emit(AreaEvent::Paste);
-        };
+        }
+        let text: String = item
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::String(string) => Some(string.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if text.is_empty() {
+            return cx.emit(AreaEvent::Paste);
+        }
         let stored = item.metadata().filter(|stored| crate::store::mention::plain(stored) == text);
         match stored {
             Some(stored) => {

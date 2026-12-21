@@ -315,7 +315,9 @@ impl TextArea {
         let selected = self.edit.selected();
         let collapsed = selected.is_empty();
         let end = self.raw().len();
-        match keys.key.as_str() {
+        let key = keys.key.as_str();
+        let letter = |ch| crate::keys::matches_letter(key, ch);
+        match key {
             "backspace" => self.erase(false, control, cx),
             "delete" => self.erase(true, control, cx),
             "left" if control || shift || collapsed => self.travel(step(self.raw(), cursor, false, control), shift, cx),
@@ -331,20 +333,20 @@ impl TextArea {
             "home" => self.travel(self.row_edge(false), shift, cx),
             "end" => self.travel(self.row_edge(true), shift, cx),
             "enter" if self.edit.marked().is_none() => self.replace(selected, "\n", Edit::Other, cx),
-            "a" if control => self.select(0..end, cx),
-            "c" | "x" if control => {
+            _ if control && letter('a') => self.select(0..end, cx),
+            _ if control && (letter('c') || letter('x')) => {
                 if collapsed {
                     return;
                 }
                 self.copy(selected.clone(), cx);
-                if keys.key == "x" {
+                if letter('x') {
                     self.replace(selected, "", Edit::Other, cx);
                 }
             }
-            "v" if control => self.paste(selected, cx),
-            "z" if control && shift => self.restore(true, cx),
-            "z" if control => self.restore(false, cx),
-            "y" if control => self.restore(true, cx),
+            _ if control && letter('v') => self.paste(selected, cx),
+            _ if control && shift && letter('z') => self.restore(true, cx),
+            _ if control && letter('z') => self.restore(false, cx),
+            _ if control && letter('y') => self.restore(true, cx),
             "enter" => {}
             _ => return,
         }

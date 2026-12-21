@@ -331,9 +331,10 @@ impl Shelf {
 
     pub(super) fn drop_targets(&self, t: Theme, viewport: Size<f32>, cx: &mut Context<Self>) -> AnyElement {
         let lending = self.session().lending();
+        let show_zone = !lending || self.moving_workspace();
         let shown = || self.tiles().iter().enumerate().filter(|(_, tile)| lending || !tile.action.cancels());
         let layout =
-            Layout { lift: subtitle_lift(cx), ..layout(viewport.width, viewport.height, shown().count(), !lending) };
+            Layout { lift: subtitle_lift(cx), ..layout(viewport.width, viewport.height, shown().count(), show_zone) };
         let jobs = self.jobs(cx);
         let tiles: Vec<_> = shown()
             .map(|(index, tile)| {
@@ -344,7 +345,8 @@ impl Shelf {
                 }
             })
             .collect();
-        let rows = grid(tiles, layout.columns, TILE_GAP).into_iter().map(|row| row.when(lending, |row| row.flex_1()));
+        let rows =
+            grid(tiles, layout.columns, TILE_GAP).into_iter().map(|row| row.when(!show_zone, |row| row.flex_1()));
         let regions = self.regions().clone();
         div()
             .flex_1()
@@ -368,7 +370,7 @@ impl Shelf {
                 div()
                     .marked("drop-tiles")
                     .flex_shrink_0()
-                    .when(lending, |d| d.flex_1())
+                    .when(!show_zone, |d| d.flex_1())
                     .flex()
                     .flex_col()
                     .gap(rem(TILE_GAP))

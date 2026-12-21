@@ -150,10 +150,11 @@ check failed; automatic checks only write failures to the log. The version itsel
 The name in the shelf title bar shows the current workspace. Scroll down over it to go to the next workspace
 or up to go back. The list wraps in both directions. Click the name to open the list. A check marks the current
 workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
-When you have more than one workspace and are dragging files or text over the shelf, holding the cursor over the
+When you have more than one workspace and are dragging files, text or cards from the shelf, holding the cursor over the
 workspace name in the title bar opens the list without taking focus, holding over a row switches to that workspace
 while keeping the list open in place, and moving onto the shelf drop zone or an action tile closes the list so you
-can drop right away.
+can drop right away. Dropping shelf cards onto another workspace's shelf moves them there, merging duplicate files
+while keeping pins and note links.
 
 - Choose *New workspace* and press `Enter` to accept the suggested name, or type another name first. The new
   workspace opens immediately. Its shelf starts empty, with a copy of the active tiles from *Main*, including
@@ -196,12 +197,12 @@ can drop right away.
 | Move everything at once | Drag the *Drag everything* row above the search; it takes everything visible on the current tab, search included |
 | Select all | `Ctrl+A` |
 | Remove the selected cards | `Delete` or the button on the *Selected* bar |
-| Find a card | `/` or a click on the search box at the bottom; `Esc` clears the query, a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
+| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
 | Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the other matches get a lighter tint than the current one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
 | Edit text in a field | In the search box, note titles and other one-line fields `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes, as in notes. `Ctrl+←`/`Ctrl+→` and `Ctrl+Backspace`/`Ctrl+Delete` work by words, which end at spaces and punctuation such as `\` and `.`; a double click selects a word, a triple click everything. Emoji and letters with accents move and erase whole |
 | Open a card | `Enter`, the arrow button, or a double-click when *Preview on double-click* is off |
 | Preview a card | Double-click (*Preview on double-click*, on by default), or hover and press `Space` or the eye button; without hover, the first selected card |
-| Flip through previews | `←`/`→` or `↑`/`↓`, the buttons in the preview header |
+| Flip through previews | `←`/`→`, the buttons in the preview header, or `↑`/`↓` on non-scrollable previews; `↑`/`↓`, `PageUp`/`PageDown`, `Home` and `End` scroll text, folder and archive previews |
 | Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown |
 | Drag a card out | Hold the left button and move the mouse |
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
@@ -611,6 +612,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
     `Window::paint_inset_quad` (`vendor/gpui/src/window.rs`) instead of at the full outer bounds. Upstream paints
     background and border as two quads sharing the same outer curve, which antialiases the outer rounded edge twice
     (`2a - a²`), making curves harsher and leaking a background fringe past contrasting borders. Checked by eye.
+18. **Non-Latin keystroke lowercasing.** `get_key_from_vkey` (`vendor/gpui_windows/src/keyboard.rs`) uses Unicode
+    `to_lowercase()` instead of `to_ascii_lowercase()`, so non-Latin characters returned by `MapVirtualKeyW` (such as
+    uppercase Cyrillic letters) arrive lowercase and match layout-aware shortcuts.
 
 The vendored crates leave out upstream's examples and test fonts, so their `Cargo.toml` lists no examples;
 `vendor/gpui` adds the `unicode-linebreak` dependency.

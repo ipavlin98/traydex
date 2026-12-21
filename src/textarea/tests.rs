@@ -384,3 +384,22 @@ fn active_mention_query_is_not_underlined_as_misspelled(cx: &mut TestAppContext)
     area.update(cx, |area, cx| area.set_misspelled(version, vec![query], cx));
     assert!(wavy_spans(&area, cx).is_empty());
 }
+
+#[gpui::test]
+fn pasting_external_paths_emits_paste_event_instead_of_inserting_raw_paths(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "Файлы: ");
+    let pasted = Rc::new(Cell::new(false));
+    let seen = pasted.clone();
+    let _sub = cx.update(|_, cx| {
+        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
+            if matches!(event, super::AreaEvent::Paste) {
+                seen.set(true);
+            }
+        })
+    });
+    let paths = gpui::ExternalPaths(vec![std::path::PathBuf::from("C:\\отчёт.pdf")].into());
+    cx.write_to_clipboard(ClipboardItem::from(gpui::ClipboardEntry::ExternalPaths(paths)));
+    cx.simulate_keystrokes("ctrl-end ctrl-v");
+    assert!(pasted.get(), "file clipboard entries delegate to shelf attachment");
+    assert_eq!(text(&area, cx), "Файлы: ");
+}

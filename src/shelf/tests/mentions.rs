@@ -254,3 +254,57 @@ fn the_wheel_turns_the_preview_link_through_every_note_that_mentions_the_card(cx
     click(&mut h, "preview-cited");
     assert_eq!(h.previewed(), Some(second), "opening the preview again starts from the newest note");
 }
+
+#[gpui::test]
+fn drag_start_and_hover_keep_an_open_note_for_dropping_attachments(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let photo = h.sandbox.file("фото.png", png(2, 2));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::DragStart);
+    h.send(Event::Hover(true));
+    assert_eq!(h.previewed(), Some(note.clone()), "dragging over an open note must not leave or delete it");
+    h.send(Event::Drop(Payload::Paths(vec![photo.clone()])));
+    h.send(Event::Hover(false));
+    h.send(Event::DragEnd);
+    assert_eq!(h.previewed(), Some(note));
+    let photo_id = h.read(|shelf| shelf.store.items().iter().find(|item| item.path == photo).map(|i| i.id.clone()));
+    let photo_id = photo_id.expect("dropped file added");
+    let area = h.note_area();
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), format!("{} ", store::mention::token(&photo_id, "фото.png")));
+}
+
+#[gpui::test]
+fn pasting_a_mention_into_another_note_refreshes_its_chip_look(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, report) = mention_report(&mut h);
+    h.keys("ctrl-a ctrl-c escape");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.keys("ctrl-v");
+    let area = h.note_area();
+    let referenced = h.cx.update(|_, cx| area.read(cx).referenced());
+    assert_eq!(referenced, vec![report.clone()]);
+    let looks = h.read(|shelf| shelf.chip_looks(&referenced));
+    assert_eq!(looks.get(&report).map(|chip| chip.missing), Some(false));
+    h.render();
+    let peek_open = h.read(|shelf| shelf.store.item(&report).is_some());
+    assert!(peek_open);
+}
+
+#[gpui::test]
+fn clearing_the_shelf_warns_when_separate_notes_link_to_cleared_cards(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, report) = mention_report(&mut h);
+    h.keys("escape");
+    h.act(|shelf, _, cx| {
+        shelf.set_filter(Filter::All, cx);
+        shelf.ask_clear(cx);
+    });
+    assert!(h.read(|shelf| shelf.clear_breaks_notes()));
+    h.act(|shelf, _, cx| {
+        shelf.cancel_confirm(cx);
+        shelf.toggle_stuck(&report, cx);
+        shelf.ask_clear(cx);
+    });
+    assert!(!h.read(|shelf| shelf.clear_breaks_notes()), "a pinned cited card survives clear");
+}

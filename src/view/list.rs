@@ -249,7 +249,9 @@ impl Shelf {
             return self.drop_targets(t, viewport.map(|side| units(side, window)), cx);
         }
         let launcher = !self.tiles().is_empty();
-        let drop_hover = self.session().look().hovering && self.workspace_panel().is_none();
+        let drop_hover = self.session().look().hovering
+            && self.workspace_panel().is_none()
+            && (!self.session().lending() || self.moving_workspace());
         let regions = self.regions().clone();
         if self.store().items().is_empty() {
             return div()

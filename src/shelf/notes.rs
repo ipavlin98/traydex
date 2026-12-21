@@ -97,6 +97,7 @@ impl Shelf {
             });
         }
         self.note_edited(key, cx);
+        self.refresh_mentions(cx);
         self.schedule_spellcheck(SPELL_DELAY, cx);
     }
 

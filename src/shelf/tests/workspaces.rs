@@ -301,3 +301,51 @@ fn drag_workspace_menu_closes_on_shelf_area_without_action_tiles(cx: &mut TestAp
     assert_eq!(h.saved().items_in(work).len(), 1);
     assert_eq!(h.saved().items_in(WorkspaceId::MAIN).len(), 0);
 }
+
+#[gpui::test]
+fn dragging_shelf_cards_onto_another_workspace_moves_them_and_deduplicates_files(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let shared = h.sandbox.file("shared.txt", "same");
+    let unique = h.sandbox.file("unique.txt", "only");
+    let work = create(&mut h, "Work");
+    h.act(|shelf, _, cx| {
+        shelf.store.add_paths(vec![shared.clone()]);
+        shelf.items_changed(cx);
+    });
+    h.act(|shelf, window, cx| shelf.switch_workspace(WorkspaceId::MAIN, window, cx));
+    h.act(|shelf, _, cx| {
+        shelf.store.add_paths(vec![shared.clone(), unique.clone()]);
+        let ids: Vec<_> = shelf.store.items().iter().map(|i| i.id.clone()).collect();
+        shelf.toggle_stuck(&ids[0], cx);
+        shelf.items_changed(cx);
+    });
+    let list = h.center("items");
+    h.act(|shelf, _, cx| {
+        shelf.press_all(&mouse_down(list, 1));
+        shelf.track(&mouse_move(point(list.x, list.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.fake.state().exporting = true;
+    h.fake.state().inside = true;
+    assert!(h.cx.debug_bounds("drop-zone").is_none(), "same workspace has no shelf drop zone");
+
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
+    h.elapse(Duration::from_millis(400));
+    assert_eq!(h.saved().workspace(), work);
+
+    let zone = h.cx.debug_bounds("drop-zone").expect("drop zone appears for another workspace");
+    let drop_point = point(zone.right() - px(8.), zone.bottom() - px(8.));
+    drag_to(&mut h, drop_point);
+    assert_eq!(h.fake.calls().last(), Some(&Call::Reject(false)));
+    h.send(Event::DropBack);
+    h.fake.state().exporting = false;
+    h.send(Event::ExportEnd);
+
+    let saved = h.saved();
+    assert!(saved.items_in(WorkspaceId::MAIN).is_empty(), "moved cards left the source workspace");
+    let moved = saved.items_in(work);
+    assert_eq!(moved.len(), 2, "duplicate file merged while unique file moved");
+    assert!(moved.iter().any(|item| item.path == shared && item.pinned), "pin state preserved on merge");
+    assert!(moved.iter().any(|item| item.path == unique));
+}

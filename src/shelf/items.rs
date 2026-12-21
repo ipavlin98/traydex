@@ -185,7 +185,7 @@ impl Shelf {
             Some(Hovered::Item(key))
                 if self.page() == Page::Shelf
                     && self.confirming.is_none()
-                    && self.store.items().iter().any(|item| item.id == *key) =>
+                    && self.visible_items().iter().any(|item| item.id == *key) =>
             {
                 Some(key.clone())
             }
@@ -290,6 +290,12 @@ impl Shelf {
             && self.store.items().iter().any(|item| item.only_in_storage() && self.clears(item))
     }
 
+    pub(crate) fn clear_breaks_notes(&self) -> bool {
+        let keys: HashSet<ItemId> =
+            self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect();
+        self.cited_elsewhere(&keys)
+    }
+
     pub(super) fn find_recycled(&mut self, cx: &mut Context<Self>) {
         let recycled = self.store.recycled();
         if recycled.is_empty() || self.saving.busy() || self.store.recycling() {
@@ -354,6 +360,7 @@ impl Shelf {
         if self.filter() != shown {
             self.reveal_tab();
             self.selection.reset();
+            self.hover.clear();
             self.load_thumbnails(cx);
             self.sync_animations(cx);
         }

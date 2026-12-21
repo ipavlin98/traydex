@@ -78,9 +78,9 @@ cursor during a drag.
 ### Workspaces
 
 Scroll over the workspace name in the title bar to switch shelves. Click the name to see all workspaces, create
-one, or hover over a row to rename or delete it. While dragging files or text, hold the cursor over the workspace
+one, or hover over a row to rename or delete it. While dragging files, text or cards from the shelf, hold the cursor over the workspace
 name to open the list, hold over a workspace to switch to it, and move back onto the shelf or an action tile to close
-the list and drop. Each workspace has its own cards, notes, watched folders and action tiles. New workspaces start
+the list and drop or move cards there. Each workspace has its own cards, notes, watched folders and action tiles. New workspaces start
 with a copy of the active tiles in *Main*. You can then change them independently.
 
 ### Actions on drop
@@ -208,7 +208,7 @@ remove yourself doesn't come back.
 | Show or hide the shelf | `Ctrl+Shift+Space` |
 | Paste from clipboard | `Ctrl+V` |
 | New note | `Ctrl+N` |
-| Search | `/` |
+| Search | `/` or `Ctrl+F` |
 | Preview | `Space` or double-click |
 | Open | `Enter` |
 | Copy, delete | `Ctrl+C`, `Delete` |

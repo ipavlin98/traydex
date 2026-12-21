@@ -186,10 +186,14 @@ impl Shelf {
             }),
             cx.subscribe(&search, |shelf, _, _: &Changed, cx| {
                 shelf.selection.reset();
+                shelf.hover.clear();
                 shelf.update_hits(cx);
                 shelf.load_thumbnails(cx);
                 shelf.sync_animations(cx);
                 cx.notify();
+            }),
+            cx.subscribe_in(&search, window, |shelf, _, _: &Submitted, window, cx| {
+                shelf.guarded(cx, |shelf, cx| shelf.open_search_match(window, cx));
             }),
             cx.subscribe(&find, |shelf, _, _: &Changed, cx| shelf.page_searched(cx)),
             cx.subscribe(&hex, |shelf, _, _: &Changed, cx| shelf.guarded(cx, |shelf, cx| shelf.hex_typed(cx))),
@@ -340,7 +344,7 @@ impl Shelf {
                 self.session.end();
                 if self.shown(cx) {
                     self.hide("toggled by the hotkey, the tray icon or the hot corner", cx);
-                } else if !matches!(event, Event::Corner) && self.recently_dismissed(cx) {
+                } else if matches!(event, Event::Toggle) && self.recently_dismissed(cx) {
                     log::debug!("Toggle ignored: the window was just hidden by the same click");
                 } else {
                     self.reveal(cx);

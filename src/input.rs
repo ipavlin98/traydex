@@ -244,7 +244,9 @@ impl TextInput {
         let travel = |this: &mut Self, offset: usize, cx: &mut Context<Self>| {
             if shift { this.select_to(offset, cx) } else { this.move_to(offset, cx) }
         };
-        match keys.key.as_str() {
+        let key = keys.key.as_str();
+        let letter = |ch| crate::keys::matches_letter(key, ch);
+        match key {
             "backspace" => self.erase(false, words, cx),
             "delete" => self.erase(true, words, cx),
             "left" if shift || selected.is_empty() || words => {
@@ -257,22 +259,22 @@ impl TextInput {
             "right" => self.move_to(selected.end, cx),
             "home" => travel(self, 0, cx),
             "end" => travel(self, end, cx),
-            "a" if control => self.select_all(cx),
-            "z" if control && shift => self.restore(true, cx),
-            "z" if control => self.restore(false, cx),
-            "y" if control => self.restore(true, cx),
-            "c" | "x" if control => {
+            _ if control && letter('a') => self.select_all(cx),
+            _ if control && shift && letter('z') => self.restore(true, cx),
+            _ if control && letter('z') => self.restore(false, cx),
+            _ if control && letter('y') => self.restore(true, cx),
+            _ if control && (letter('c') || letter('x')) => {
                 if !self.secret
                     && let Some(text) = self.text().get(selected.clone()).filter(|text| !text.is_empty())
                 {
                     let text = text.to_string();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    if keys.key == "x" {
+                    if letter('x') {
                         self.replace(selected, "", Edit::Other, cx);
                     }
                 }
             }
-            "v" if control => {
+            _ if control && letter('v') => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     self.replace(selected, text.trim(), Edit::Other, cx);
                 }

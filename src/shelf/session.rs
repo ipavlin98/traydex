@@ -61,6 +61,7 @@ pub struct Session {
     picking: bool,
     dismissed: Option<Instant>,
     displaced: bool,
+    keep_screen: bool,
     frozen: Option<Look>,
     task: Option<Task<()>>,
     workspace_dwell: WorkspaceDwell,
@@ -183,6 +184,10 @@ impl Session {
         self.frozen = None;
     }
 
+    fn take_keep_screen(&mut self) -> bool {
+        std::mem::take(&mut self.keep_screen)
+    }
+
     #[cfg(test)]
     pub(super) fn watching(&self) -> bool {
         self.task.is_some()
@@ -214,6 +219,10 @@ impl Session {
 
     pub fn lending(&self) -> bool {
         self.lent.is_some()
+    }
+
+    pub(super) fn lent_workspace(&self) -> Option<WorkspaceId> {
+        self.lent.as_ref()?.first().map(|item| item.workspace)
     }
 
     pub(super) fn just_dismissed(&self, now: Instant) -> bool {
@@ -439,6 +448,7 @@ impl Shelf {
     pub(super) fn appear(&mut self, activate: bool, cx: &mut Context<Self>) {
         log::debug!("Showing the window, activate: {activate}");
         self.session.thaw();
+        self.session.keep_screen = false;
         self.find_recycled(cx);
         if self.fades() {
             let from_zero = !self.desktop.visible();
@@ -473,6 +483,13 @@ impl Shelf {
     }
 
     fn show_drop_targets(&mut self, cx: &mut Context<Self>) {
+        if self.shown(cx) && self.note().is_some() {
+            log::debug!("Drag started while a note is open, keeping the note for attachments");
+            self.confirming = None;
+            self.menu.close();
+            cx.notify();
+            return;
+        }
         if !matches!(self.screen, Screen::Shelf) {
             log::debug!("Drag started, leaving the open page for the drop targets");
         }
@@ -514,7 +531,9 @@ impl Shelf {
         self.session.hovering = hovering;
         if hovering {
             self.menu.close();
-            self.navigate(Screen::Shelf, cx);
+            if self.note().is_none() {
+                self.navigate(Screen::Shelf, cx);
+            }
             self.confirming = None;
         } else {
             self.session.pointer = None;
@@ -525,16 +544,23 @@ impl Shelf {
         cx.notify();
     }
 
+    pub(crate) fn moving_workspace(&self) -> bool {
+        self.session.lent_workspace().is_some_and(|source| source != self.store.workspace())
+    }
+
     pub(super) fn pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.session.pointer = Some(position);
         if self.drag_workspace_pointer(position, cx) {
             return;
         }
-        let over = self.regions.target_at(position);
         let exporting = self.desktop.exporting();
+        let moving = self.moving_workspace();
+        let over = self.regions.target_at(position).or_else(|| {
+            (moving && self.regions.zone().is_none() && self.regions.in_drop_area(position)).then_some(Target::Shelf)
+        });
         let lands = match over {
             Some(Target::Tile(tile)) => !self.refuses(tile),
-            Some(Target::Shelf) => !exporting,
+            Some(Target::Shelf) => !exporting || moving,
             Some(Target::Cancel) => exporting,
             None => false,
         };
@@ -555,7 +581,12 @@ impl Shelf {
     }
 
     pub(super) fn dismiss(&mut self, pressed: bool, cx: &mut Context<Self>) {
-        if !self.shown(cx) || self.store.settings().pinned || self.session.picking || self.desktop.exporting() {
+        if !self.shown(cx)
+            || self.store.settings().pinned
+            || self.session.picking
+            || self.desktop.exporting()
+            || self.share().is_some()
+        {
             return;
         }
         if pressed || self.desktop.buttons_down() {
@@ -564,7 +595,12 @@ impl Shelf {
             self.watch_session(cx);
             return;
         }
-        self.hide_and_mark("clicked outside or focus moved to another window", cx);
+        self.auto_hide("clicked outside or focus moved to another window", cx);
+    }
+
+    fn auto_hide(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+        self.hide_window(reason, true, cx);
+        self.session.dismissed = Some(cx.background_executor().now());
     }
 
     fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
@@ -586,6 +622,7 @@ impl Shelf {
             || self.desktop.exporting()
             || self.desktop.buttons_down()
             || self.desktop.pointer_inside()
+            || self.share().is_some()
     }
 
     fn settle(&mut self, cx: &mut Context<Self>) {
@@ -613,7 +650,7 @@ impl Shelf {
                             return false;
                         }
                         shelf.session.task = None;
-                        shelf.hide_and_mark("buttons released and pointer outside the window", cx);
+                        shelf.auto_hide("buttons released and pointer outside the window", cx);
                         true
                     })
                     .unwrap_or(true);
@@ -625,6 +662,10 @@ impl Shelf {
     }
 
     pub fn hide(&mut self, reason: &str, cx: &mut Context<Self>) {
+        self.hide_window(reason, false, cx);
+    }
+
+    fn hide_window(&mut self, reason: &str, keep_screen: bool, cx: &mut Context<Self>) {
         log::debug!("Hiding the window: {reason}");
         self.notices.update(cx, |notices, cx| notices.clear(cx));
         let animated = self.fades();
@@ -632,6 +673,7 @@ impl Shelf {
             self.session.freeze();
         }
         self.session.reset();
+        self.session.keep_screen = keep_screen;
         self.stop_recording(cx);
         if animated {
             self.fade.update(cx, |fade, cx| fade.fade_out(cx));
@@ -645,7 +687,12 @@ impl Shelf {
         self.session.thaw();
         self.confirming = None;
         self.menu.close();
-        self.navigate(Screen::Shelf, cx);
+        self.themes.close();
+        if !self.session.take_keep_screen() {
+            self.navigate(Screen::Shelf, cx);
+        } else if self.note().is_some() {
+            self.flush_typing(cx);
+        }
         self.animations.update(cx, |animations, cx| animations.set_active(false, cx));
         self.after_update(|desktop| desktop.hide(), cx);
     }

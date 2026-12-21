@@ -258,11 +258,25 @@ impl Shelf {
         let Some((preview, item)) = found else {
             return message(t.faint, tr().empty_category).flex_1().into_any_element();
         };
+        let note_drop = self.session().look().hovering && !self.session().lending();
         let content = match &preview.note {
             Some(note) => div()
                 .marked("note")
+                .relative()
                 .size_full()
+                .when(note_drop, |d| d.bg(t.accent_tint))
                 .child(note.area.clone())
+                .when(note_drop, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset(rem(space::S))
+                            .rounded(rem(radius::CONTROL))
+                            .border_1()
+                            .border_dashed()
+                            .border_color(t.accent),
+                    )
+                })
                 .children(self.note_overlays(t, window, cx))
                 .into_any_element(),
             None => self.preview_content(t, item, preview, width, window, cx),

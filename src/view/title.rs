@@ -46,8 +46,7 @@ impl Shelf {
         let crumb = self.crumb();
         let brand = self.store().settings().brand;
         let home = brand.logo() || brand.name();
-        let switcher = self.page() == Page::Shelf
-            || self.store().workspaces().len() > 1 && matches!(self.page(), Page::Actions | Page::Edit);
+        let switcher = matches!(self.page(), Page::Shelf | Page::Actions | Page::Edit);
         div()
             .flex_1()
             .min_w_0()
