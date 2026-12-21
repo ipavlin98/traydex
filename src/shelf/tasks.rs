@@ -62,6 +62,7 @@ impl Shelf {
         }
         self.selection.reset();
         self.deleted.clear();
+        self.saving.clear_waiters();
         self.hover.clear();
         self.session.release();
         self.session.clear_workspace_dwell();

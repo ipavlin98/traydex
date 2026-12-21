@@ -37,7 +37,7 @@ pub enum AreaEvent {
     PressSelection { text: String, ids: Vec<ItemId>, only_chips: bool, position: Point<Pixels> },
     Paste,
     Url(String),
-    Spell { range: Range<usize>, word: String, bounds: Bounds<Pixels> },
+    Spell { version: usize, range: Range<usize>, word: String, bounds: Bounds<Pixels> },
     Find,
 }
 

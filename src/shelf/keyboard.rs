@@ -143,7 +143,10 @@ impl Shelf {
             return;
         }
         if self.title_focused(window, cx) {
-            if matches!(key, "escape" | "tab") {
+            if find {
+                self.open_note_find(window, cx);
+                cx.stop_propagation();
+            } else if matches!(key, "escape" | "tab") {
                 self.focus_note(window, cx);
                 cx.stop_propagation();
             }
@@ -151,7 +154,9 @@ impl Shelf {
         }
         if self.note_focused(window, cx) {
             match key {
-                "escape" if self.note().is_some_and(|note| note.spell.is_some()) => self.dismiss_note_popups(cx),
+                "escape" if self.note().is_some_and(|note| note.spell.is_some() || note.picker.is_some()) => {
+                    self.dismiss_note_popups(cx)
+                }
                 "escape" if self.note().is_some_and(|note| note.find.is_some()) => self.close_note_find(window, cx),
                 "escape" => {
                     if !self.back_to_note(window, cx) {

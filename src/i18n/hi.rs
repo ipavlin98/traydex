@@ -536,4 +536,6 @@ pub(super) static HI: Strings = Strings {
     job_metadata: "मेटाडेटा हटाया जा रहा है",
     metadata_needs: "केवल JPEG, PNG और WebP चित्र साफ़ किए जा सकते हैं",
     metadata_clean: "कोई मेटाडेटा नहीं मिला",
+    undo_recycle_failed: "रीसायकल बिन से पुनर्स्थापित नहीं किया जा सका: {}",
+    key_find: "खोजें",
 };

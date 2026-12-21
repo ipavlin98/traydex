@@ -9,7 +9,7 @@ use std::ops::Range;
 
 const CHECKBOX_SIZE: f32 = glyph::S;
 const CHECK_MARK: f32 = glyph::XS;
-const URL_TRIM: [char; 12] = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\''];
+const URL_TRIM: [char; 10] = ['.', ',', ';', ':', '!', '?', '>', '"', '\'', '»'];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Task {
@@ -31,7 +31,19 @@ pub(super) struct PlacedTask {
 #[derive(Clone)]
 pub(super) struct PlacedUrl {
     pub(super) bounds: Bounds<Pixels>,
-    pub(super) url: String,
+    pub(super) url: SharedString,
+}
+
+fn unbalanced_closer(text: &str, closer: char) -> bool {
+    let opener = match closer {
+        ')' => '(',
+        ']' => '[',
+        '}' => '{',
+        _ => return false,
+    };
+    let opens = text.chars().filter(|&c| c == opener).count();
+    let closes = text.chars().filter(|&c| c == closer).count();
+    closes > opens
 }
 
 pub(super) fn urls(text: &str, spans: &[Span]) -> Vec<Range<usize>> {
@@ -51,10 +63,11 @@ pub(super) fn urls(text: &str, spans: &[Span]) -> Vec<Range<usize>> {
             end = chip.display.start;
         }
         while end > start + scheme {
-            let Some(ch) = text[start..end].chars().next_back() else {
+            let slice = &text[start..end];
+            let Some(ch) = slice.chars().next_back() else {
                 break;
             };
-            if URL_TRIM.contains(&ch) || ch == '»' {
+            if URL_TRIM.contains(&ch) || unbalanced_closer(slice, ch) {
                 end -= ch.len_utf8();
             } else {
                 break;
@@ -67,6 +80,19 @@ pub(super) fn urls(text: &str, spans: &[Span]) -> Vec<Range<usize>> {
         cursor = end.max(start + 1);
     }
     found
+}
+
+pub(super) fn shape_text(display: &Display, tasks: &[Task]) -> SharedString {
+    if tasks.is_empty() {
+        return display.text.clone();
+    }
+    let mut text = display.text.to_string();
+    for task in tasks {
+        if task.display_box.len() == 3 && text.get(task.display_box.clone()).is_some() {
+            text.replace_range(task.display_box.clone(), "[x]");
+        }
+    }
+    text.into()
 }
 
 pub(super) fn tasks(display: &Display) -> Vec<Task> {
@@ -155,8 +181,16 @@ fn list_prefix(rest: &str) -> Option<(usize, String)> {
     None
 }
 
+fn fold_find_char(ch: char) -> char {
+    match ch {
+        '\u{00A0}' => ' ',
+        '\u{2011}' => '-',
+        other => other,
+    }
+}
+
 pub(super) fn find_matches(display: &Display, query: &str) -> Vec<Range<usize>> {
-    let needle = query.trim().to_lowercase();
+    let needle: String = query.trim().chars().map(fold_find_char).flat_map(char::to_lowercase).collect();
     if needle.is_empty() {
         return Vec::new();
     }
@@ -164,7 +198,7 @@ pub(super) fn find_matches(display: &Display, query: &str) -> Vec<Range<usize>> 
     let mut lowered = String::with_capacity(text.len());
     let mut map = Vec::with_capacity(text.len() + 1);
     for (byte, ch) in text.char_indices() {
-        for lower in ch.to_lowercase() {
+        for lower in fold_find_char(ch).to_lowercase() {
             let start = lowered.len();
             lowered.push(lower);
             for _ in start..lowered.len() {
@@ -196,11 +230,27 @@ pub(super) fn find_matches(display: &Display, query: &str) -> Vec<Range<usize>> 
 pub(super) fn range_bounds(layout: &Layout, origin: Point<Pixels>, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
     let line_height = layout.line_height();
     let (from, to) = (range.start, range.end);
+    if from >= to {
+        return Vec::new();
+    }
+    let first = layout.rows.partition_point(|row| row.start <= from).saturating_sub(1);
     let mut rects = Vec::new();
-    for row in &layout.rows {
+    for row in layout.rows.get(first..).unwrap_or_default() {
+        if row.start >= to {
+            break;
+        }
+        let row_top = origin.y + row.top;
+        let row_bottom = row_top + line_height * row.rows() as f32;
+        if row_bottom < layout.bounds.top() || row_top > layout.bounds.bottom() {
+            continue;
+        }
         for visual in 0..row.rows() {
             let (a, b) = (row.start + row.edge(visual), row.start + row.edge(visual + 1));
             if from >= b || to <= a {
+                continue;
+            }
+            let y = row_top + line_height * visual as f32;
+            if y + line_height < layout.bounds.top() || y > layout.bounds.bottom() {
                 continue;
             }
             let (left, right) = (from.max(a), to.min(b));
@@ -209,7 +259,6 @@ pub(super) fn range_bounds(layout: &Layout, origin: Point<Pixels>, range: &Range
             }
             let x1 = row.x_in(visual, left - row.start);
             let x2 = row.x_in(visual, right - row.start);
-            let y = origin.y + row.top + line_height * visual as f32;
             let corners = Bounds::from_corners(point(origin.x + x1, y), point(origin.x + x2, y + line_height));
             rects.push(pixel_bounds(corners, layout.scale));
         }
@@ -221,11 +270,16 @@ pub(super) fn place_urls(layout: &Layout, origin: Point<Pixels>, spans: &[Range<
     let text = layout.display.text.as_ref();
     let mut placed = Vec::new();
     for range in spans {
-        let Some(url) = text.get(range.clone()) else {
+        let Some(raw) = text.get(range.clone()) else {
             continue;
         };
-        for bounds in range_bounds(layout, origin, range) {
-            placed.push(PlacedUrl { bounds, url: url.to_owned() });
+        let rects = range_bounds(layout, origin, range);
+        if rects.is_empty() {
+            continue;
+        }
+        let url: SharedString = raw.to_owned().into();
+        for bounds in rects {
+            placed.push(PlacedUrl { bounds, url: url.clone() });
         }
     }
     placed
@@ -281,7 +335,21 @@ pub(super) fn paint_tasks(tasks: &[PlacedTask], t: Theme, window: &mut Window, c
 }
 
 impl TextArea {
-    pub fn set_find(&mut self, query: &str, current: usize, cx: &mut Context<Self>) -> usize {
+    pub(super) fn refresh_find_hits(&mut self) {
+        if self.find_query.is_empty() {
+            self.find_hits.clear();
+            self.find_current = None;
+            return;
+        }
+        let display = Display::build(self.raw(), &self.refs, &self.looks);
+        self.find_hits = find_matches(&display, &self.find_query);
+        self.find_current = self.find_current.and_then(|current| {
+            let count = self.find_hits.len();
+            (count > 0).then(|| current.min(count - 1))
+        });
+    }
+
+    pub fn set_find(&mut self, query: &str, current: usize, scroll: bool, cx: &mut Context<Self>) -> usize {
         self.find_query = query.to_owned();
         let display = Display::build(self.raw(), &self.refs, &self.looks);
         let hits = find_matches(&display, query);
@@ -289,11 +357,12 @@ impl TextArea {
         if count > 0 {
             let picked = current.min(count - 1);
             self.find_current = Some(picked);
-            self.reveal_display = hits.get(picked).map(|range| range.start);
+            self.reveal_display = scroll.then(|| hits.get(picked).map(|range| range.start)).flatten();
         } else {
             self.find_current = None;
             self.reveal_display = None;
         }
+        self.find_hits = hits;
         cx.notify();
         count
     }
@@ -311,6 +380,7 @@ impl TextArea {
             }
         }
         self.find_query.clear();
+        self.find_hits.clear();
         self.find_current = None;
         self.reveal_display = None;
         cx.notify();
@@ -332,6 +402,9 @@ impl TextArea {
         let Some(layout) = self.current() else {
             return;
         };
+        if layout.url_at(event.position).is_some() || layout.task_at(event.position).is_some() {
+            return;
+        }
         let at = layout.index(event.position - layout.origin());
         let Some(range) = self.misspelled.iter().find(|r| r.start <= at && at <= r.end).cloned() else {
             return;
@@ -341,7 +414,7 @@ impl TextArea {
         };
         let origin = layout.origin();
         let bounds = Bounds::new(origin + layout.point(range.start), size(px(1.), layout.line_height()));
-        cx.emit(AreaEvent::Spell { range, word, bounds });
+        cx.emit(AreaEvent::Spell { version: self.text_version, range, word, bounds });
         cx.stop_propagation();
     }
 }

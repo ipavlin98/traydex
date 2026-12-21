@@ -536,4 +536,6 @@ pub(super) static ZH: Strings = Strings {
     job_metadata: "正在清除元数据",
     metadata_needs: "仅支持清理 JPEG、PNG 和 WebP 图片",
     metadata_clean: "未发现元数据",
+    undo_recycle_failed: "无法从回收站还原：{}",
+    key_find: "搜索",
 };

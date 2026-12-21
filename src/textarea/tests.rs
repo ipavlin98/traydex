@@ -2,11 +2,13 @@ use super::buffer::utf8_offset;
 use super::words::{step, word_end, word_start};
 use super::{TextArea, clean, word_around};
 use crate::input::Changed;
+use crate::store::ItemId;
 use gpui::{
     ClipboardItem, Context, Entity, EntityInputHandler, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
     VisualTestContext, Window, div, point, prelude::*, px,
 };
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[test]
@@ -475,4 +477,101 @@ fn right_clicking_misspelled_word_emits_spell_event(cx: &mut TestAppContext) {
     });
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     assert_eq!(captured.borrow().as_deref(), Some("превет"));
+}
+
+#[gpui::test]
+fn urls_keep_balanced_parentheses_and_find_matches_chip_punctuation_without_jumping_on_edit(cx: &mut TestAppContext) {
+    let text = "See https://en.wikipedia.org/wiki/Function_(mathematics) and (https://example.com/a).";
+    let display = super::chips::Display::build(text, &super::chips::Refs::default(), &HashMap::new());
+    let found: Vec<&str> =
+        super::rich::urls(display.text.as_ref(), &display.spans).into_iter().map(|r| &text[r]).collect();
+    assert_eq!(found, ["https://en.wikipedia.org/wiki/Function_(mathematics)", "https://example.com/a"]);
+
+    let id = ItemId::new();
+    let stored = format!("Attached {}", crate::store::mention::token(&id, "report-1 final.txt"));
+    let (area, cx) = open(cx, &stored);
+    let count = area.update(cx, |area, cx| area.set_find("report-1 final.txt", 0, true, cx));
+    assert_eq!(count, 1, "find normalizes non-breaking spaces and hyphens in chip labels");
+
+    let mut long = String::from("needle\n");
+    for i in 0..80 {
+        long.push_str(&format!("line {i}\n"));
+    }
+    let (area, cx) = open(cx, &long);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    area.update(cx, |area, cx| area.set_find("needle", 0, true, cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let end = cx.update(|_, cx| area.read(cx).raw().len());
+    area.update(cx, |area, cx| {
+        area.place_cursor(end, cx);
+        area.insert_text("tail", cx);
+        area.set_find("needle", 0, false, cx);
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let scrolled = cx.update(|_, cx| area.read(cx).extent().get().0);
+    assert!(scrolled > px(100.), "editing at bottom while find is open must not jump scroll back to top");
+}
+
+#[gpui::test]
+fn right_clicking_misspelled_word_inside_url_does_not_emit_spell_event(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "https://exmple.com/typo");
+    let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
+    let span = 8..14;
+    area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
+    let captured = Rc::new(std::cell::RefCell::new(None::<String>));
+    let seen = captured.clone();
+    let _sub = cx.update(|_, cx| {
+        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
+            if let super::AreaEvent::Spell { word, .. } = event {
+                *seen.borrow_mut() = Some(word.clone());
+            }
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = cx.update(|_, cx| {
+        let layout = area.read(cx).layout.as_ref().expect("layout");
+        layout.origin() + layout.point(10) + point(px(2.), px(6.))
+    });
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    assert_eq!(captured.borrow().as_deref(), None);
+}
+
+#[gpui::test]
+fn unchecked_and_checked_tasks_align_following_text_identically(cx: &mut TestAppContext) {
+    let text = "[ ] тест\n[x] тест\n[X] тест";
+    let (area, cx) = open(cx, text);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let layout = area.read(cx).layout.as_ref().expect("layout");
+        assert_eq!(layout.tasks.len(), 3);
+        assert_eq!(layout.tasks[0].bounds.size.width, layout.tasks[1].bounds.size.width);
+        assert_eq!(layout.tasks[1].bounds.size.width, layout.tasks[2].bounds.size.width);
+        assert_eq!(layout.tasks[0].box_rect.left(), layout.tasks[1].box_rect.left());
+        let first_word = "[ ] ".len();
+        let second_word = "[ ] тест\n[x] ".len();
+        let third_word = "[ ] тест\n[x] тест\n[X] ".len();
+        assert_eq!(layout.point(first_word).x, layout.point(second_word).x);
+        assert_eq!(layout.point(second_word).x, layout.point(third_word).x);
+    });
+}
+
+#[gpui::test]
+fn holding_ctrl_over_url_tracks_link_cursor_state(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "open https://example.com/docs now");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let url_center = cx.update(|_, cx| area.read(cx).layout.as_ref().expect("layout").urls[0].bounds.center());
+    assert!(!cx.update(|_, cx| area.read(cx).ctrl_held));
+    cx.simulate_modifiers_change(Modifiers::control());
+    cx.update(|window, _| window.refresh());
+    assert!(cx.update(|_, cx| area.read(cx).ctrl_held));
+    cx.simulate_mouse_move(url_center, None, Modifiers::none());
+    assert!(!cx.update(|_, cx| area.read(cx).ctrl_held));
+    cx.simulate_mouse_move(url_center, None, Modifiers::control());
+    assert!(cx.update(|_, cx| area.read(cx).ctrl_held));
 }

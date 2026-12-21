@@ -536,4 +536,6 @@ pub(super) static EN: Strings = Strings {
     job_metadata: "Stripping metadata",
     metadata_needs: "Only JPEG, PNG and WebP images can be cleaned",
     metadata_clean: "No metadata found",
+    undo_recycle_failed: "Couldn't restore from the Recycle Bin: {}",
+    key_find: "Search",
 };

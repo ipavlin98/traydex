@@ -57,24 +57,24 @@ impl Shelf {
                 _ => None,
             }
         };
-        let items = self.session.returned();
+        let Some(grab) = self.session.returned() else {
+            cx.notify();
+            return;
+        };
         match target {
             Some(Target::Tile(tile)) => {
                 if self.tiles.get(tile).is_some_and(|action| matches!(action.kind, crate::actions::Kind::Note)) {
-                    let ids: Vec<ItemId> = items.into_iter().filter(|item| !item.note()).map(|item| item.id).collect();
-                    if !ids.is_empty() {
-                        self.create_note_with(ids, None, cx);
-                    }
-                } else if let Some(payload) = Payload::of(&items) {
+                    self.note_from_items(grab.items, cx);
+                } else if let Some(payload) = Payload::of(&grab.export) {
                     self.perform(tile, payload, cx);
                 }
             }
             Some(Target::Shelf) => {
-                let keys: HashSet<ItemId> = items.into_iter().map(|item| item.id).collect();
+                let only_notes = !grab.items.is_empty() && grab.items.iter().all(crate::store::Item::note);
+                let keys: HashSet<ItemId> = grab.items.into_iter().map(|item| item.id).collect();
                 let workspace = self.store.workspace();
                 if self.store.move_items_to(&keys, workspace) {
                     self.clear_search(cx);
-                    let only_notes = self.store.items().iter().filter(|item| keys.contains(&item.id)).all(|i| i.note());
                     let filter =
                         if only_notes && self.store.settings().separate_notes { Filter::Notes } else { Filter::All };
                     self.tabs.pick(filter);

@@ -65,8 +65,9 @@ check failed; automatic checks only write failures to the log. The version itsel
 - A panel that opened by itself hides right away when the drag ends and the cursor isn't over it. If you drop
   something on Traydex, the panel stays open as if you had opened it yourself. A panel opened manually (tray icon,
   shortcut, hotkey or hot corner) or left open after a drop hides when you click anywhere outside it, after the
-  button is released, so you can press outside and immediately drag something else into it. The pin in the title
-  bar turns auto-hide off in every case.
+  button is released, so you can press outside and immediately drag something else into it. Auto-hiding on focus
+  loss preserves open notes and work pages for when the panel reopens, and does not hide while a Phone Share server
+  is active. The pin in the title bar turns auto-hide off in every case.
 - By default the window sits in the top-left corner. Drag it by the title bar and resize it by any edge or corner.
   It snaps to screen edges and remembers its position and size between launches. Both can be reset in Settings; the
   default size is a 540 × 540 square.
@@ -425,6 +426,8 @@ If a tile file is corrupted, Traydex keeps a backup with the `.broken.json` suff
 | `qr` | — | Shows the dropped text or link (also a `.txt` file or a `.url` shortcut) as a large QR code; the image can be copied or put on the shelf |
 | `search` | `url` | Opens a web search in the browser. The query is the dropped text or link, or the names of files and folders (`_` and `.` become spaces). An image is searched by image: in Yandex Images or Bing for tiles of those engines, otherwise in Google Lens through a temporary page `%TEMP%\traydex-lens.html` that the browser submits to Lens itself |
 | `ytdlp` | — | Downloads a video from a link with yt-dlp (needs yt-dlp, ffmpeg and Deno, about 250 MB, downloaded on first use) |
+| `note` | — | Creates a new note with the dropped files attached (or dropped text as its body) |
+| `strip_metadata` | — | Creates `name-clean.<ext>` copies of JPEG, PNG and WebP images with EXIF, GPS, XMP and comments removed; re-encodes only when EXIF orientation must be applied to pixels |
 
 Every tile has a `name`. Uploads go through the system `curl.exe`, which ships with Windows 10 1803 and newer. An
 Imgur Client-ID is issued after registering an app at api.imgur.com; the link is in the tile settings. A free

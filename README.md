@@ -188,7 +188,7 @@ remove yourself doesn't come back.
 | Folder | Moves or copies files to a chosen folder |
 | ZIP archive, Extract | Packs files into a ZIP; extracts ZIP, 7z, RAR, TAR and other archives |
 | To JPEG, To PNG, Compress photos | Converts images or makes a smaller copy (MozJPEG or WebP) |
-| Strip metadata | Removes EXIF, GPS and camera info from JPEG, PNG and WebP without quality loss |
+| Strip metadata | Removes EXIF, GPS and camera info from JPEG, PNG and WebP (lossless unless EXIF orientation requires rotating pixels) |
 | To PDF | Joins images and text files into one PDF |
 | To note | Creates a new note with the dropped files attached |
 | Recognize text | Extracts text from screenshots, photos and scanned PDFs |

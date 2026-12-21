@@ -103,6 +103,7 @@ pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item 
         named: false,
         pinned: false,
         updated: None,
+        ephemeral: false,
     }
 }
 

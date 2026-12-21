@@ -7,6 +7,8 @@ use std::time::Duration;
 
 const TYPING_PAUSE: Duration = Duration::from_millis(500);
 
+type SavedHook = Box<dyn FnOnce(&mut Shelf, &mut Context<Shelf>)>;
+
 #[derive(Default)]
 pub(super) struct Saving {
     writing: bool,
@@ -14,6 +16,7 @@ pub(super) struct Saving {
     later: Option<Task<()>>,
     quitting: bool,
     then: Option<Command>,
+    waiters: Vec<SavedHook>,
 }
 
 impl Saving {
@@ -38,6 +41,10 @@ impl Saving {
         self.writing = false;
         let queued = self.queued.take()?;
         self.submit(queued)
+    }
+
+    pub(super) fn clear_waiters(&mut self) {
+        self.waiters.clear();
     }
 }
 
@@ -72,6 +79,19 @@ impl Shelf {
     pub(super) fn flush_typing(&mut self, cx: &mut Context<Self>) {
         if self.saving.later.is_some() {
             self.save(cx);
+        }
+    }
+
+    pub(super) fn when_saved(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
+        self.flush_typing(cx);
+        if self.saving.busy() {
+            self.saving.waiters.push(Box::new(run));
+        } else {
+            run(self, cx);
         }
     }
 
@@ -128,8 +148,12 @@ impl Shelf {
                 }
                 if let Some(next) = shelf.saving.finished() {
                     shelf.write(next, cx);
-                } else if !shelf.saving.busy() && shelf.deleted.take_queued_undo() {
-                    shelf.undo_remove(cx);
+                } else if !shelf.saving.busy() {
+                    let waiters = std::mem::take(&mut shelf.saving.waiters);
+                    for run in waiters {
+                        run(shelf, cx);
+                    }
+                    shelf.drain_undo(cx);
                 }
                 shelf.leave_when_saved(cx);
             },

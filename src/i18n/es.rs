@@ -536,4 +536,6 @@ pub(super) static ES: Strings = Strings {
     job_metadata: "Quitando metadatos",
     metadata_needs: "Solo se pueden limpiar imágenes JPEG, PNG y WebP",
     metadata_clean: "No se encontraron metadatos",
+    undo_recycle_failed: "No se pudo restaurar de la Papelera: {}",
+    key_find: "Buscar",
 };

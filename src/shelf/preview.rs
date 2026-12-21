@@ -263,9 +263,10 @@ impl Shelf {
     pub fn open_previewed(&mut self, reveal: bool, cx: &mut Context<Self>) {
         if let Some(key) = self.previewed() {
             if self.note().is_some() {
-                self.flush_typing(cx);
+                self.when_saved(cx, move |shelf, cx| shelf.open(&key, reveal, cx));
+            } else {
+                self.open(&key, reveal, cx);
             }
-            self.open(&key, reveal, cx);
         }
     }
 

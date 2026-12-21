@@ -92,6 +92,9 @@ impl Shelf {
                     shelf.store.add_image(workspace, path.clone(), title);
                     if workspace == shelf.store.workspace() {
                         done(shelf, path, cx);
+                    } else {
+                        shelf.commit(cx);
+                        cx.notify();
                     }
                 }
                 Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
@@ -222,6 +225,10 @@ impl Shelf {
 
     pub fn open(&mut self, key: &ItemId, reveal: bool, cx: &mut Context<Self>) {
         if let Some(item) = self.store.item(key).cloned() {
+            if item.editable() && self.saving.busy() {
+                let key = key.clone();
+                return self.when_saved(cx, move |shelf, cx| shelf.open(&key, reveal, cx));
+            }
             self.after_update(move |desktop| if reveal { desktop.reveal(&item) } else { desktop.open(&item) }, cx);
         }
     }
@@ -410,13 +417,14 @@ impl Shelf {
         result
     }
 
-    fn grabbed(&self, key: &ItemId) -> Vec<Item> {
+    fn grabbed(&self, key: &ItemId) -> (Vec<Item>, Vec<Item>) {
         let items = if self.selection.contains(key) {
             self.selected_items()
         } else {
             self.store.items().iter().filter(|i| i.id == *key).cloned().collect()
         };
-        self.expand_attachments(items)
+        let export = self.expand_attachments(items.clone());
+        (items, export)
     }
 
     pub fn press(&mut self, key: &ItemId, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -429,12 +437,15 @@ impl Shelf {
             return self.open(key, false, cx);
         }
         self.selection.press();
-        self.session.press(self.grabbed(key), event.position);
+        let (items, export) = self.grabbed(key);
+        self.session.press_with_export(items, export, event.position);
     }
 
     pub fn press_all(&mut self, event: &MouseDownEvent) {
-        let items = self.visible_items().into_iter().filter(|item| self.catalog.exists(&item.id)).cloned().collect();
-        self.session.press(self.expand_attachments(items), event.position);
+        let items: Vec<Item> =
+            self.visible_items().into_iter().filter(|item| self.catalog.exists(&item.id)).cloned().collect();
+        let export = self.expand_attachments(items.clone());
+        self.session.press_with_export(items, export, event.position);
     }
 
     pub(super) fn step_hover(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -485,19 +496,20 @@ impl Shelf {
         if self.hover.moved() {
             cx.notify();
         }
-        let Some(items) = self.session.pull(event) else {
+        let Some(grab) = self.session.pull(event) else {
             return;
         };
-        if items.is_empty() {
+        if grab.export.is_empty() {
             return;
         }
-        if items.iter().any(Item::editable) {
+        if grab.export.iter().any(Item::editable) {
             self.flush_typing(cx);
         }
-        self.session.lend(items.clone());
+        let exported = grab.export.clone();
+        self.session.lend(grab);
         cx.notify();
         self.after_update_then(
-            move |desktop| desktop.drag(items),
+            move |desktop| desktop.drag(exported),
             |shelf, result, cx| {
                 if let Err(error) = result {
                     shelf.fail(error.to_string(), cx);

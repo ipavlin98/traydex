@@ -136,7 +136,7 @@ impl Data {
             bail!(tr().empty_contents);
         }
         for item in &items {
-            if item.path.exists() {
+            if item.ephemeral || item.path.exists() {
                 continue;
             }
             match &item.text {
@@ -176,6 +176,12 @@ impl Data {
             return Some(bytes.clone());
         }
         let bytes = if cf == CF_HDROP.0 {
+            for item in &self.items {
+                if item.ephemeral && !item.path.exists() {
+                    let text = item.text.as_deref()?;
+                    store::restore_note(&item.path, text).ok()?;
+                }
+            }
             hdrop(&self.items)
         } else if cf == CF_UNICODETEXT.0 {
             let text = self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n");

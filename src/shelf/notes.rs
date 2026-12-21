@@ -25,6 +25,7 @@ pub struct Note {
     pub attachments: ScrollHandle,
     pub(super) peeking: Option<Task<()>>,
     pub(super) spelling: Option<Task<()>>,
+    pub(super) spell_lookup: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,6 +36,7 @@ pub struct Picker {
 }
 
 pub struct SpellMenu {
+    pub version: usize,
     pub range: Range<usize>,
     pub word: String,
     pub bounds: Bounds<Pixels>,
@@ -49,11 +51,21 @@ pub struct NoteFind {
 }
 
 impl Shelf {
+    pub(crate) fn has_attachable_selection(&self) -> bool {
+        self.filter() != Filter::Notes
+            && self.store.items().iter().any(|item| self.selection.contains(&item.id) && !item.note())
+    }
+
     pub(crate) fn attachable_selection(&self) -> Vec<ItemId> {
         if self.filter() == Filter::Notes {
             return Vec::new();
         }
-        self.selected_items().into_iter().filter(|item| !item.note()).map(|item| item.id).collect()
+        self.store
+            .items()
+            .iter()
+            .filter(|item| self.selection.contains(&item.id) && !item.note())
+            .map(|item| item.id.clone())
+            .collect()
     }
 
     pub fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -122,6 +134,35 @@ impl Shelf {
         ids
     }
 
+    pub(super) fn note_from_items(&mut self, items: Vec<Item>, cx: &mut Context<Self>) {
+        let workspace = self.store.workspace();
+        let mut ids = Vec::new();
+        let mut texts = Vec::new();
+        for item in items.into_iter().filter(|item| !item.note()) {
+            if item.workspace == workspace {
+                if !ids.contains(&item.id) {
+                    ids.push(item.id);
+                }
+            } else if item.editable() {
+                if let Some(text) = item.shown_text() {
+                    texts.push(text.into_owned());
+                }
+            } else {
+                let path = item.path;
+                self.store.add_paths(vec![path.clone()]);
+                for id in self.ids_for_paths(&[path]) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+        }
+        let text = (!texts.is_empty()).then(|| texts.join("\n"));
+        if !ids.is_empty() || text.is_some() {
+            self.create_note_with(ids, text, cx);
+        }
+    }
+
     pub(super) fn note_from_payload(&mut self, payload: Payload, cx: &mut Context<Self>) {
         match payload {
             Payload::Paths(paths) => {
@@ -143,12 +184,25 @@ impl Shelf {
                     self.create_note_with(ids, None, cx);
                 }
             }
-            Payload::Image(data) => self.save_image(data, cx, |shelf, path, cx| {
-                let ids = shelf.ids_for_paths(&[path]);
-                if !ids.is_empty() {
-                    shelf.create_note_with(ids, None, cx);
-                }
-            }),
+            Payload::Image(data) => {
+                let start_page = self.page();
+                let start_preview = self.previewed();
+                let was_shown = self.shown(cx);
+                self.save_image(data, cx, move |shelf, path, cx| {
+                    let ids = shelf.ids_for_paths(&[path]);
+                    if ids.is_empty() {
+                        return;
+                    }
+                    let still_here = (!was_shown || shelf.shown(cx))
+                        && shelf.page() == start_page
+                        && shelf.previewed() == start_preview;
+                    if still_here {
+                        shelf.create_note_with(ids, None, cx);
+                    } else {
+                        shelf.build_note(ids, None, cx);
+                    }
+                });
+            }
             Payload::Text(text) => self.create_note_with(Vec::new(), Some(text), cx),
         }
     }
@@ -190,6 +244,7 @@ impl Shelf {
             attachments: ScrollHandle::new(),
             peeking: None,
             spelling: None,
+            spell_lookup: None,
             _subscriptions: subscriptions,
         })
     }
@@ -200,6 +255,7 @@ impl Shelf {
         };
         let had = note.picker.take().is_some() || note.peek.take().is_some() || note.spell.take().is_some();
         note.peeking = None;
+        note.spell_lookup = None;
         let area = note.area.clone();
         area.update(cx, |area, cx| {
             area.set_suggesting(false);
@@ -212,13 +268,17 @@ impl Shelf {
     }
 
     pub(crate) fn dismiss_spell_menu(&mut self, cx: &mut Context<Self>) {
-        if self.note_mut().and_then(|note| note.spell.take()).is_some() {
-            cx.notify();
+        if let Some(note) = self.note_mut() {
+            note.spell_lookup = None;
+            if note.spell.take().is_some() {
+                cx.notify();
+            }
         }
     }
 
     pub(super) fn open_spell_menu(
         &mut self,
+        version: usize,
         range: Range<usize>,
         word: String,
         bounds: Bounds<Pixels>,
@@ -231,31 +291,40 @@ impl Shelf {
             note.picker = None;
             note.peek = None;
             note.peeking = None;
+            note.spell = None;
+            note.spell_lookup = None;
         }
         let services = self.services.clone();
         let lookup = word.clone();
-        self.background(
+        let task = self.background_task(
             cx,
             move || Ok(services.spell_suggest(&lookup)),
             move |shelf, result, cx| {
                 let suggestions = result.unwrap_or_default();
-                if let Some(note) = shelf.note_mut().filter(|note| note.area == area) {
-                    note.spell = Some(SpellMenu { range, word, bounds, suggestions });
+                let valid = area.read(cx).matches_word(version, &range, &word);
+                if valid && let Some(note) = shelf.note_mut().filter(|note| note.area == area) {
+                    note.spell = Some(SpellMenu { version, range, word, bounds, suggestions });
                     cx.notify();
                 }
             },
         );
+        if let Some(note) = self.note_mut() {
+            note.spell_lookup = Some(task);
+        }
     }
 
     pub fn apply_spell(&mut self, replacement: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((area, range)) = self.note_mut().and_then(|note| {
+        let Some((area, spell)) = self.note_mut().and_then(|note| {
+            note.spell_lookup = None;
             let spell = note.spell.take()?;
-            Some((note.area.clone(), spell.range))
+            Some((note.area.clone(), spell))
         }) else {
             return;
         };
-        area.update(cx, |area, cx| area.replace_range(range, &replacement, cx));
-        area.update(cx, |input, cx| input.focus(window, cx));
+        area.update(cx, |area, cx| {
+            area.replace_word(spell.version, spell.range, &spell.word, &replacement, cx);
+            area.focus(window, cx);
+        });
         cx.notify();
     }
 
@@ -297,7 +366,7 @@ impl Shelf {
         let input = cx.new(|cx| TextInput::new(String::new(), tr().search_placeholder, false, cx).bare());
         let subscriptions = vec![
             cx.subscribe(&input, |shelf, _, _: &Changed, cx| {
-                shelf.guarded(cx, |shelf, cx| shelf.update_note_find(true, cx));
+                shelf.guarded(cx, |shelf, cx| shelf.update_note_find(true, true, cx));
             }),
             cx.subscribe(&input, |shelf, _, submitted: &Submitted, cx| {
                 let forward = !submitted.shift;
@@ -329,7 +398,7 @@ impl Shelf {
         self.note().and_then(|note| note.find.as_ref()).is_some_and(|find| find.input.read(cx).focused(window))
     }
 
-    fn update_note_find(&mut self, reset: bool, cx: &mut Context<Self>) {
+    fn update_note_find(&mut self, reset: bool, scroll: bool, cx: &mut Context<Self>) {
         let Some((area, query, current)) = self.note().and_then(|note| {
             let find = note.find.as_ref()?;
             let current = if reset { 0 } else { find.current };
@@ -337,7 +406,7 @@ impl Shelf {
         }) else {
             return;
         };
-        let count = area.update(cx, |area, cx| area.set_find(&query, current, cx));
+        let count = area.update(cx, |area, cx| area.set_find(&query, current, scroll, cx));
         if let Some(find) = self.note_mut().and_then(|note| note.find.as_mut()) {
             find.count = count;
             find.current = if count == 0 { 0 } else { current.min(count - 1) };
@@ -354,7 +423,7 @@ impl Shelf {
         }
         find.current =
             if forward { (find.current + 1) % find.count } else { (find.current + find.count - 1) % find.count };
-        self.update_note_find(false, cx);
+        self.update_note_find(false, true, cx);
     }
 
     fn note_changed(&mut self, area: Entity<TextArea>, cx: &mut Context<Self>) {
@@ -363,6 +432,7 @@ impl Shelf {
         };
         if let Some(note) = self.note_mut() {
             note.spell = None;
+            note.spell_lookup = None;
         }
         let before = self.title_of(&key);
         let text = area.read(cx).text();
@@ -375,7 +445,7 @@ impl Shelf {
         }
         self.note_edited(key, cx);
         self.refresh_mentions(cx);
-        self.update_note_find(false, cx);
+        self.update_note_find(false, false, cx);
         self.schedule_spellcheck(SPELL_DELAY, cx);
     }
 

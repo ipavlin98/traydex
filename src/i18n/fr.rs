@@ -536,4 +536,6 @@ pub(super) static FR: Strings = Strings {
     job_metadata: "Suppression des métadonnées",
     metadata_needs: "Seules les images JPEG, PNG et WebP peuvent être nettoyées",
     metadata_clean: "Aucune métadonnée trouvée",
+    undo_recycle_failed: "Impossible de restaurer depuis la Corbeille : {}",
+    key_find: "Rechercher",
 };

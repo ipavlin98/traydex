@@ -35,6 +35,7 @@ impl Store {
                 named: false,
                 pinned: false,
                 updated: None,
+                ephemeral: false,
             };
             self.items.insert(front + count, item);
             count += 1;
@@ -75,6 +76,7 @@ impl Store {
                 named: false,
                 pinned: false,
                 updated: Some(now_secs()),
+                ephemeral: false,
             },
         );
         self.touch(Unsaved::Now);
@@ -127,6 +129,9 @@ impl Store {
         }
         item.title = title;
         item.named = named;
+        if named && self.storage.owned(&item.path) && !self.edited.contains(key) {
+            self.edited.push(key.clone());
+        }
         self.touch(Unsaved::Soon);
         true
     }
@@ -143,6 +148,7 @@ impl Store {
             named: false,
             pinned: false,
             updated: None,
+            ephemeral: false,
         };
         self.items.insert(self.front(workspace, false), item);
         self.touch(Unsaved::Now);
@@ -196,12 +202,20 @@ impl Store {
     pub fn remove(&mut self, keys: &HashSet<ItemId>) -> Vec<(usize, Item)> {
         let mut gone = Vec::new();
         let mut kept = Vec::with_capacity(self.items.len());
-        for (index, item) in std::mem::take(&mut self.items).into_iter().enumerate() {
+        let mut group = None;
+        let mut slot = 0;
+        for item in std::mem::take(&mut self.items) {
+            let key = (item.workspace, item.pinned);
+            if group != Some(key) {
+                group = Some(key);
+                slot = 0;
+            }
             if keys.contains(&item.id) {
-                gone.push((index, item));
+                gone.push((slot, item));
             } else {
                 kept.push(item);
             }
+            slot += 1;
         }
         self.items = kept;
         if !gone.is_empty() {
@@ -212,9 +226,9 @@ impl Store {
     }
 
     pub fn restore_items(&mut self, mut entries: Vec<(usize, Item)>) -> usize {
-        entries.sort_by_key(|(index, _)| *index);
+        entries.sort_by_key(|(slot, item)| (item.workspace, !item.pinned, *slot));
         let mut count = 0;
-        for (index, mut item) in entries {
+        for (slot, mut item) in entries {
             if !self.workspaces().iter().any(|workspace| workspace.id() == item.workspace) {
                 continue;
             }
@@ -232,7 +246,9 @@ impl Store {
             if item.text.is_some() && item.managed && !self.edited.contains(&item.id) {
                 self.edited.push(item.id.clone());
             }
-            let at = index.min(self.items.len());
+            let start = self.front(item.workspace, item.pinned);
+            let end = self.group_end(item.workspace, item.pinned);
+            let at = (start + slot).min(end);
             self.items.insert(at, item);
             count += 1;
         }

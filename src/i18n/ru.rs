@@ -536,4 +536,6 @@ pub(super) static RU: Strings = Strings {
     job_metadata: "Очистка метаданных",
     metadata_needs: "Очистить метаданные можно только у JPEG, PNG и WebP",
     metadata_clean: "Метаданных не найдено",
+    undo_recycle_failed: "Не удалось вернуть из Корзины: {}",
+    key_find: "Поиск",
 };

@@ -9,6 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum Command {
     Toggle,
+    Find,
     Pin,
     Actions,
     Settings,
@@ -35,8 +36,9 @@ pub enum Scope {
 }
 
 impl Command {
-    pub const ALL: [Command; 18] = [
+    pub const ALL: [Command; 19] = [
         Command::Toggle,
+        Command::Find,
         Command::Pin,
         Command::Actions,
         Command::Settings,
@@ -59,6 +61,7 @@ impl Command {
     pub fn label(self) -> &'static str {
         match self {
             Command::Toggle => tr().key_toggle,
+            Command::Find => tr().key_find,
             Command::Pin => tr().key_pin,
             Command::Actions => tr().key_actions,
             Command::Settings => tr().key_settings,
@@ -98,6 +101,7 @@ impl Command {
         match self {
             Command::Toggle if profile.testing() => TEST_TOGGLE,
             Command::Toggle => Shortcut::ctrl(VK_SPACE).with_shift(),
+            Command::Find => Shortcut::ctrl(VK_F),
             Command::Pin => Shortcut::ctrl(VK_P),
             Command::Actions => Shortcut::ctrl(VK_K),
             Command::Settings => Shortcut::ctrl(VK_O),

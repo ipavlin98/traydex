@@ -56,8 +56,10 @@ pub struct TextArea {
     suggesting: bool,
     anchor: Option<Bounds<Pixels>>,
     find_query: String,
+    find_hits: Vec<Range<usize>>,
     find_current: Option<usize>,
     reveal_display: Option<usize>,
+    ctrl_held: bool,
 }
 
 impl EventEmitter<Changed> for TextArea {}
@@ -102,19 +104,33 @@ impl TextArea {
             suggesting: false,
             anchor: None,
             find_query: String::new(),
+            find_hits: Vec::new(),
             find_current: None,
             reveal_display: None,
+            ctrl_held: false,
         }
     }
 
-    pub fn replace_range(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
-        if range.start <= range.end
+    pub fn matches_word(&self, version: usize, range: &Range<usize>, expected: &str) -> bool {
+        self.text_version == version
+            && range.start <= range.end
             && range.end <= self.raw().len()
-            && self.raw().is_char_boundary(range.start)
-            && self.raw().is_char_boundary(range.end)
-        {
-            self.replace(range, text, Edit::Other, cx);
+            && self.raw().get(range.clone()) == Some(expected)
+    }
+
+    pub fn replace_word(
+        &mut self,
+        version: usize,
+        range: Range<usize>,
+        expected: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.matches_word(version, &range, expected) {
+            return false;
         }
+        self.replace(range, text, Edit::Other, cx);
+        true
     }
 
     pub fn text(&self) -> String {
@@ -249,6 +265,7 @@ impl TextArea {
         self.text_version += 1;
         self.goal = None;
         self.reveal = true;
+        self.refresh_find_hits();
         self.ask(cx);
         cx.emit(Changed);
         cx.notify();
@@ -411,7 +428,8 @@ impl TextArea {
             return cx.stop_propagation();
         }
         if event.modifiers.control
-            && let Some(url) = self.current().and_then(|layout| layout.url_at(event.position)).map(|u| u.url.clone())
+            && let Some(url) =
+                self.current().and_then(|layout| layout.url_at(event.position)).map(|u| u.url.to_string())
         {
             cx.emit(AreaEvent::Url(url));
             return cx.stop_propagation();
@@ -480,10 +498,8 @@ impl TextArea {
         let url_spans = rich::urls(display.text.as_ref(), &display.spans);
         let task_list = rich::tasks(&display);
         let runs = self.text_runs(&display, &url_spans, &task_list, &style, t);
-        let lines = window
-            .text_system()
-            .shape_text(display.text.clone(), font_size, &runs, Some(width), None)
-            .unwrap_or_default();
+        let shaped = rich::shape_text(&display, &task_list);
+        let lines = window.text_system().shape_text(shaped, font_size, &runs, Some(width), None).unwrap_or_default();
         let (rows, height) = stack(lines, line_height);
         let view = (bounds.size.height - design::scaled(PADDING_Y * 2., window)).max(line_height);
         let scale = window.scale_factor();
@@ -526,9 +542,8 @@ impl TextArea {
         let tasks = rich::place_tasks(&layout, origin, &task_list);
         layout.tasks = tasks.clone();
         layout.urls = rich::place_urls(&layout, origin, &url_spans);
-        let find_hits = rich::find_matches(&layout.display, &self.find_query);
         let mut find_rects = Vec::new();
-        for (index, range) in find_hits.iter().enumerate() {
+        for (index, range) in self.find_hits.iter().enumerate() {
             let current = self.find_current == Some(index);
             for rect in rich::range_bounds(&layout, origin, range) {
                 find_rects.push((rect, current));
@@ -592,6 +607,7 @@ impl Render for TextArea {
         let t = cx.try_global::<Theme>().copied().unwrap_or_else(|| Theme::system(window.appearance()));
         let focused = self.focus.is_focused(window);
         let selecting = self.selecting;
+        let link_cursor = self.ctrl_held || window.modifiers().control;
         let entity = cx.entity();
         let painter = entity.clone();
         div()
@@ -601,12 +617,26 @@ impl Render for TextArea {
             .cursor(CursorStyle::IBeam)
             .line_height(rem(LINE_HEIGHT))
             .on_key_down(cx.listener(Self::key))
+            .on_modifiers_changed(cx.listener(|area, event: &ModifiersChangedEvent, _, cx| {
+                if area.ctrl_held != event.modifiers.control {
+                    area.ctrl_held = event.modifiers.control;
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_mouse_down))
-            .on_mouse_move(cx.listener(|area, event: &MouseMoveEvent, _, cx| area.hover_at(event.position, cx)))
+            .on_mouse_move(cx.listener(|area, event: &MouseMoveEvent, _, cx| {
+                if area.ctrl_held != event.modifiers.control {
+                    area.ctrl_held = event.modifiers.control;
+                    cx.notify();
+                }
+                area.hover_at(event.position, cx);
+            }))
             .on_hover(cx.listener(|area, hovered: &bool, _, cx| {
                 if !*hovered {
+                    area.ctrl_held = false;
                     area.unhover(cx);
+                    cx.notify();
                 }
             }))
             .on_scroll_wheel(cx.listener(Self::scroll_by))
@@ -617,6 +647,7 @@ impl Render for TextArea {
                         let hitboxes: Vec<(Hitbox, CursorStyle)> = if selecting {
                             Vec::new()
                         } else {
+                            let urls = if link_cursor { frame.layout.urls.as_slice() } else { &[] };
                             frame
                                 .layout
                                 .chips
@@ -624,6 +655,7 @@ impl Render for TextArea {
                                 .map(|chip| (chip.bounds, CursorStyle::PointingHand))
                                 .chain(frame.layout.tasks.iter().map(|task| (task.bounds, CursorStyle::PointingHand)))
                                 .chain(frame.selections.iter().map(|rect| (*rect, CursorStyle::OpenHand)))
+                                .chain(urls.iter().map(|url| (url.bounds, CursorStyle::PointingHand)))
                                 .map(|(rect, style)| (window.insert_hitbox(rect, HitboxBehavior::Normal), style))
                                 .collect()
                         };

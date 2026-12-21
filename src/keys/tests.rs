@@ -29,6 +29,7 @@ fn shortcut(ctrl: bool, shift: bool, alt: bool, win: bool, key: VIRTUAL_KEY) -> 
 fn default_window_shortcuts_dispatch_their_commands() {
     let shortcuts = Shortcuts::default();
     let expected = [
+        ("ctrl-f", Command::Find),
         ("ctrl-p", Command::Pin),
         ("ctrl-k", Command::Actions),
         ("ctrl-o", Command::Settings),
@@ -183,6 +184,7 @@ fn setting_default_removes_customization() {
 #[test]
 fn owner_reports_conflicting_command() {
     let mut shortcuts = Shortcuts::default();
+    assert_eq!(shortcuts.owner(shortcut(true, false, false, false, VK_F)), Some(Command::Find));
     assert_eq!(shortcuts.owner(shortcut(true, false, false, false, VK_P)), Some(Command::Pin));
     assert_eq!(shortcuts.owner(Shortcut::plain(VK_BACK)), Some(Command::Remove));
     assert_eq!(shortcuts.owner(shortcut(true, false, true, false, VK_T)), None);

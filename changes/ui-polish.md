@@ -1,4 +1,4 @@
-patch
+minor
 - Fixed `Ctrl+A/C/X/V/Z/Y`, `Alt+J/K` and letter shortcuts on non-Latin keyboard layouts (such as Russian).
 - Fixed attaching files to an open note by dragging and dropping or pasting with `Ctrl+V`, refreshed copied mention
   chips immediately across notes, and protected cards linked in separate notes when clearing the shelf.

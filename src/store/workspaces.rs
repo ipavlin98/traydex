@@ -112,6 +112,10 @@ impl Store {
         self.items.partition_point(|item| (item.workspace, !item.pinned) < (id, !pinned))
     }
 
+    pub(super) fn group_end(&self, id: WorkspaceId, pinned: bool) -> usize {
+        if pinned { self.front(id, false) } else { self.items.partition_point(|item| item.workspace <= id) }
+    }
+
     pub fn items_in(&self, id: WorkspaceId) -> &[Item] {
         let end = self.items.partition_point(|item| item.workspace <= id);
         self.items.get(self.front(id, true)..end).unwrap_or_default()
@@ -224,6 +228,29 @@ impl Store {
         {
             return false;
         }
+        let mut effective: HashSet<ItemId> = self
+            .items
+            .iter()
+            .filter(|item| keys.contains(&item.id) && item.workspace != target)
+            .map(|item| item.id.clone())
+            .collect();
+        let attached: Vec<(WorkspaceId, ItemId)> = self
+            .items
+            .iter()
+            .filter(|item| effective.contains(&item.id) && item.note())
+            .flat_map(|note| note.attachment_ids().into_iter().map(move |id| (note.workspace, id)))
+            .collect();
+        for (workspace, id) in attached {
+            if self.items.iter().any(|item| item.id == id && item.workspace == workspace && !item.note()) {
+                effective.insert(id);
+            }
+        }
+        let cited_by_staying: HashSet<ItemId> = self
+            .items
+            .iter()
+            .filter(|item| item.note() && !effective.contains(&item.id))
+            .flat_map(Item::attachment_ids)
+            .collect();
         let existing: HashMap<_, _> = self
             .items_in(target)
             .iter()
@@ -232,18 +259,32 @@ impl Store {
             .collect();
         let mut aliases = HashMap::<ItemId, ItemId>::new();
         let mut pinned = HashSet::new();
-        for item in
-            self.items.iter().filter(|item| keys.contains(&item.id) && item.workspace != target && !item.editable())
-        {
-            let Some(kept) = existing.get(&item.path) else { continue };
-            if item.pinned {
-                pinned.insert(kept.clone());
+        let mut dropped = HashSet::new();
+        let mut cloned = Vec::new();
+        let mut keep_source = HashSet::new();
+        for item in self.items.iter().filter(|item| effective.contains(&item.id) && !item.editable()) {
+            let shared = cited_by_staying.contains(&item.id);
+            let direct = keys.contains(&item.id);
+            if let Some(kept) = existing.get(&item.path) {
+                if direct && item.pinned {
+                    pinned.insert(kept.clone());
+                }
+                aliases.insert(item.id.clone(), kept.clone());
+                if shared {
+                    keep_source.insert(item.id.clone());
+                } else {
+                    dropped.insert(item.id.clone());
+                }
+            } else if shared {
+                let fresh = ItemId::new();
+                aliases.insert(item.id.clone(), fresh.clone());
+                keep_source.insert(item.id.clone());
+                cloned.push(Item { id: fresh, workspace: target, pinned: direct && item.pinned, ..item.clone() });
             }
-            aliases.insert(item.id.clone(), kept.clone());
         }
-        self.items.retain(|item| !aliases.contains_key(&item.id));
+        self.items.retain(|item| !dropped.contains(&item.id));
         let (mut moved, mut rest): (Vec<_>, Vec<_>) =
-            self.items.drain(..).partition(|item| keys.contains(&item.id) && item.workspace != target);
+            self.items.drain(..).partition(|item| effective.contains(&item.id) && !keep_source.contains(&item.id));
         for item in &mut rest {
             item.pinned |= pinned.contains(&item.id);
         }
@@ -253,6 +294,7 @@ impl Store {
                 self.rewrite_mentions(item, &aliases);
             }
         }
+        moved.extend(cloned);
         moved.extend(rest);
         self.items = moved;
         self.sort_items();

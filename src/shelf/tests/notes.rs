@@ -358,7 +358,9 @@ fn spell_menu_replaces_word_and_adds_to_dictionary(cx: &mut TestAppContext) {
     let id = h.ids().remove(0);
     h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
     let bounds = gpui::Bounds::new(point(px(20.), px(20.)), size(px(1.), px(16.)));
-    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."превет".len(), "превет".into(), bounds, cx));
+    let area = h.note_area();
+    let version = h.cx.update(|_, cx| area.read(cx).spell_snapshot().0);
+    h.act(|shelf, _, cx| shelf.open_spell_menu(version, 0.."превет".len(), "превет".into(), bounds, cx));
     h.settle();
     h.render();
     let menu = h.cx.debug_bounds("spell-menu").expect("spell-menu");
@@ -367,13 +369,16 @@ fn spell_menu_replaces_word_and_adds_to_dictionary(cx: &mut TestAppContext) {
     h.render();
     assert!(h.cx.debug_bounds("spell-menu").is_none(), "clicking outside closes the spell menu");
 
-    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."превет".len(), "превет".into(), bounds, cx));
+    h.act(|shelf, _, cx| shelf.open_spell_menu(version, 0.."превет".len(), "превет".into(), bounds, cx));
     h.settle();
     h.render();
     assert!(h.cx.debug_bounds("spell-menu").is_some());
     click(&mut h, "spell-pick:0");
     assert_eq!(h.read(|shelf| shelf.store.item(&id).and_then(|i| i.text.clone())).as_deref(), Some("привет мир"));
-    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."привет".len(), "Traydex".into(), bounds, cx));
+    h.cx.simulate_input(" Traydex");
+    let (version, text) = h.cx.update(|_, cx| area.read(cx).spell_snapshot());
+    let start = text.find("Traydex").expect("word");
+    h.act(|shelf, _, cx| shelf.open_spell_menu(version, start..start + "Traydex".len(), "Traydex".into(), bounds, cx));
     h.settle();
     h.render();
     click(&mut h, "spell-add");
@@ -493,4 +498,109 @@ fn dragging_selected_text_in_note_starts_drag_and_clicking_collapses_selection(c
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Drag(_))), "plain click does not drag");
     let range = area.update_in(h.cx, |area, window, cx| area.selected_text_range(false, window, cx)).expect("sel");
     assert!(range.range.is_empty(), "plain click inside selection collapses it");
+}
+
+#[gpui::test]
+fn stale_spell_suggestions_do_not_overwrite_edited_text(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let note = store.add_note();
+        store.edit_text(&note, "helo friends");
+    });
+    h.fake.state().suggestions.insert("helo".into(), vec!["hello".into()]);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    let area = h.note_area();
+    let (version, _) = h.cx.update(|_, cx| area.read(cx).spell_snapshot());
+    h.pending(|shelf, _, cx| {
+        shelf.open_spell_menu(version, 0..4, "helo".into(), gpui::Bounds::default(), cx);
+        area.update(cx, |area, cx| {
+            area.place_cursor(0, cx);
+            area.insert_text("Dear ", cx);
+        });
+    });
+    h.settle();
+    assert!(h.read(|shelf| shelf.note().and_then(|n| n.spell.as_ref()).is_none()), "stale spell menu is dropped");
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), "Dear helo friends");
+}
+
+#[gpui::test]
+fn async_image_attach_and_to_note_do_not_hijack_another_note_or_hidden_window(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let a = store.add_note();
+        store.edit_text(&a, "Note A");
+        let b = store.add_note();
+        store.edit_text(&b, "Note B");
+    });
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let ids = h.ids();
+    let (note_b, note_a) = (ids[0].clone(), ids[1].clone());
+    h.act(|shelf, window, cx| shelf.show_preview(note_a.clone(), window, cx));
+    h.pending(|shelf, window, cx| {
+        shelf.take_drop(Payload::Image(store::ImageData::Png(png(2, 2))), cx);
+        shelf.show_preview(note_b.clone(), window, cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|shelf| shelf.store.item(&note_b).expect("B").attachment_ids().len()), 0);
+    assert_eq!(h.read(|shelf| shelf.store.item(&note_a).expect("A").attachment_ids().len()), 0);
+
+    h.keys("escape");
+    let tile = h.act(|shelf, _, cx| shelf.add_action(Action::new(actions::Kind::Note), cx)).expect("tile");
+    h.pending(|shelf, _, cx| {
+        shelf.perform(tile, Payload::Image(store::ImageData::Png(png(2, 2))), cx);
+        shelf.hide("user hid window", cx);
+    });
+    h.settle();
+    assert!(!h.read_cx(|shelf, cx| shelf.shown(cx)), "late To note image must not reopen hidden window");
+}
+
+#[gpui::test]
+fn escape_closes_empty_mention_menu_ctrl_f_works_in_title_and_attach_skips_notes(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let other = store.add_note();
+        store.edit_text(&other, "Other note");
+        store.save().expect("save");
+    });
+    let other_path = h.read(|shelf| shelf.store.items()[0].path.clone());
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.cx.simulate_input("@zzzxyzqq");
+    h.settle();
+    assert!(h.read(|shelf| shelf.note().and_then(|n| n.picker.as_ref()).is_some()));
+    h.keys("escape");
+    assert_eq!(h.previewed(), Some(note.clone()), "Esc dismisses empty mention menu without leaving note");
+    assert!(h.read(|shelf| shelf.note().and_then(|n| n.picker.as_ref()).is_none()));
+
+    h.keys("f2");
+    h.keys("ctrl-f");
+    assert!(h.read(|shelf| shelf.note().and_then(|n| n.find.as_ref()).is_some()), "Ctrl+F opens find from title");
+    h.keys("escape");
+
+    h.fake.state().picked_files.push_back(Ok(vec![other_path]));
+    h.act(|shelf, _, cx| shelf.attach_files(cx));
+    h.settle();
+    assert!(h.read(|shelf| shelf.store.item(&note).expect("note").attachment_ids().is_empty()));
+}
+
+#[gpui::test]
+fn titled_only_note_creates_file_and_open_previewed_waits_for_save(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    let path = h.read(|shelf| shelf.store.item(&note).expect("note").path.clone());
+    h.keys("f2");
+    h.cx.simulate_input("Only title");
+    h.keys("escape");
+    h.keys("escape");
+    h.settle();
+    assert!(path.exists(), "renaming an empty note ensures its .txt file is written");
+
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    h.act(|shelf, window, cx| shelf.show_preview(note.clone(), window, cx));
+    h.cx.simulate_input("Fresh body");
+    h.fake.take_calls();
+    h.act(|shelf, _, cx| shelf.open_previewed(false, cx));
+    h.settle();
+    assert_eq!(std::fs::read_to_string(&path).expect("saved"), "Fresh body");
+    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Open(id) if *id == note)));
 }

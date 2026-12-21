@@ -959,3 +959,131 @@ fn ctrl_z_restores_recycled_managed_file_from_the_recycle_bin(cx: &mut TestAppCo
     assert!(path.exists(), "the recycled file is restored on disk");
     assert_eq!(h.titles(), ["скриншот.png"]);
 }
+
+#[gpui::test]
+fn ctrl_z_preserves_workspace_and_pin_boundaries_after_changes_elsewhere(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.settings_mut().recycle = true;
+        let a = kept(store, "a.png");
+        store.add_paths(vec![a]);
+        let work = store.create_workspace("Work").expect("work");
+        store.select_workspace(work);
+        store.add_paths(vec![sandbox.file("b.txt", "b")]);
+        store.save().expect("save");
+    });
+    let work = h.read(|shelf| shelf.store.workspace());
+    let b_id = h.id_of("b.txt");
+    h.act(|shelf, _, cx| shelf.remove(&b_id, cx));
+    h.settle();
+
+    let a2 = h.sandbox.file("a2.txt", "a2");
+    h.act(|shelf, window, cx| {
+        shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx);
+        shelf.store.add_paths(vec![a2]);
+        shelf.items_changed(cx);
+        shelf.switch_workspace(work, window, cx);
+    });
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["b.txt"], "only the Work card is shown in Work");
+    h.keys("ctrl-delete enter");
+    h.settle();
+    assert!(h.titles().is_empty());
+    let main_titles: Vec<String> =
+        h.saved().items_in(crate::store::WorkspaceId::MAIN).iter().map(|i| i.title.clone()).collect();
+    assert_eq!(main_titles, ["a2.txt", "a.png"], "clearing Work must never touch Main items");
+
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let a2_id = h.id_of("a2.txt");
+    let a_id = h.id_of("a.png");
+    h.act(|shelf, _, cx| shelf.remove(&a2_id, cx));
+    h.settle();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&a_id, cx));
+    h.settle();
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.png", "a2.txt"], "unpinned restored item stays after pinned items");
+}
+
+#[gpui::test]
+fn queued_ctrl_z_keeps_original_workspace_and_note_file_and_reports_unrecycle_failures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.settings_mut().recycle = true;
+        let first = kept(store, "first.png");
+        store.add_paths(vec![first, sandbox.file("second.txt", "2")]);
+        let work = store.create_workspace("Work").expect("work");
+        store.select_workspace(work);
+        store.add_paths(vec![sandbox.file("other.txt", "other")]);
+        store.save().expect("save");
+    });
+    let work = h.read(|shelf| shelf.store.workspace());
+    let other_id = h.id_of("other.txt");
+    h.act(|shelf, _, cx| shelf.remove(&other_id, cx));
+    h.settle();
+
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let first_id = h.id_of("first.png");
+    let second_id = h.id_of("second.txt");
+    h.pending(|shelf, window, cx| {
+        shelf.remove(&second_id, cx);
+        shelf.remove(&first_id, cx);
+        shelf.undo_remove(cx);
+        shelf.undo_remove(cx);
+        shelf.switch_workspace(work, window, cx);
+    });
+    h.settle();
+    assert!(h.titles().is_empty(), "Work must not undo its own removal when Ctrl+Z was pressed in Main");
+    let main_titles: Vec<String> =
+        h.saved().items_in(crate::store::WorkspaceId::MAIN).iter().map(|i| i.title.clone()).collect();
+    assert_eq!(main_titles, ["first.png", "second.txt"], "both queued Ctrl+Z batches restored in Main");
+
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note_id = h.previewed().expect("note");
+    h.cx.simulate_input("body");
+    h.keys("escape");
+    h.settle();
+    let note_path = h.read(|shelf| shelf.store.item(&note_id).expect("note").path.clone());
+    h.configure(|s| s.recycle = false);
+    h.pending(|shelf, _, cx| {
+        shelf.drop_items(&std::collections::HashSet::from([note_id.clone()]), cx);
+        shelf.undo_remove(cx);
+    });
+    h.settle();
+    assert!(note_path.exists(), "rapid delete + Ctrl+Z of a note must not lose its .txt file");
+    assert_eq!(std::fs::read_to_string(&note_path).expect("note"), "body");
+
+    h.configure(|s| s.recycle = true);
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let first_id = h.id_of("first.png");
+    let first_path = h.read(|shelf| shelf.store.item(&first_id).expect("first").path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&first_id, cx));
+    h.settle();
+    let saved_bytes = h.fake.state().recycled_files.remove(&first_path).expect("recycled");
+    h.keys("ctrl-z");
+    h.settle();
+    assert!(h.alert().is_some_and(|alert| alert.contains("first.png")), "missing Recycle Bin file shows alert");
+    h.fake.state().recycled_files.insert(first_path.clone(), saved_bytes);
+    h.keys("ctrl-z");
+    h.settle();
+    assert!(first_path.exists(), "retry Ctrl+Z restores the failed batch once the file is available");
+}
+
+#[gpui::test]
+fn ctrl_z_unrecycle_does_not_auto_hide_an_unpinned_window(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let path = kept(store, "file.png");
+        store.settings_mut().recycle = true;
+        store.settings_mut().pinned = false;
+        store.add_paths(vec![path]);
+    });
+    let id = h.ids().remove(0);
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    h.settle();
+    h.pending(|shelf, _, cx| {
+        shelf.undo_remove(cx);
+        shelf.dismiss(false, cx);
+    });
+    h.settle();
+    assert!(h.read_cx(|shelf, cx| shelf.shown(cx)), "focus loss during unrecycle must not hide Traydex");
+    assert_eq!(h.titles(), ["file.png"]);
+}

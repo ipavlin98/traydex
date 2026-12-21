@@ -202,6 +202,9 @@ fn invoke_undelete(item: &IShellItem) -> windows::core::Result<()> {
 }
 
 fn restore_recycled(data_path: &Path, info_path: &Path, original: &Path) -> std::io::Result<()> {
+    if original.exists() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "destination already exists"));
+    }
     if let Some(parent) = original.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -212,52 +215,95 @@ fn restore_recycled(data_path: &Path, info_path: &Path, original: &Path) -> std:
 
 pub fn unrecycle(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     let fold = |path: &Path| path.to_string_lossy().to_lowercase();
-    let wanted: HashMap<String, &PathBuf> =
-        paths.iter().filter(|path| !path.exists()).map(|path| (fold(path), path)).collect();
-    if !wanted.is_empty() {
-        let bin: IShellItem = unsafe { SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) }?;
-        let entries: IEnumShellItems = unsafe { bin.BindToHandler(None, &BHID_EnumItems) }?;
-        let mut matches: HashMap<String, (u64, PathBuf, PathBuf, PathBuf, IShellItem)> = HashMap::new();
-        loop {
-            let mut batch: [Option<IShellItem>; 1] = [None];
-            let mut fetched = 0u32;
-            if unsafe { entries.Next(&mut batch, Some(&mut fetched)) }.is_err() || fetched == 0 {
-                break;
-            }
-            let [Some(item)] = batch else {
-                continue;
-            };
-            let Ok(raw_path) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else {
-                continue;
-            };
-            let Some(data_path) = (unsafe { take(raw_path) }).map(PathBuf::from) else {
-                continue;
-            };
-            let Some(info_path) = recycle_info_path(&data_path) else {
-                continue;
-            };
-            let Some((deleted, original)) = fs::read(&info_path).ok().and_then(|b| parse_recycle_info(&b)) else {
-                continue;
-            };
-            let key = fold(&original);
-            if !wanted.contains_key(&key) {
-                continue;
-            }
-            let replace = matches.get(&key).is_none_or(|(prev, ..)| deleted >= *prev);
-            if replace {
-                matches.insert(key, (deleted, data_path, info_path, original, item));
-            }
+    let wanted: HashMap<String, &PathBuf> = paths.iter().map(|path| (fold(path), path)).collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bin: IShellItem = unsafe { SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) }?;
+    let entries: IEnumShellItems = unsafe { bin.BindToHandler(None, &BHID_EnumItems) }?;
+    let mut matches: HashMap<String, (u64, PathBuf, PathBuf, PathBuf, IShellItem)> = HashMap::new();
+    loop {
+        let mut batch: [Option<IShellItem>; 1] = [None];
+        let mut fetched = 0u32;
+        if unsafe { entries.Next(&mut batch, Some(&mut fetched)) }.is_err() || fetched == 0 {
+            break;
         }
-        for (_, (_, data_path, info_path, original, item)) in matches {
-            if restore_recycled(&data_path, &info_path, &original).is_ok() {
+        let [Some(item)] = batch else {
+            continue;
+        };
+        let Ok(raw_path) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else {
+            continue;
+        };
+        let Some(data_path) = (unsafe { take(raw_path) }).map(PathBuf::from) else {
+            continue;
+        };
+        let Some(info_path) = recycle_info_path(&data_path) else {
+            continue;
+        };
+        let Some((deleted, original)) = fs::read(&info_path).ok().and_then(|b| parse_recycle_info(&b)) else {
+            continue;
+        };
+        let key = fold(&original);
+        if !wanted.contains_key(&key) {
+            continue;
+        }
+        let replace = matches.get(&key).is_none_or(|(prev, ..)| deleted >= *prev);
+        if replace {
+            matches.insert(key, (deleted, data_path, info_path, original, item));
+        }
+    }
+    let mut restored = Vec::new();
+    let mut last_error: Option<anyhow::Error> = None;
+    for path in paths {
+        let key = fold(path);
+        let Some((_, data_path, info_path, original, item)) = matches.remove(&key) else {
+            if path.exists() {
+                restored.push(path.clone());
+            }
+            continue;
+        };
+        if path.exists() {
+            log::warn!("Cannot restore {} from the Recycle Bin: destination already exists", path.display());
+            continue;
+        }
+        if let Some(parent) = original.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            log::warn!("Couldn't recreate folder for {}: {error}", original.display());
+            last_error = Some(error.into());
+            continue;
+        }
+        match restore_recycled(&data_path, &info_path, &original) {
+            Ok(()) if path.exists() => {
                 let wide = HSTRING::from(data_path.as_os_str());
                 unsafe { SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, Some(wide.as_ptr().cast()), None) };
-            } else if let Err(error) = invoke_undelete(&item) {
-                log::warn!("Couldn't restore an item from the Recycle Bin: {error}");
+                restored.push(path.clone());
+            }
+            Ok(()) => {
+                log::warn!("Restoring {} from the Recycle Bin left no file on disk", original.display());
+            }
+            Err(error) => {
+                log::warn!("Direct restore failed for {}, trying Shell undelete: {error}", original.display());
+                match invoke_undelete(&item) {
+                    Ok(()) if path.exists() => restored.push(path.clone()),
+                    Ok(()) => {
+                        log::warn!("Shell undelete left no file on disk for {}", original.display());
+                        last_error = Some(error.into());
+                    }
+                    Err(shell_error) => {
+                        log::warn!("Shell undelete failed for {}: {shell_error}", original.display());
+                        last_error = Some(shell_error.into());
+                    }
+                }
             }
         }
     }
-    Ok(paths.iter().filter(|path| path.exists()).cloned().collect())
+    if restored.is_empty()
+        && let Some(error) = last_error
+    {
+        return Err(error);
+    }
+    Ok(restored)
 }
 
 pub fn transfer(files: &[PathBuf], folder: &Path, copy: bool) -> anyhow::Result<()> {

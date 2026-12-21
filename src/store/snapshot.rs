@@ -1,8 +1,8 @@
-use super::{ItemId, Storage, restore_note};
+use super::{ItemId, Storage, restore_note, storage};
 use crate::system::Services;
 use anyhow::Result;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct Snapshot {
@@ -51,9 +51,12 @@ impl Snapshot {
         let mut notes: Vec<_> =
             self.notes.into_iter().filter(|(key, ..)| !newer.notes.iter().any(|(fresh, ..)| fresh == key)).collect();
         notes.extend(newer.notes);
-        let mut doomed = self.doomed;
+        let kept: Vec<&Path> = notes.iter().map(|(_, path, _)| path.as_path()).collect();
+        let mut doomed: Vec<_> =
+            self.doomed.into_iter().filter(|path| !kept.iter().any(|note| storage::related(note, path))).collect();
         doomed.extend(newer.doomed);
-        let mut binned = self.binned;
+        let mut binned: Vec<_> =
+            self.binned.into_iter().filter(|path| !kept.iter().any(|note| storage::related(note, path))).collect();
         binned.extend(newer.binned);
         let workspace_actions = newer.workspace_actions.or(self.workspace_actions);
         Snapshot { storage: newer.storage, shelf: newer.shelf, workspace_actions, notes, doomed, binned }

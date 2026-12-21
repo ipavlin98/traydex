@@ -47,6 +47,11 @@ impl WorkspaceDwell {
     }
 }
 
+pub(super) struct Grab {
+    pub(super) items: Vec<Item>,
+    pub(super) export: Vec<Item>,
+}
+
 #[derive(Default)]
 pub struct Session {
     dragging: bool,
@@ -55,8 +60,8 @@ pub struct Session {
     pointer: Option<Point<Pixels>>,
     over: Option<Target>,
     offer: Option<Offer>,
-    pressed: Option<(Vec<Item>, Point<Pixels>)>,
-    lent: Option<Vec<Item>>,
+    pressed: Option<(Grab, Point<Pixels>)>,
+    lent: Option<Grab>,
     automatic: bool,
     picking: bool,
     dismissed: Option<Instant>,
@@ -96,14 +101,18 @@ impl Session {
     }
 
     pub(super) fn press(&mut self, items: Vec<Item>, at: Point<Pixels>) {
-        self.pressed = Some((items, at));
+        self.pressed = Some((Grab { export: items.clone(), items }, at));
+    }
+
+    pub(super) fn press_with_export(&mut self, items: Vec<Item>, export: Vec<Item>, at: Point<Pixels>) {
+        self.pressed = Some((Grab { items, export }, at));
     }
 
     pub(super) fn release(&mut self) {
         self.pressed = None;
     }
 
-    pub(super) fn pull(&mut self, event: &MouseMoveEvent) -> Option<Vec<Item>> {
+    pub(super) fn pull(&mut self, event: &MouseMoveEvent) -> Option<Grab> {
         let (_, origin) = self.pressed.as_ref()?;
         if event.pressed_button != Some(MouseButton::Left) {
             self.pressed = None;
@@ -113,16 +122,16 @@ impl Session {
         if delta.x.abs() + delta.y.abs() < DRAG_THRESHOLD {
             return None;
         }
-        self.pressed.take().map(|(items, _)| items)
+        self.pressed.take().map(|(grab, _)| grab)
     }
 
-    pub(super) fn lend(&mut self, items: Vec<Item>) {
-        self.lent = Some(items);
+    pub(super) fn lend(&mut self, grab: Grab) {
+        self.lent = Some(grab);
     }
 
-    pub(super) fn returned(&mut self) -> Vec<Item> {
+    pub(super) fn returned(&mut self) -> Option<Grab> {
         self.offer = None;
-        self.lent.take().unwrap_or_default()
+        self.lent.take()
     }
 
     pub(super) fn lend_ended(&mut self) {
@@ -222,11 +231,11 @@ impl Session {
     }
 
     pub(super) fn lent_workspace(&self) -> Option<WorkspaceId> {
-        self.lent.as_ref()?.first().map(|item| item.workspace)
+        self.lent.as_ref()?.items.first().map(|item| item.workspace)
     }
 
     pub(super) fn lent_only_notes(&self) -> bool {
-        self.lent.as_ref().is_some_and(|items| !items.is_empty() && items.iter().all(Item::note))
+        self.lent.as_ref().is_some_and(|grab| !grab.items.is_empty() && grab.items.iter().all(Item::note))
     }
 
     pub(super) fn just_dismissed(&self, now: Instant) -> bool {
@@ -588,6 +597,7 @@ impl Shelf {
         if !self.shown(cx)
             || self.store.settings().pinned
             || self.session.picking
+            || self.deleted.restoring()
             || self.desktop.exporting()
             || self.share().is_some()
         {
@@ -622,6 +632,7 @@ impl Shelf {
 
     fn should_stay(&self) -> bool {
         self.session.picking
+            || self.deleted.restoring()
             || self.session.dragging
             || self.desktop.exporting()
             || self.desktop.buttons_down()

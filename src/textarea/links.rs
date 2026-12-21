@@ -152,6 +152,7 @@ impl TextArea {
         }
         self.looks = looks;
         self.version += 1;
+        self.refresh_find_hits();
         cx.notify();
     }
 

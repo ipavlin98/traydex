@@ -649,6 +649,8 @@ pub struct Strings {
     pub job_metadata: &'static str,
     pub metadata_needs: &'static str,
     pub metadata_clean: &'static str,
+    pub undo_recycle_failed: &'static str,
+    pub key_find: &'static str,
 }
 
 #[cfg(test)]

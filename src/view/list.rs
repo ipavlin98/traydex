@@ -186,7 +186,7 @@ impl Shelf {
     }
 
     pub(super) fn selection_bar(&self, t: Theme, spread: bool, cx: &mut Context<Self>) -> Div {
-        let attachable = !self.attachable_selection().is_empty();
+        let attachable = self.has_attachable_selection();
         div()
             .marked("selection-bar")
             .flex()
@@ -254,7 +254,7 @@ impl Shelf {
             })
             .collect();
         let selection = text_width(window, &fill(tr().selected, self.selection().len()));
-        let buttons = if self.attachable_selection().is_empty() { 3. } else { 4. };
+        let buttons = if self.has_attachable_selection() { 4. } else { 3. };
         let raster = Raster::of(window);
         selection_span(&tabs, selection, buttons, raster) <= raster.px(window.viewport_size().width.into())
     }
