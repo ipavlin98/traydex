@@ -33,7 +33,7 @@ const SWITCHES: [&str; 10] = [
     "check-updates-auto",
 ];
 const SEGMENTS: [&str; 2] = ["shake", "corner"];
-const CHIPS: [&str; 20] = [
+const CHIPS: [&str; 22] = [
     "add-folder",
     "add-run",
     "add-search",
@@ -54,6 +54,8 @@ const CHIPS: [&str; 20] = [
     "add-rename",
     "add-qr",
     "add-ytdlp",
+    "add-note",
+    "add-metadata",
 ];
 const SHARE_PARTS: [&str; 5] = ["share-code", "share-files", "share-url", "share-hint", "share-stop"];
 const QR_PARTS: [&str; 3] = ["qr-code", "qr-text", "qr-buttons"];
@@ -633,6 +635,9 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             if sides.iter().any(|side| side == "shelf-buttons") {
                 check.inside("new-note", "shelf-buttons", true);
             }
+            if sides.iter().any(|side| side == "selection-bar") {
+                check.inside("note-selected", "selection-bar", true);
+            }
             if check.find("tabs").is_some() {
                 check.in_window("tabs", true);
                 check.inside("tab-area", "tabs", true);
@@ -716,6 +721,10 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.all_in_window(&["preview-header", "preview-content", "preview-footer"], true);
             let title_mark = if matches!(scene, Scene::Note) {
                 check.inside("note", "preview-content", true);
+                for button in ["note-attach", "preview-open", "note-pin", "note-remove", "preview-close"] {
+                    check.inside(button, "preview-header", true);
+                }
+                check.apart(&["note-title", "note-attach", "preview-open", "note-pin", "note-remove", "preview-close"]);
                 "note-title"
             } else {
                 check.inside("preview-close", "preview-header", true);

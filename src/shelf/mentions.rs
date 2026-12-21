@@ -27,7 +27,29 @@ impl Shelf {
                     self.session.press(vec![item], *position);
                 }
             }
-            AreaEvent::Paste => self.paste_then(cx, Self::attach),
+            AreaEvent::PressSelection { text, ids, only_chips, position } => {
+                let items = if *only_chips {
+                    ids.iter()
+                        .filter_map(|id| self.store.item(id).filter(|_| self.catalog.exists(id)).cloned())
+                        .collect()
+                } else if !text.is_empty() {
+                    vec![Item::snippet(self.store.storage(), text.clone())]
+                } else {
+                    Vec::new()
+                };
+                if !items.is_empty() {
+                    self.session.press(items, *position);
+                }
+            }
+            AreaEvent::Paste => {
+                let target = self.note_target();
+                self.paste_then(cx, move |shelf, payload, cx| shelf.attach_to(target, payload, cx));
+            }
+            AreaEvent::Url(url) => self.open_link(url.clone()),
+            AreaEvent::Spell { version, range, word, bounds } => {
+                self.open_spell_menu(*version, range.clone(), word.clone(), *bounds, cx)
+            }
+            AreaEvent::Find => self.open_note_find(window, cx),
         }
     }
 
@@ -51,7 +73,8 @@ impl Shelf {
     }
 
     fn mention_hits(&self, query: &str) -> Vec<ItemId> {
-        let candidates = self.store.items().iter().filter(|item| !item.note());
+        let current = self.previewed();
+        let candidates = self.store.items().iter().filter(|item| !item.note() && current.as_ref() != Some(&item.id));
         let Some(query) = Query::parse(query) else {
             return candidates.map(|item| item.id.clone()).collect();
         };
@@ -72,9 +95,9 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        let open = picker.is_some();
+        let active = picker.as_ref().is_some_and(|picker| !picker.hits.is_empty());
         note.picker = picker;
-        note.area.update(cx, |area, _| area.set_suggesting(open));
+        note.area.update(cx, |area, _| area.set_suggesting(active));
         self.sync_animations(cx);
         cx.notify();
     }
@@ -221,45 +244,112 @@ impl Shelf {
         cx.notify();
     }
 
+    pub fn open_attachment(&mut self, id: &ItemId, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if reveal {
+            self.show_on_shelf(id, cx);
+        } else {
+            self.open_mention(id, window, cx);
+        }
+    }
+
+    pub fn press_attachment(&mut self, id: &ItemId, position: Point<Pixels>) {
+        if let Some(item) = self.store.item(id).filter(|_| self.catalog.exists(id)).cloned() {
+            self.session.press(vec![item], position);
+        }
+    }
+
+    pub fn press_all_attachments(&mut self, position: Point<Pixels>) {
+        let Some(key) = self.previewed() else {
+            return;
+        };
+        let Some(note) = self.store.item(&key) else {
+            return;
+        };
+        let items: Vec<Item> = note
+            .attachment_ids()
+            .into_iter()
+            .filter_map(|id| self.store.item(&id).filter(|_| self.catalog.exists(&id)).cloned())
+            .collect();
+        if !items.is_empty() {
+            self.session.press(items, position);
+        }
+    }
+
+    fn note_target(&self) -> Option<(ItemId, Entity<crate::textarea::TextArea>)> {
+        Some((self.previewed()?, self.note()?.area.clone()))
+    }
+
+    pub fn attach_files(&mut self, cx: &mut Context<Self>) {
+        let target = self.note_target();
+        let services = self.services.clone();
+        let title = tr().pick_files;
+        self.dialog(
+            cx,
+            move || services.pick_files(title).map(|paths| (!paths.is_empty()).then_some(paths)),
+            move |shelf, paths, cx| shelf.attach_to(target, Payload::Paths(paths), cx),
+        );
+    }
+
     pub(super) fn take_drop(&mut self, payload: Payload, cx: &mut Context<Self>) {
-        if self.note().is_some() {
-            return self.attach(payload, cx);
+        if let Some(target) = self.note_target() {
+            return self.attach_to(Some(target), payload, cx);
         }
         log::debug!("Drop goes to the shelf: {}", payload.describe());
         self.ingest(payload, cx);
     }
 
-    fn attach(&mut self, payload: Payload, cx: &mut Context<Self>) {
+    fn attach_to(
+        &mut self,
+        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
+        payload: Payload,
+        cx: &mut Context<Self>,
+    ) {
         log::debug!("Attaching to the note: {}", payload.describe());
         match payload {
             Payload::Paths(paths) => {
                 let paths = self.take_bundles(paths, cx);
                 if !paths.is_empty() {
                     self.store.add_paths(paths.clone());
-                    self.mention_paths(&paths, cx);
+                    self.mention_paths(target, &paths, cx);
                 }
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
                 self.store.adopt(stored);
-                self.mention_paths(&paths, cx);
+                self.mention_paths(target, &paths, cx);
             }
             Payload::Text(text) => {
-                if let Some(area) = self.note().map(|note| note.area.clone()) {
+                if let Some((key, area)) = target
+                    && self.page() == Page::Preview
+                    && self.previewed().as_ref() == Some(&key)
+                    && self.note().is_some_and(|note| note.area == area)
+                {
                     area.update(cx, |area, cx| area.insert_text(&text, cx));
                 }
             }
-            Payload::Image(data) => self.save_image(data, cx, |shelf, path, cx| shelf.mention_paths(&[path], cx)),
+            Payload::Image(data) => {
+                self.save_image(data, cx, move |shelf, path, cx| shelf.mention_paths(target, &[path], cx))
+            }
         }
     }
 
-    fn mention_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+    fn mention_paths(
+        &mut self,
+        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
+        paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
         let picks: Vec<(ItemId, String)> = paths
             .iter()
-            .filter_map(|path| self.store.items().iter().find(|item| item.path == *path))
+            .filter_map(|path| self.store.items().iter().find(|item| item.path == *path && !item.note()))
             .map(|item| (item.id.clone(), item.title.clone()))
             .collect();
-        if let Some(area) = self.note().map(|note| note.area.clone()).filter(|_| self.page() == Page::Preview) {
+        if !picks.is_empty()
+            && let Some((key, area)) = target
+            && self.page() == Page::Preview
+            && self.previewed().as_ref() == Some(&key)
+            && self.note().is_some_and(|note| note.area == area)
+        {
             area.update(cx, |area, cx| area.insert(&picks, cx));
         }
         self.items_changed(cx);

@@ -15,10 +15,12 @@ use windows::core::{PCWSTR, PWSTR};
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_LANGUAGES: usize = 6;
+const MAX_SUGGESTIONS: usize = 5;
 
-struct Request {
-    text: String,
-    reply: mpsc::Sender<Vec<Range<usize>>>,
+enum Request {
+    Check { text: String, reply: mpsc::Sender<Vec<Range<usize>>> },
+    Suggest { word: String, reply: mpsc::Sender<Vec<String>> },
+    Add { word: String, reply: mpsc::Sender<()> },
 }
 
 static WORKER: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
@@ -29,10 +31,33 @@ pub fn check(text: &str) -> Vec<Range<usize>> {
     }
     let sender = WORKER.get_or_init(start);
     let (reply, rx) = mpsc::channel();
-    if sender.send(Request { text: text.to_owned(), reply }).is_err() {
+    if sender.send(Request::Check { text: text.to_owned(), reply }).is_err() {
         return Vec::new();
     }
     rx.recv().unwrap_or_default()
+}
+
+pub fn suggest(word: &str) -> Vec<String> {
+    if word.trim().is_empty() || word.len() > 256 {
+        return Vec::new();
+    }
+    let sender = WORKER.get_or_init(start);
+    let (reply, rx) = mpsc::channel();
+    if sender.send(Request::Suggest { word: word.to_owned(), reply }).is_err() {
+        return Vec::new();
+    }
+    rx.recv().unwrap_or_default()
+}
+
+pub fn add(word: &str) {
+    if word.trim().is_empty() || word.len() > 256 {
+        return;
+    }
+    let sender = WORKER.get_or_init(start);
+    let (reply, rx) = mpsc::channel();
+    if sender.send(Request::Add { word: word.to_owned(), reply }).is_ok() {
+        let _ = rx.recv();
+    }
 }
 
 fn start() -> mpsc::Sender<Request> {
@@ -49,14 +74,25 @@ fn run(rx: mpsc::Receiver<Request>) {
         unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok();
     let mut cache = Cache::default();
     while let Ok(request) = rx.recv() {
-        let ranges = match &factory {
-            Some(factory) => {
-                cache.sync(factory);
-                cache.check(&request.text)
+        if let Some(factory) = &factory {
+            cache.sync(factory);
+        }
+        match request {
+            Request::Check { text, reply } => {
+                let ranges = if factory.is_some() { cache.check(&text) } else { Vec::new() };
+                let _ = reply.send(ranges);
             }
-            None => Vec::new(),
-        };
-        let _ = request.reply.send(ranges);
+            Request::Suggest { word, reply } => {
+                let suggestions = if factory.is_some() { cache.suggest(&word) } else { Vec::new() };
+                let _ = reply.send(suggestions);
+            }
+            Request::Add { word, reply } => {
+                if factory.is_some() {
+                    cache.add(&word);
+                }
+                let _ = reply.send(());
+            }
+        }
     }
     drop(cache);
     drop(factory);
@@ -107,6 +143,58 @@ impl Cache {
             .map(|checker| (checker.scripts.as_slice(), check_with(&checker.spell, &utf16)))
             .collect();
         merge_errors(text, &results)
+    }
+
+    fn suggest(&self, word: &str) -> Vec<String> {
+        let script = word_script(word);
+        let wide: Vec<u16> = word.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut found = Vec::new();
+        for checker in &self.checkers {
+            if let Some(script) = script
+                && !checker.scripts.contains(&script)
+            {
+                continue;
+            }
+            let Ok(list) = (unsafe { checker.spell.Suggest(PCWSTR::from_raw(wide.as_ptr())) }) else {
+                continue;
+            };
+            let mut slots = [PWSTR::null(); 8];
+            loop {
+                let mut fetched = 0u32;
+                let hr = unsafe { list.Next(&mut slots, Some(&mut fetched)) };
+                let count = (fetched as usize).min(slots.len());
+                for ptr in slots.iter_mut().take(count) {
+                    if !ptr.is_null() {
+                        if let Ok(text) = unsafe { ptr.to_string() }
+                            && !text.is_empty()
+                            && !found.iter().any(|seen: &String| seen == &text)
+                            && found.len() < MAX_SUGGESTIONS
+                        {
+                            found.push(text);
+                        }
+                        unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
+                        *ptr = PWSTR::null();
+                    }
+                }
+                if hr != S_OK || count == 0 || found.len() >= MAX_SUGGESTIONS {
+                    break;
+                }
+            }
+        }
+        found
+    }
+
+    fn add(&self, word: &str) {
+        let script = word_script(word);
+        let wide: Vec<u16> = word.encode_utf16().chain(std::iter::once(0)).collect();
+        for checker in &self.checkers {
+            if let Some(script) = script
+                && !checker.scripts.contains(&script)
+            {
+                continue;
+            }
+            let _ = unsafe { checker.spell.Add(PCWSTR::from_raw(wide.as_ptr())) };
+        }
     }
 }
 

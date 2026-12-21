@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 const OVERDRAW: f32 = 400.;
+const SCROLL_LINES: f32 = 3.;
+const ENTRY_STEP: f32 = 110.;
 
 pub struct Preview {
     pub key: ItemId,
@@ -66,7 +68,7 @@ impl Shelf {
         let blank = self
             .store
             .item(&preview.key)
-            .is_some_and(|item| item.text.as_deref().is_some_and(|text| text.trim().is_empty()));
+            .is_some_and(|item| !item.named && item.text.as_deref().is_some_and(|text| text.trim().is_empty()));
         if blank {
             self.store.remove(&HashSet::from([preview.key.clone()]));
             self.selection.remove(&preview.key);
@@ -84,6 +86,7 @@ impl Shelf {
             return;
         };
         let note = self.note_for(&item, window, cx);
+        let focus_note = item.note();
         self.show(
             Screen::Preview(Preview {
                 key: key.clone(),
@@ -99,6 +102,15 @@ impl Shelf {
             }),
             cx,
         );
+        if focus_note && let Some(area) = self.note().map(|note| note.area.clone()) {
+            area.update(cx, |area, cx| area.focus_end(window, cx));
+        }
+        if self.catalog.searching()
+            && let Some(area) = self.note().map(|note| note.area.clone())
+        {
+            let query = self.search.read(cx).text().to_owned();
+            area.update(cx, |area, cx| area.reveal_text(&query, cx));
+        }
         self.check_note_spelling(cx);
         let path = item.path.clone();
         let services = self.services.clone();
@@ -178,6 +190,51 @@ impl Shelf {
         );
     }
 
+    pub(super) fn scroll_preview(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(preview) = self.preview().filter(|preview| preview.note.is_none()) else {
+            return false;
+        };
+        let Some(content) = preview.loaded.as_ref().map(|loaded| &loaded.content) else {
+            return false;
+        };
+        match content {
+            Content::Text { lines, .. } if !lines.is_empty() => {
+                let line = px(crate::design::line::BODY * self.zoom());
+                let step = line * SCROLL_LINES;
+                let page = (preview.list.viewport_bounds().size.height - line).max(step);
+                match key {
+                    "up" => preview.list.scroll_by(-step),
+                    "down" => preview.list.scroll_by(step),
+                    "pageup" => preview.list.scroll_by(-page),
+                    "pagedown" => preview.list.scroll_by(page),
+                    "home" => preview.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) }),
+                    "end" => preview.list.scroll_to_end(),
+                    _ => return false,
+                }
+            }
+            Content::Entries(entries) if !entries.is_empty() => {
+                let handle = preview.grid.0.borrow().base_handle.clone();
+                let max = handle.max_offset().y.max(px(0.));
+                let current = (-handle.offset().y).clamp(px(0.), max);
+                let step = px(ENTRY_STEP * self.zoom());
+                let page = (handle.bounds().size.height - step * 0.5).max(step);
+                let target = match key {
+                    "up" => current - step,
+                    "down" => current + step,
+                    "pageup" => current - page,
+                    "pagedown" => current + page,
+                    "home" => px(0.),
+                    "end" => max,
+                    _ => return false,
+                };
+                handle.set_offset(point(px(0.), -target.clamp(px(0.), max)));
+            }
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
     pub fn step_preview(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.previewed() else {
             return;
@@ -189,7 +246,7 @@ impl Shelf {
             .and_then(|index| index.checked_add_signed(delta))
             .and_then(|index| order.get(index));
         if let Some(next) = next {
-            let back = self.preview().and_then(|preview| preview.back.clone());
+            let back = self.preview().and_then(|preview| preview.back.clone()).filter(|back| back.note != *next);
             self.show_preview(next.clone(), window, cx);
             if let Some(preview) = self.preview_mut() {
                 preview.back = back;
@@ -205,7 +262,11 @@ impl Shelf {
 
     pub fn open_previewed(&mut self, reveal: bool, cx: &mut Context<Self>) {
         if let Some(key) = self.previewed() {
-            self.open(&key, reveal, cx);
+            if self.note().is_some() {
+                self.when_saved(cx, move |shelf, cx| shelf.open(&key, reveal, cx));
+            } else {
+                self.open(&key, reveal, cx);
+            }
         }
     }
 
@@ -218,7 +279,7 @@ impl Shelf {
         }
     }
 
-    pub(super) fn remove_previewed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn remove_previewed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.previewed() else {
             return;
         };

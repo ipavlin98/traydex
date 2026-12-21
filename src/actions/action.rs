@@ -1,6 +1,6 @@
 use super::{
-    Custom, Destination, Fetch, OutputKind, Tool, base, compress, convert, normalized, ocr, offered, pdf, textual,
-    video,
+    Custom, Destination, Fetch, OutputKind, Tool, base, compress, convert, metadata, normalized, ocr, offered, pdf,
+    textual, video,
 };
 use crate::i18n::{Strings, fill, tr};
 use crate::store;
@@ -95,6 +95,8 @@ pub enum Kind {
     Rename,
     Qr,
     Ytdlp(Fetch),
+    Note,
+    StripMetadata,
     Custom(Custom),
     Cancel,
 }
@@ -208,6 +210,8 @@ pub enum Single {
     Rename,
     Qr,
     Ytdlp,
+    Note,
+    StripMetadata,
     Cancel,
 }
 
@@ -350,6 +354,10 @@ impl Kind {
                 .output(OutputKind::Files)
                 .tools(&[Tool::YtDlp, Tool::Ffmpeg, Tool::Deno])
                 .takes(Takes::Files(textual)),
+            Kind::Note => Spec::new("note", |s| s.verb_note, |s| s.job_note),
+            Kind::StripMetadata => Spec::new("shield", |s| s.verb_metadata, |s| s.job_metadata)
+                .output(OutputKind::Files)
+                .takes(Takes::Files(metadata::strippable)),
             Kind::Custom(custom) => Spec::new("puzzle", |s| s.verb_run, |s| s.job_plugin)
                 .output(if custom.routes_text() { OutputKind::Text } else { OutputKind::Native })
                 .titled(),
@@ -399,6 +407,8 @@ impl Action {
             Kind::Rename => tr().add_rename.into(),
             Kind::Qr => tr().add_qr.into(),
             Kind::Ytdlp(_) => tr().add_ytdlp.into(),
+            Kind::Note => tr().add_note.into(),
+            Kind::StripMetadata => tr().add_metadata.into(),
             Kind::Custom(custom) => custom.title(),
             Kind::Cancel => tr().drop_cancel.into(),
         }
@@ -457,7 +467,9 @@ impl Action {
             | Kind::Unpack
             | Kind::Rename
             | Kind::Qr
-            | Kind::Ytdlp(_) => return self.verb().into(),
+            | Kind::Ytdlp(_)
+            | Kind::Note
+            | Kind::StripMetadata => return self.verb().into(),
             Kind::Cancel => return tr().cancel_tile_note.into(),
         };
         format!("{} · {target}", self.verb())
@@ -495,6 +507,8 @@ impl Action {
             | Kind::Rename
             | Kind::Qr
             | Kind::Ytdlp(_)
+            | Kind::Note
+            | Kind::StripMetadata
             | Kind::Cancel => true,
         }
     }
@@ -544,6 +558,8 @@ impl Action {
             Kind::Rename => Slot::Single(Single::Rename),
             Kind::Qr => Slot::Single(Single::Qr),
             Kind::Ytdlp(_) => Slot::Single(Single::Ytdlp),
+            Kind::Note => Slot::Single(Single::Note),
+            Kind::StripMetadata => Slot::Single(Single::StripMetadata),
             Kind::Custom(custom) => Slot::Custom(custom.id.clone(), custom.instance),
             Kind::Cancel => Slot::Single(Single::Cancel),
         }
@@ -594,6 +610,8 @@ impl Action {
             | Kind::Unpack
             | Kind::Rename
             | Kind::Qr
+            | Kind::Note
+            | Kind::StripMetadata
             | Kind::Cancel => false,
         }
     }

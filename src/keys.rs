@@ -9,6 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum Command {
     Toggle,
+    Find,
     Pin,
     Actions,
     Settings,
@@ -24,6 +25,7 @@ pub enum Command {
     Mark,
     Stick,
     Remove,
+    Undo,
     Clear,
 }
 
@@ -34,8 +36,9 @@ pub enum Scope {
 }
 
 impl Command {
-    pub const ALL: [Command; 17] = [
+    pub const ALL: [Command; 19] = [
         Command::Toggle,
+        Command::Find,
         Command::Pin,
         Command::Actions,
         Command::Settings,
@@ -51,12 +54,14 @@ impl Command {
         Command::Mark,
         Command::Stick,
         Command::Remove,
+        Command::Undo,
         Command::Clear,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
             Command::Toggle => tr().key_toggle,
+            Command::Find => tr().key_find,
             Command::Pin => tr().key_pin,
             Command::Actions => tr().key_actions,
             Command::Settings => tr().key_settings,
@@ -72,6 +77,7 @@ impl Command {
             Command::Mark => tr().key_mark,
             Command::Stick => tr().key_stick,
             Command::Remove => tr().key_remove,
+            Command::Undo => tr().key_undo,
             Command::Clear => tr().key_clear,
         }
     }
@@ -95,6 +101,7 @@ impl Command {
         match self {
             Command::Toggle if profile.testing() => TEST_TOGGLE,
             Command::Toggle => Shortcut::ctrl(VK_SPACE).with_shift(),
+            Command::Find => Shortcut::ctrl(VK_F),
             Command::Pin => Shortcut::ctrl(VK_P),
             Command::Actions => Shortcut::ctrl(VK_K),
             Command::Settings => Shortcut::ctrl(VK_O),
@@ -110,6 +117,7 @@ impl Command {
             Command::Mark => Shortcut::plain(VK_X),
             Command::Stick => Shortcut::plain(VK_P),
             Command::Remove => Shortcut::plain(VK_DELETE),
+            Command::Undo => Shortcut::ctrl(VK_Z),
             Command::Clear => Shortcut::ctrl(VK_DELETE),
         }
     }
@@ -176,6 +184,21 @@ const LABELS: &[(VIRTUAL_KEY, &str)] = &[
 
 fn function_key(key: u16) -> Option<u16> {
     (VK_F1.0..=VK_F24.0).contains(&key).then(|| key - VK_F1.0 + 1)
+}
+
+pub fn matches_letter(key: &str, letter: char) -> bool {
+    matches_letter_with(key, letter, os::layout_char)
+}
+
+pub fn matches_letter_with(key: &str, letter: char, layout: impl Fn(u16) -> Option<char>) -> bool {
+    let expected = letter.to_ascii_lowercase();
+    let vk = expected.to_ascii_uppercase() as u16;
+    let same = |ch: char| key.chars().flat_map(char::to_lowercase).eq(ch.to_lowercase());
+    match layout(vk) {
+        Some(mapped) if mapped.is_ascii_alphabetic() => same(mapped),
+        Some(mapped) => same(mapped) || same(expected),
+        None => same(expected),
+    }
 }
 
 fn named(key: u16) -> Option<(&'static str, &'static str)> {
@@ -251,7 +274,7 @@ impl Shortcut {
             && held.shift == self.shift
             && held.alt == self.alt
             && held.platform == self.win
-            && key_name(self.key, layout).is_some_and(|name| name == keystroke.key)
+            && key_name(self.key, layout).is_some_and(|name| name == keystroke.key.to_lowercase())
     }
 }
 

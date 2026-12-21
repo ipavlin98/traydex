@@ -23,6 +23,7 @@ mod settings;
 mod tasks;
 mod themes;
 mod tiles;
+mod undo;
 mod unpack;
 mod updates;
 mod workspaces;
@@ -50,6 +51,7 @@ pub(crate) use hover::Hover;
 pub(crate) use items::Rows;
 use jobs::{Ended, JobId, JobKind};
 pub use jobs::{Job, Jobs};
+pub use notes::{NoteFind, SpellMenu};
 pub use notices::{Notice, Notices, Place};
 pub use preview::Preview;
 pub use results::QR_COPY;
@@ -65,6 +67,7 @@ pub use tasks::SafeListener;
 use themes::Themes;
 pub use themes::{Paint, Picking};
 pub use tiles::{Edge, Lane};
+use undo::Deleted;
 use updates::{Check, Due, Updates};
 pub(crate) use workspaces::WorkspacePanel;
 
@@ -97,6 +100,7 @@ pub struct Shelf {
     screen: Screen,
     tabs: Tabs,
     selection: Selection,
+    deleted: Deleted,
     hover: Hover,
     search: Entity<TextInput>,
     find: PageSearch,
@@ -117,6 +121,7 @@ pub struct Shelf {
     appearance: WindowAppearance,
     animation_effects: bool,
     backdrop: WindowBackgroundAppearance,
+    window: AnyWindowHandle,
     focus: FocusHandle,
     scrolls: [ScrollHandle; 11],
     tab_strip: ScrollHandle,
@@ -186,10 +191,14 @@ impl Shelf {
             }),
             cx.subscribe(&search, |shelf, _, _: &Changed, cx| {
                 shelf.selection.reset();
+                shelf.hover.clear();
                 shelf.update_hits(cx);
                 shelf.load_thumbnails(cx);
                 shelf.sync_animations(cx);
                 cx.notify();
+            }),
+            cx.subscribe_in(&search, window, |shelf, _, _: &Submitted, window, cx| {
+                shelf.guarded(cx, |shelf, cx| shelf.open_search_match(window, cx));
             }),
             cx.subscribe(&find, |shelf, _, _: &Changed, cx| shelf.page_searched(cx)),
             cx.subscribe(&hex, |shelf, _, _: &Changed, cx| shelf.guarded(cx, |shelf, cx| shelf.hex_typed(cx))),
@@ -218,6 +227,7 @@ impl Shelf {
             screen: Screen::Shelf,
             tabs: Tabs::default(),
             selection: Selection::default(),
+            deleted: Deleted::default(),
             hover: Hover::default(),
             search,
             find: PageSearch::new(find),
@@ -238,6 +248,7 @@ impl Shelf {
             appearance: window.appearance(),
             animation_effects,
             backdrop: WindowBackgroundAppearance::Opaque,
+            window: window.window_handle(),
             focus,
             scrolls: Default::default(),
             tab_strip: ScrollHandle::new(),
@@ -340,7 +351,7 @@ impl Shelf {
                 self.session.end();
                 if self.shown(cx) {
                     self.hide("toggled by the hotkey, the tray icon or the hot corner", cx);
-                } else if !matches!(event, Event::Corner) && self.recently_dismissed(cx) {
+                } else if matches!(event, Event::Toggle) && self.recently_dismissed(cx) {
                     log::debug!("Toggle ignored: the window was just hidden by the same click");
                 } else {
                     self.reveal(cx);

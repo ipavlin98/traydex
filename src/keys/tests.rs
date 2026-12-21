@@ -1,4 +1,4 @@
-use super::{Command, Scope, Shortcut, Shortcuts};
+use super::{Command, Scope, Shortcut, Shortcuts, matches_letter_with};
 use crate::i18n::tr;
 use crate::testing::us_layout;
 use gpui::Keystroke;
@@ -29,6 +29,7 @@ fn shortcut(ctrl: bool, shift: bool, alt: bool, win: bool, key: VIRTUAL_KEY) -> 
 fn default_window_shortcuts_dispatch_their_commands() {
     let shortcuts = Shortcuts::default();
     let expected = [
+        ("ctrl-f", Command::Find),
         ("ctrl-p", Command::Pin),
         ("ctrl-k", Command::Actions),
         ("ctrl-o", Command::Settings),
@@ -44,6 +45,7 @@ fn default_window_shortcuts_dispatch_their_commands() {
         ("p", Command::Stick),
         ("delete", Command::Remove),
         ("backspace", Command::Remove),
+        ("ctrl-z", Command::Undo),
         ("ctrl-delete", Command::Clear),
     ];
     for (text, command) in expected {
@@ -72,9 +74,28 @@ fn system_command_is_not_dispatched_inside_window() {
 fn letter_shortcuts_follow_the_active_layout() {
     let shortcuts = Shortcuts::default();
     assert_eq!(shortcuts.find(&key("ctrl-з"), &russian), Some(Command::Pin));
+    assert_eq!(shortcuts.find(&key("ctrl-З"), &russian), Some(Command::Pin));
     assert_eq!(shortcuts.find(&key("ctrl-p"), &russian), None);
     assert_eq!(shortcuts.find(&key("ч"), &russian), Some(Command::Mark));
     assert_eq!(shortcuts.find(&key("enter"), &russian), Some(Command::Open));
+}
+
+#[test]
+fn matches_letter_follows_latin_and_non_latin_layouts() {
+    assert!(matches_letter_with("v", 'v', us_layout));
+    assert!(matches_letter_with("V", 'v', us_layout));
+    assert!(!matches_letter_with("c", 'v', us_layout));
+    assert!(matches_letter_with("м", 'v', russian));
+    assert!(matches_letter_with("М", 'v', russian));
+    assert!(matches_letter_with("v", 'v', russian));
+    assert!(!matches_letter_with("ф", 'v', russian));
+    let qwertz = |vk: u16| match vk {
+        k if k == VK_Y.0 => Some('Z'),
+        k if k == VK_Z.0 => Some('Y'),
+        _ => us_layout(vk),
+    };
+    assert!(matches_letter_with("y", 'z', qwertz));
+    assert!(!matches_letter_with("z", 'z', qwertz));
 }
 
 #[test]
@@ -163,6 +184,7 @@ fn setting_default_removes_customization() {
 #[test]
 fn owner_reports_conflicting_command() {
     let mut shortcuts = Shortcuts::default();
+    assert_eq!(shortcuts.owner(shortcut(true, false, false, false, VK_F)), Some(Command::Find));
     assert_eq!(shortcuts.owner(shortcut(true, false, false, false, VK_P)), Some(Command::Pin));
     assert_eq!(shortcuts.owner(Shortcut::plain(VK_BACK)), Some(Command::Remove));
     assert_eq!(shortcuts.owner(shortcut(true, false, true, false, VK_T)), None);

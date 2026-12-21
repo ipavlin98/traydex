@@ -102,6 +102,8 @@ pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item 
         managed: false,
         named: false,
         pinned: false,
+        updated: None,
+        ephemeral: false,
     }
 }
 
@@ -225,6 +227,7 @@ pub enum Call {
     PickFiles(String),
     Transfer(Vec<PathBuf>, PathBuf, bool),
     Recycle(Vec<PathBuf>),
+    Unrecycle(Vec<PathBuf>),
     Copy(Vec<ItemId>),
     Paste,
     Drag(Vec<ItemId>),
@@ -283,6 +286,9 @@ pub struct State {
     pub pages: Vec<RgbaImage>,
     pub pages_error: Option<String>,
     pub spellcheck: Option<Spellchecker>,
+    pub suggestions: std::collections::HashMap<String, Vec<String>>,
+    pub dictionary: Vec<String>,
+    pub recycled_files: std::collections::HashMap<PathBuf, Vec<u8>>,
     pub font: Option<PathBuf>,
 }
 
@@ -580,10 +586,33 @@ impl Services for Fake {
             if path.is_dir() {
                 std::fs::remove_dir_all(path)?;
             } else {
+                if let Ok(bytes) = std::fs::read(path) {
+                    state.recycled_files.insert(path.clone(), bytes);
+                }
                 std::fs::remove_file(path)?;
             }
         }
         Ok(())
+    }
+
+    fn unrecycle(&self, paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        let mut state = self.state();
+        state.calls.push(Call::Unrecycle(paths.to_vec()));
+        let mut restored = Vec::new();
+        for path in paths {
+            if path.exists() {
+                restored.push(path.clone());
+                continue;
+            }
+            if let Some(bytes) = state.recycled_files.remove(path) {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(path, bytes)?;
+                restored.push(path.clone());
+            }
+        }
+        Ok(restored)
     }
 
     fn thumbnail(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
@@ -716,6 +745,17 @@ impl Services for Fake {
         match state.spellcheck.as_mut() {
             Some(checker) => checker(text),
             None => Vec::new(),
+        }
+    }
+
+    fn spell_suggest(&self, word: &str) -> Vec<String> {
+        self.state().suggestions.get(word).cloned().unwrap_or_default()
+    }
+
+    fn spell_add(&self, word: &str) {
+        let mut state = self.state();
+        if !state.dictionary.iter().any(|seen| seen == word) {
+            state.dictionary.push(word.to_owned());
         }
     }
 

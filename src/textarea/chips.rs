@@ -13,7 +13,7 @@ const OPENERS: [char; 6] = ['(', '[', '{', '"', '\'', '«'];
 pub(super) const TRIGGER: char = '\\';
 const TRIGGERS: [char; 2] = [TRIGGER, '@'];
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Chip {
     pub label: SharedString,
     pub icon: &'static str,
@@ -34,7 +34,11 @@ pub enum AreaEvent {
     Hover(Option<Peek>),
     Open { id: ItemId, reveal: bool },
     Press { id: ItemId, position: Point<Pixels> },
+    PressSelection { text: String, ids: Vec<ItemId>, only_chips: bool, position: Point<Pixels> },
     Paste,
+    Url(String),
+    Spell { version: usize, range: Range<usize>, word: String, bounds: Bounds<Pixels> },
+    Find,
 }
 
 pub(super) fn is_chip(c: char) -> bool {
@@ -181,7 +185,7 @@ impl Display {
 const CHIP_LEN: usize = 3;
 
 fn chip_label(label: &str) -> String {
-    let squashed: String = label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}");
+    let squashed: String = label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}").replace('-', "\u{2011}");
     if squashed.chars().count() <= LABEL_LIMIT {
         return squashed;
     }

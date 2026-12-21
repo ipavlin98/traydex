@@ -367,6 +367,7 @@ impl Shelf {
         if matches!(screen, Screen::Settings) {
             self.load_themes(cx);
         }
+        self.menu.close();
         self.themes.close();
         self.show(screen, cx);
     }

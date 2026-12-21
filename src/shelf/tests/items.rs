@@ -841,3 +841,249 @@ fn animated_gif_advances_frames_pauses_when_hidden_and_clears_on_remove(cx: &mut
     h.act(|shelf, _, cx| shelf.remove(&id, cx));
     assert_eq!(frame_bytes(&mut h), None, "removing the card clears its animation state");
 }
+
+#[gpui::test]
+fn search_enter_opens_match_tab_focuses_list_and_ctrl_f_opens_search(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["alpha", "beta", "alphabet"]));
+    let ids = h.ids();
+    h.keys("ctrl-f");
+    assert!(h.searching(), "Ctrl+F focuses the shelf search box");
+    h.cx.simulate_input("alph");
+    h.settle();
+    h.fake.take_calls();
+    h.keys("enter");
+    assert_eq!(h.fake.take_calls(), [Call::Open(ids[0].clone())], "Enter opens the first match");
+    h.keys("ctrl-f down down enter");
+    assert_eq!(h.fake.take_calls(), [Call::Open(ids[2].clone())], "Down + Down + Enter opens the second match");
+    h.keys("ctrl-f tab");
+    assert!(!h.searching(), "Tab moves focus to the filtered list");
+    assert_eq!(h.titles(), ["alpha", "alphabet"], "Tab preserves the active search filter");
+    h.keys("space");
+    assert_eq!(h.previewed(), Some(ids[2].clone()), "Space acts on the focused search result");
+}
+
+#[gpui::test]
+fn hovered_item_ignores_items_hidden_by_filter_or_search(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.keys("down");
+    let hidden = h.read(|shelf| shelf.hovered_item()).expect("hovered on All");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    assert_eq!(h.read(|shelf| shelf.hovered_item()), None);
+    h.keys("delete");
+    assert!(h.read(|shelf| shelf.store.item(&hidden).is_some()), "Delete must not remove a card on another tab");
+}
+
+#[gpui::test]
+fn up_and_down_scroll_text_preview_while_left_and_right_step_items(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let body = (1..=80).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let first = sandbox.file("long.txt", body);
+        let second = sandbox.file("next.txt", "second");
+        store.add_paths(vec![first, second]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, window, cx| shelf.show_preview(ids[0].clone(), window, cx));
+    h.render();
+    let top =
+        |h: &mut Harness| h.read(|shelf| shelf.preview().expect("preview").list.scroll_px_offset_for_scrollbar().y);
+    assert_eq!(top(&mut h), px(0.));
+    h.keys("down");
+    h.render();
+    assert_eq!(h.previewed(), Some(ids[0].clone()), "Down scrolls instead of leaving the text file");
+    assert!(top(&mut h) < px(0.), "Down scrolled the text preview downward");
+    h.keys("home");
+    h.render();
+    assert_eq!(top(&mut h), px(0.));
+    h.keys("right");
+    assert_eq!(h.previewed(), Some(ids[1].clone()), "Right still advances to the next card");
+}
+
+#[gpui::test]
+fn ctrl_z_restores_removed_files_notes_and_cleared_shelf(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["a.txt", "b.txt", "c.txt"].map(|name| sandbox.file(name, name)).into());
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.remove(&ids[1], cx));
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "c.txt"]);
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "b.txt", "c.txt"], "Ctrl+Z puts a removed file back in place");
+
+    h.keys("ctrl-delete enter");
+    h.settle();
+    assert!(h.titles().is_empty());
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "b.txt", "c.txt"], "Ctrl+Z restores a cleared shelf");
+
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note_id = h.previewed().expect("note");
+    h.cx.simulate_input("Важная заметка");
+    h.keys("escape");
+    h.settle();
+    let note_path = h.read(|shelf| shelf.store.item(&note_id).expect("note").path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&note_id, cx));
+    h.settle();
+    assert!(h.read(|shelf| shelf.store.item(&note_id).is_none()));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.keys("escape");
+    h.settle();
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(
+        h.read(|shelf| shelf.store.item(&note_id).and_then(|i| i.text.clone())).as_deref(),
+        Some("Важная заметка"),
+        "closing a blank note does not clobber undo, and Ctrl+Z restores the deleted note"
+    );
+    assert_eq!(std::fs::read_to_string(&note_path).expect("note restored on disk"), "Важная заметка");
+}
+
+#[gpui::test]
+fn ctrl_z_restores_recycled_managed_file_from_the_recycle_bin(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let path = kept(store, "скриншот.png");
+        store.settings_mut().recycle = true;
+        store.add_paths(vec![path]);
+    });
+    let id = h.ids().remove(0);
+    let path = h.read(|shelf| shelf.store.items()[0].path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    h.settle();
+    assert!(h.titles().is_empty());
+    assert!(!path.exists());
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.count(&Call::Unrecycle(vec![path.clone()])), 1);
+    assert!(path.exists(), "the recycled file is restored on disk");
+    assert_eq!(h.titles(), ["скриншот.png"]);
+}
+
+#[gpui::test]
+fn ctrl_z_preserves_workspace_and_pin_boundaries_after_changes_elsewhere(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.settings_mut().recycle = true;
+        let a = kept(store, "a.png");
+        store.add_paths(vec![a]);
+        let work = store.create_workspace("Work").expect("work");
+        store.select_workspace(work);
+        store.add_paths(vec![sandbox.file("b.txt", "b")]);
+        store.save().expect("save");
+    });
+    let work = h.read(|shelf| shelf.store.workspace());
+    let b_id = h.id_of("b.txt");
+    h.act(|shelf, _, cx| shelf.remove(&b_id, cx));
+    h.settle();
+
+    let a2 = h.sandbox.file("a2.txt", "a2");
+    h.act(|shelf, window, cx| {
+        shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx);
+        shelf.store.add_paths(vec![a2]);
+        shelf.items_changed(cx);
+        shelf.switch_workspace(work, window, cx);
+    });
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["b.txt"], "only the Work card is shown in Work");
+    h.keys("ctrl-delete enter");
+    h.settle();
+    assert!(h.titles().is_empty());
+    let main_titles: Vec<String> =
+        h.saved().items_in(crate::store::WorkspaceId::MAIN).iter().map(|i| i.title.clone()).collect();
+    assert_eq!(main_titles, ["a2.txt", "a.png"], "clearing Work must never touch Main items");
+
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let a2_id = h.id_of("a2.txt");
+    let a_id = h.id_of("a.png");
+    h.act(|shelf, _, cx| shelf.remove(&a2_id, cx));
+    h.settle();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&a_id, cx));
+    h.settle();
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.png", "a2.txt"], "unpinned restored item stays after pinned items");
+}
+
+#[gpui::test]
+fn queued_ctrl_z_keeps_original_workspace_and_note_file_and_reports_unrecycle_failures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.settings_mut().recycle = true;
+        let first = kept(store, "first.png");
+        store.add_paths(vec![first, sandbox.file("second.txt", "2")]);
+        let work = store.create_workspace("Work").expect("work");
+        store.select_workspace(work);
+        store.add_paths(vec![sandbox.file("other.txt", "other")]);
+        store.save().expect("save");
+    });
+    let work = h.read(|shelf| shelf.store.workspace());
+    let other_id = h.id_of("other.txt");
+    h.act(|shelf, _, cx| shelf.remove(&other_id, cx));
+    h.settle();
+
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let first_id = h.id_of("first.png");
+    let second_id = h.id_of("second.txt");
+    h.pending(|shelf, window, cx| {
+        shelf.remove(&second_id, cx);
+        shelf.remove(&first_id, cx);
+        shelf.undo_remove(cx);
+        shelf.undo_remove(cx);
+        shelf.switch_workspace(work, window, cx);
+    });
+    h.settle();
+    assert!(h.titles().is_empty(), "Work must not undo its own removal when Ctrl+Z was pressed in Main");
+    let main_titles: Vec<String> =
+        h.saved().items_in(crate::store::WorkspaceId::MAIN).iter().map(|i| i.title.clone()).collect();
+    assert_eq!(main_titles, ["first.png", "second.txt"], "both queued Ctrl+Z batches restored in Main");
+
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note_id = h.previewed().expect("note");
+    h.cx.simulate_input("body");
+    h.keys("escape");
+    h.settle();
+    let note_path = h.read(|shelf| shelf.store.item(&note_id).expect("note").path.clone());
+    h.configure(|s| s.recycle = false);
+    h.pending(|shelf, _, cx| {
+        shelf.drop_items(&std::collections::HashSet::from([note_id.clone()]), cx);
+        shelf.undo_remove(cx);
+    });
+    h.settle();
+    assert!(note_path.exists(), "rapid delete + Ctrl+Z of a note must not lose its .txt file");
+    assert_eq!(std::fs::read_to_string(&note_path).expect("note"), "body");
+
+    h.configure(|s| s.recycle = true);
+    h.act(|shelf, window, cx| shelf.switch_workspace(crate::store::WorkspaceId::MAIN, window, cx));
+    let first_id = h.id_of("first.png");
+    let first_path = h.read(|shelf| shelf.store.item(&first_id).expect("first").path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&first_id, cx));
+    h.settle();
+    let saved_bytes = h.fake.state().recycled_files.remove(&first_path).expect("recycled");
+    h.keys("ctrl-z");
+    h.settle();
+    assert!(h.alert().is_some_and(|alert| alert.contains("first.png")), "missing Recycle Bin file shows alert");
+    h.fake.state().recycled_files.insert(first_path.clone(), saved_bytes);
+    h.keys("ctrl-z");
+    h.settle();
+    assert!(first_path.exists(), "retry Ctrl+Z restores the failed batch once the file is available");
+}
+
+#[gpui::test]
+fn ctrl_z_unrecycle_does_not_auto_hide_an_unpinned_window(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let path = kept(store, "file.png");
+        store.settings_mut().recycle = true;
+        store.settings_mut().pinned = false;
+        store.add_paths(vec![path]);
+    });
+    let id = h.ids().remove(0);
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    h.settle();
+    h.pending(|shelf, _, cx| {
+        shelf.undo_remove(cx);
+        shelf.dismiss(false, cx);
+    });
+    h.settle();
+    assert!(h.read_cx(|shelf, cx| shelf.shown(cx)), "focus loss during unrecycle must not hide Traydex");
+    assert_eq!(h.titles(), ["file.png"]);
+}

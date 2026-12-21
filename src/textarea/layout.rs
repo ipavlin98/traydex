@@ -1,4 +1,5 @@
 use super::chips::Display;
+use super::rich::{PlacedTask, PlacedUrl};
 use super::words::{previous, tail};
 use super::{LINE_HEIGHT, PADDING_X, PADDING_Y};
 use crate::design;
@@ -46,6 +47,9 @@ pub(super) struct Layout {
     pub(super) display: Display,
     pub(super) rows: Vec<Row>,
     pub(super) chips: Vec<Placed>,
+    pub(super) tasks: Vec<PlacedTask>,
+    pub(super) urls: Vec<PlacedUrl>,
+    pub(super) selections: Vec<Bounds<Pixels>>,
     pub(super) bounds: Bounds<Pixels>,
     pub(super) scroll: Pixels,
     pub(super) height: Pixels,
@@ -103,6 +107,18 @@ impl Layout {
 
     pub(super) fn chip_at(&self, position: Point<Pixels>) -> Option<&Placed> {
         self.chips.iter().find(|chip| chip.bounds.contains(&position))
+    }
+
+    pub(super) fn task_at(&self, position: Point<Pixels>) -> Option<&PlacedTask> {
+        self.tasks.iter().find(|task| task.bounds.contains(&position))
+    }
+
+    pub(super) fn url_at(&self, position: Point<Pixels>) -> Option<&PlacedUrl> {
+        self.urls.iter().find(|url| url.bounds.contains(&position))
+    }
+
+    pub(super) fn in_selection(&self, position: Point<Pixels>) -> bool {
+        self.selections.iter().any(|rect| rect.contains(&position))
     }
 
     pub(super) fn origin(&self) -> Point<Pixels> {

@@ -254,3 +254,107 @@ fn the_wheel_turns_the_preview_link_through_every_note_that_mentions_the_card(cx
     click(&mut h, "preview-cited");
     assert_eq!(h.previewed(), Some(second), "opening the preview again starts from the newest note");
 }
+
+#[gpui::test]
+fn drag_start_and_hover_keep_an_open_note_for_dropping_attachments(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let photo = h.sandbox.file("фото.png", png(2, 2));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::DragStart);
+    h.send(Event::Hover(true));
+    assert_eq!(h.previewed(), Some(note.clone()), "dragging over an open note must not leave or delete it");
+    h.send(Event::Drop(Payload::Paths(vec![photo.clone()])));
+    h.send(Event::Hover(false));
+    h.send(Event::DragEnd);
+    assert_eq!(h.previewed(), Some(note));
+    let photo_id = h.read(|shelf| shelf.store.items().iter().find(|item| item.path == photo).map(|i| i.id.clone()));
+    let photo_id = photo_id.expect("dropped file added");
+    let area = h.note_area();
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), format!("{} ", store::mention::token(&photo_id, "фото.png")));
+}
+
+#[gpui::test]
+fn pasting_a_mention_into_another_note_refreshes_its_chip_look(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, report) = mention_report(&mut h);
+    h.keys("ctrl-a ctrl-c escape");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.keys("ctrl-v");
+    let area = h.note_area();
+    let referenced = h.cx.update(|_, cx| area.read(cx).referenced());
+    assert_eq!(referenced, vec![report.clone()]);
+    let looks = h.read(|shelf| shelf.chip_looks(&referenced));
+    assert_eq!(looks.get(&report).map(|chip| chip.missing), Some(false));
+    h.render();
+    let peek_open = h.read(|shelf| shelf.store.item(&report).is_some());
+    assert!(peek_open);
+}
+
+#[gpui::test]
+fn clearing_the_shelf_keeps_cards_linked_in_separate_notes(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["временный.txt", REPORT]));
+    let (_, report) = mention_report(&mut h);
+    let temp = h.id_of("временный.txt");
+    h.keys("escape");
+    h.act(|shelf, _, cx| {
+        shelf.set_filter(Filter::All, cx);
+        shelf.ask_clear(cx);
+    });
+    assert!(h.read(|shelf| shelf.keeps_linked()));
+    h.act(|shelf, _, cx| shelf.clear(cx));
+    assert!(h.read(|shelf| shelf.store.item(&report).is_some()), "linked card survives shelf clear");
+    assert!(h.read(|shelf| shelf.store.item(&temp).is_none()), "unlinked temp card is cleared");
+}
+
+#[gpui::test]
+fn note_attachment_strip_shows_files_and_drags_all_at_once(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["один.txt", REPORT]));
+    let first = h.id_of("один.txt");
+    let report = h.id_of(REPORT);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("один.txt"), h.sandbox.join(REPORT)])));
+    h.render();
+    assert!(h.cx.debug_bounds("note-attachments").is_some());
+    assert!(h.cx.debug_bounds("note-drag-attachments").is_some());
+    let drag_btn = h.center("note-drag-attachments");
+    h.act(|shelf, _, cx| {
+        shelf.press_all_attachments(drag_btn);
+        shelf.track(&mouse_move(point(drag_btn.x, drag_btn.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    assert_eq!(h.count(&Call::Drag(vec![first, report])), 1);
+}
+
+#[gpui::test]
+fn attach_files_picks_files_from_disk_into_open_note(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let picked = h.sandbox.file("2026-04-12-report.pdf", "pdf");
+    h.fake.state().picked_files.push_back(Ok(vec![picked.clone()]));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.act(|shelf, _, cx| shelf.attach_files(cx));
+    h.settle();
+    let id = h.read(|shelf| shelf.store.items().iter().find(|i| i.path == picked).map(|i| i.id.clone()));
+    let id = id.expect("picked file added");
+    let area = h.note_area();
+    assert!(h.cx.update(|_, cx| area.read(cx).text()).contains(&store::mention::token(&id, "2026-04-12-report.pdf")));
+}
+
+#[gpui::test]
+fn dragging_a_note_exports_its_attached_files_too(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["один.txt", REPORT]));
+    let first = h.id_of("один.txt");
+    let report = h.id_of(REPORT);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("один.txt"), h.sandbox.join(REPORT)])));
+    h.keys("escape");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let card = h.center(&format!("item:{note}"));
+    h.cx.simulate_mouse_down(card, MouseButton::Left, Modifiers::none());
+    h.act(|shelf, _, cx| {
+        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    assert_eq!(h.count(&Call::Drag(vec![note, first, report])), 1);
+}

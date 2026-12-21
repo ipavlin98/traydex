@@ -56,6 +56,21 @@ fn missing_note_file_is_restored_from_text() {
 }
 
 #[test]
+fn ephemeral_snippet_file_is_only_created_when_hdrop_is_requested() {
+    let sandbox = Sandbox::new();
+    let storage = sandbox.store().storage().clone();
+    let snippet = Item::snippet(&storage, "selected snippet".into());
+    let path = snippet.path.clone();
+    let data = object(vec![snippet]);
+    assert!(!path.exists(), "creating OLE object for snippet must not write a temp file upfront");
+    let text = get(&data, CF_UNICODETEXT.0).expect("unicode text");
+    assert!(text.starts_with(&utf16("selected snippet")));
+    assert!(!path.exists(), "text-only paste/drop must not materialize a snippet file");
+    assert!(get(&data, CF_HDROP.0).is_some());
+    assert_eq!(std::fs::read_to_string(&path).expect("hdrop materialized"), "selected snippet");
+}
+
+#[test]
 fn files_are_offered_as_drop_list() {
     let sandbox = Sandbox::new();
     let a = sandbox.file("a b.txt", "x");

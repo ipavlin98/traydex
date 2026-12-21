@@ -65,8 +65,9 @@ check failed; automatic checks only write failures to the log. The version itsel
 - A panel that opened by itself hides right away when the drag ends and the cursor isn't over it. If you drop
   something on Traydex, the panel stays open as if you had opened it yourself. A panel opened manually (tray icon,
   shortcut, hotkey or hot corner) or left open after a drop hides when you click anywhere outside it, after the
-  button is released, so you can press outside and immediately drag something else into it. The pin in the title
-  bar turns auto-hide off in every case.
+  button is released, so you can press outside and immediately drag something else into it. Auto-hiding on focus
+  loss preserves open notes and work pages for when the panel reopens, and does not hide while a Phone Share server
+  is active. The pin in the title bar turns auto-hide off in every case.
 - By default the window sits in the top-left corner. Drag it by the title bar and resize it by any edge or corner.
   It snaps to screen edges and remembers its position and size between launches. Both can be reset in Settings; the
   default size is a 540 × 540 square.
@@ -97,21 +98,24 @@ check failed; automatic checks only write failures to the log. The version itsel
   Windows preview handler as the Explorer preview pane. If there's no handler, you see a thumbnail or icon, the file
   type and an *Open* button.
 - Notes: the plus button before the storage button, the *new note* button on an empty shelf or an empty *Notes*
-  tab, or `Ctrl+N` opens an empty note in the preview. Notes are a separate kind with their own icon and *Notes*
+  tab, or `Ctrl+N` opens an empty note; selecting one or more non-note cards on the shelf and clicking `+` in the
+  selection bar, pressing `Ctrl+N`, or dropping files onto the *To note* action tile opens a new note with those files
+  already attached (never links notes to other notes, so the *Notes* tab stays unchanged). `Enter` or double-click opens an existing note inside Traydex with the caret
+  at the end, ready to type. Notes are a separate kind with their own icon and *Notes*
   tab. By default (*Keep notes separate*) they aren't shown under *All* and *Text* and aren't included in *Drag
-  everything*, copying the whole shelf or clearing it; clearing the *Notes* tab removes only notes. If the tabs
-  don't fit a narrow window, scroll their row with the mouse wheel. Text and links on the shelf are edited right in
-  the preview (word wrap, selection with the mouse and `Shift`, `Ctrl+Z`/`Ctrl+Y`) and saved automatically;
-  misspelled words are underlined with a wavy red line in the background using the Windows spell checker for your
-  installed keyboard and UI languages (mention chips and active mention queries are skipped); an
-  empty note is deleted when closed. The title is a field in the preview header that works like the search box:
-  a click puts the caret in it, dragging selects text (and scrolls past the edge), a double-click selects a word,
-  `F2` selects the whole title, `Tab` switches between the title and the text; edits are saved immediately. Until
-  you change the title, the start of the text is shown in grey and saved as the title. A title you typed stays
-  yours even if it matches the start of the text. Titles longer than 96 characters are cut at the last letter
-  (without trailing commas, periods or brackets) and get "…" at the end; if a title doesn't fit a tile, the tooltip
-  shows it in full. A long title fades at the edges and shows from the start when not focused. Files from disk open
-  read-only.
+  everything*, copying the whole shelf or clearing it; clearing the *Notes* tab removes only notes, while clearing
+  the main shelf automatically keeps cards linked from surviving notes. Editing a note moves it to the top of its
+  section and updates its subtitle (body snippet for custom titles, attachment count, and relative time). If the tabs
+  don't fit a narrow window, scroll their row with the mouse wheel. Notes, text and links are edited right in
+  the panel (word wrap, selection with the mouse and `Shift`, dragging selected text out into other apps or Explorer,
+  `Ctrl+Z`/`Ctrl+Y`, `Ctrl+F` in-note search, automatic
+  continuation for `- `, `* `, `1. ` lists, clickable `[ ]` / `[x]` checkboxes, and `Ctrl+click` on `http(s)://` URLs)
+  and saved automatically; misspelled words are underlined with a wavy red line using the Windows spell checker for
+  your installed keyboard and UI languages (mention chips, URLs, checkboxes and active mention queries are skipped) and
+  right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
+  closed; a note with a custom title is kept. The note header has attach, copy, open, pin, delete and close buttons,
+  and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
+  has attached files carries both the note and its attached files together. Files from disk open read-only.
 - Mentions in notes: `\` (the key above `Enter`, unshifted in both English and Russian layouts) or `@` at the start of
   a word (not inside an address like `ivan@mail.ru` or a path like `C:\Users`) opens a list under it of every file,
   picture, folder, link and text on the shelf (notes aren't offered), newest first, then filtered by what you type
@@ -125,7 +129,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   the arrow returns to the note with the caret where it was, the cross goes to the shelf. `Ctrl`+click closes the note
   and shows the card on the shelf, selected. Dragging a chip out works like dragging its card. `Ctrl+V` of files or a
   screenshot and dropping files on an open note put them on the shelf and mentions to them at the caret; text is
-  pasted as text. Removing a card that another note mentions (with the cross, `Delete` or the *Selected* bar) first
+  pasted as text. When a note has attachments, a compact attachment strip appears at the bottom of the note so you can
+  see, open or drag individual files — or drag all of them out at once; on the shelf, cards cited in notes show a
+  subtle note icon with a tooltip listing the citing notes. Removing a card that another note mentions (with the cross, `Delete` or the *Selected* bar) first
   asks at the bottom of the window, since those links would break; removing the card together with every note that
   mentions it goes at once. A chip of a card removed from the shelf turns grey and says so; restoring the card from the Recycle
   Bin brings it back. The preview of a card mentioned in notes shows the newest such note at the right of its bottom
@@ -148,12 +154,14 @@ check failed; automatic checks only write failures to the log. The version itsel
 ### Workspaces
 
 The name in the shelf title bar shows the current workspace. Scroll down over it to go to the next workspace
-or up to go back. The list wraps in both directions. Click the name to open the list. A check marks the current
+or up to go back. The list wraps in both directions. Click the name to open the list (right-click it to return to
+the shelf from Actions or the tile editor, just like clicking the app title). A check marks the current
 workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
-When you have more than one workspace and are dragging files or text over the shelf, holding the cursor over the
+When you have more than one workspace and are dragging files, text or cards from the shelf, holding the cursor over the
 workspace name in the title bar opens the list without taking focus, holding over a row switches to that workspace
 while keeping the list open in place, and moving onto the shelf drop zone or an action tile closes the list so you
-can drop right away.
+can drop right away. Dropping shelf cards onto another workspace's shelf moves them there, merging duplicate files
+while keeping pins and note links.
 
 - Choose *New workspace* and press `Enter` to accept the suggested name, or type another name first. The new
   workspace opens immediately. Its shelf starts empty, with a copy of the active tiles from *Main*, including
@@ -196,12 +204,12 @@ can drop right away.
 | Move everything at once | Drag the *Drag everything* row above the search; it takes everything visible on the current tab, search included |
 | Select all | `Ctrl+A` |
 | Remove the selected cards | `Delete` or the button on the *Selected* bar |
-| Find a card | `/` or a click on the search box at the bottom; `Esc` clears the query, a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
+| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
 | Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the other matches get a lighter tint than the current one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
 | Edit text in a field | In the search box, note titles and other one-line fields `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes, as in notes. `Ctrl+←`/`Ctrl+→` and `Ctrl+Backspace`/`Ctrl+Delete` work by words, which end at spaces and punctuation such as `\` and `.`; a double click selects a word, a triple click everything. Emoji and letters with accents move and erase whole |
 | Open a card | `Enter`, the arrow button, or a double-click when *Preview on double-click* is off |
 | Preview a card | Double-click (*Preview on double-click*, on by default), or hover and press `Space` or the eye button; without hover, the first selected card |
-| Flip through previews | `←`/`→` or `↑`/`↓`, the buttons in the preview header |
+| Flip through previews | `←`/`→`, the buttons in the preview header, or `↑`/`↓` on non-scrollable previews; `↑`/`↓`, `PageUp`/`PageDown`, `Home` and `End` scroll text, folder and archive previews |
 | Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown |
 | Drag a card out | Hold the left button and move the mouse |
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
@@ -241,7 +249,9 @@ activated, or at startup if Traydex was closed. Traydex remembers the last 100 c
 without a Recycle Bin (a network share, some USB drives with the portable version) deletes for good. With the
 setting off, removing a card whose file is stored only in Traydex (with the cross, `Delete` or the *Selected* bar)
 first asks at the bottom of the window whether to delete it for good; `Enter` confirms and `Esc` cancels, and *Clear
-Traydex* shows the same warning instead of its usual question. Notes and text are removed without asking. When such a
+Traydex* shows the same warning instead of its usual question. Notes and text are removed without asking. Pressing
+`Ctrl+Z` on the shelf undoes recent removals (including notes, cleared batches, and managed files sent to the Recycle
+Bin). When such a
 file is dropped on a tile, the temporary copy is deleted right after the action, and the result (a converted image,
 for example) is saved separately and becomes a new card; for the run-program tile the copy stays until Traydex
 starts next time. Anything in `content` that no card refers to is deleted on startup. The shelf and the settings
@@ -416,6 +426,8 @@ If a tile file is corrupted, Traydex keeps a backup with the `.broken.json` suff
 | `qr` | — | Shows the dropped text or link (also a `.txt` file or a `.url` shortcut) as a large QR code; the image can be copied or put on the shelf |
 | `search` | `url` | Opens a web search in the browser. The query is the dropped text or link, or the names of files and folders (`_` and `.` become spaces). An image is searched by image: in Yandex Images or Bing for tiles of those engines, otherwise in Google Lens through a temporary page `%TEMP%\traydex-lens.html` that the browser submits to Lens itself |
 | `ytdlp` | — | Downloads a video from a link with yt-dlp (needs yt-dlp, ffmpeg and Deno, about 250 MB, downloaded on first use) |
+| `note` | — | Creates a new note with the dropped files attached (or dropped text as its body) |
+| `strip_metadata` | — | Creates `name-clean.<ext>` copies of JPEG, PNG and WebP images with EXIF, GPS, XMP and comments removed; re-encodes only when EXIF orientation must be applied to pixels |
 
 Every tile has a `name`. Uploads go through the system `curl.exe`, which ships with Windows 10 1803 and newer. An
 Imgur Client-ID is issued after registering an app at api.imgur.com; the link is in the tile settings. A free
@@ -611,6 +623,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
     `Window::paint_inset_quad` (`vendor/gpui/src/window.rs`) instead of at the full outer bounds. Upstream paints
     background and border as two quads sharing the same outer curve, which antialiases the outer rounded edge twice
     (`2a - a²`), making curves harsher and leaking a background fringe past contrasting borders. Checked by eye.
+18. **Non-Latin keystroke lowercasing.** `get_key_from_vkey` (`vendor/gpui_windows/src/keyboard.rs`) uses Unicode
+    `to_lowercase()` instead of `to_ascii_lowercase()`, so non-Latin characters returned by `MapVirtualKeyW` (such as
+    uppercase Cyrillic letters) arrive lowercase and match layout-aware shortcuts.
 
 The vendored crates leave out upstream's examples and test fonts, so their `Cargo.toml` lists no examples;
 `vendor/gpui` adds the `unicode-linebreak` dependency.

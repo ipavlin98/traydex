@@ -168,7 +168,7 @@ fn get_key_from_vkey(vkey: VIRTUAL_KEY) -> Option<String> {
     // The high word contains dead key flag, the low word contains the character
     let key = char::from_u32(key_data & 0xFFFF)?;
 
-    Some(key.to_ascii_lowercase().to_string())
+    Some(key.to_lowercase().to_string())
 }
 
 #[inline]
