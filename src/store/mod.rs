@@ -191,41 +191,40 @@ pub enum ImageData {
 }
 
 impl Item {
-    pub fn saved_text(storage: &Storage, text: String) -> Result<Self> {
-        let title = title_of(&text);
-        let kind = kind_of(&text);
-        let path = save_note(storage, &text)?;
-        Ok(Self {
+    pub(super) fn new(workspace: WorkspaceId, kind: Kind, title: String, path: PathBuf) -> Self {
+        Self {
             id: ItemId::new(),
-            workspace: WorkspaceId::MAIN,
+            workspace,
             kind,
             title,
             path,
-            text: Some(text),
-            managed: true,
+            text: None,
+            managed: false,
             named: false,
             pinned: false,
             updated: None,
             ephemeral: false,
-        })
+        }
+    }
+
+    fn text_item(path: PathBuf, text: String, ephemeral: bool) -> Self {
+        Self {
+            kind: kind_of(&text),
+            title: title_of(&text),
+            text: Some(text),
+            managed: true,
+            ephemeral,
+            ..Self::new(WorkspaceId::MAIN, Kind::Text, String::new(), path)
+        }
+    }
+
+    pub fn saved_text(storage: &Storage, text: String) -> Result<Self> {
+        let path = save_note(storage, &text)?;
+        Ok(Self::text_item(path, text, false))
     }
 
     pub fn snippet(storage: &Storage, text: String) -> Self {
-        let title = title_of(&text);
-        let kind = kind_of(&text);
-        Self {
-            id: ItemId::new(),
-            workspace: WorkspaceId::MAIN,
-            kind,
-            title,
-            path: storage.unique("snippet", "txt"),
-            text: Some(text),
-            managed: true,
-            named: false,
-            pinned: false,
-            updated: None,
-            ephemeral: true,
-        }
+        Self::text_item(storage.unique("snippet", "txt"), text, true)
     }
 
     pub fn icon(&self) -> &'static str {
@@ -279,13 +278,20 @@ impl Item {
         ids
     }
 
+    fn attachments_label(&self) -> Option<String> {
+        match self.attachment_ids().len() {
+            0 => None,
+            1 => Some(tr().note_attachments_one.into()),
+            count => Some(fill(tr().note_attachments_many, count)),
+        }
+    }
+
     pub fn editor_detail(&self) -> String {
         let chars = self.shown_text().map_or(0, |text| text.chars().count());
         let base = fill(tr().text_detail, chars);
-        match self.attachment_ids().len() {
-            0 => base,
-            1 => format!("{base} · {}", tr().note_attachments_one),
-            count => format!("{base} · {}", fill(tr().note_attachments_many, count)),
+        match self.attachments_label() {
+            Some(label) => format!("{base} · {label}"),
+            None => base,
         }
     }
 
@@ -331,22 +337,21 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn title_of(text: &str) -> String {
-    let title = squash(&mention::plain(text));
-    if title.chars().count() <= TITLE_LIMIT {
-        return title;
+fn truncate(text: &str, limit: usize) -> String {
+    let plain = squash(text);
+    if plain.chars().count() <= limit {
+        return plain;
     }
-    let cut: String = title.chars().take(TITLE_LIMIT - 1).collect();
+    let cut: String = plain.chars().take(limit - 1).collect();
     format!("{}…", gpui::cut_before_ellipsis(&cut))
 }
 
+fn title_of(text: &str) -> String {
+    truncate(&mention::plain(text), TITLE_LIMIT)
+}
+
 fn snippet_of(text: &str) -> String {
-    let plain = squash(text);
-    if plain.chars().count() <= SNIPPET_LIMIT {
-        return plain;
-    }
-    let cut: String = plain.chars().take(SNIPPET_LIMIT - 1).collect();
-    format!("{}…", gpui::cut_before_ellipsis(&cut))
+    truncate(text, SNIPPET_LIMIT)
 }
 
 fn relative_time(updated: u64, now: u64) -> String {
@@ -372,10 +377,8 @@ impl Item {
                 parts.push(snippet);
             }
         }
-        match self.attachment_ids().len() {
-            0 => {}
-            1 => parts.push(tr().note_attachments_one.into()),
-            count => parts.push(fill(tr().note_attachments_many, count)),
+        if let Some(label) = self.attachments_label() {
+            parts.push(label);
         }
         if let Some(updated) = self.updated {
             parts.push(relative_time(updated, now_secs()));
@@ -525,7 +528,7 @@ impl Store {
         let path = root.join("shelf.json");
         let loaded = match fs::read(&path) {
             Ok(data) => serde_json::from_slice::<Self>(&data).map_err(anyhow::Error::from),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::empty()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
         };
         let readable = loaded.is_ok();
@@ -538,7 +541,7 @@ impl Store {
                     fill(tr().shelf_unreadable, error)
                 }
             };
-            Self { trouble: Some(trouble), ..Self::empty() }
+            Self { trouble: Some(trouble), ..Self::default() }
         });
         if let Some(legacy) = &legacy {
             for item in &mut store.items {
@@ -592,10 +595,6 @@ impl Store {
     fn sweep(&self) {
         let referenced: Vec<&Path> = self.items.iter().map(|item| item.path.as_path()).collect();
         self.storage.collect(&referenced);
-    }
-
-    fn empty() -> Self {
-        Self::default()
     }
 
     pub fn items(&self) -> &[Item] {

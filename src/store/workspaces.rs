@@ -192,30 +192,25 @@ impl Store {
         if id.is_main() || self.workspaces.find(id).is_none() {
             return false;
         }
-        self.workspaces.list.retain(|space| space.id != id);
-        if self.workspace() == id {
-            self.workspaces.active = WorkspaceId::MAIN;
-        }
+        let keys: HashSet<ItemId> = self.items_in(id).iter().map(|item| item.id.clone()).collect();
         match removal {
             WorkspaceRemoval::Move => {
-                self.merge_files(id);
-                for item in self.items.iter_mut().chain(&mut self.recycled) {
-                    if item.workspace == id {
-                        item.workspace = WorkspaceId::MAIN;
-                    }
-                }
-                self.sort_items();
+                self.move_items_to(&keys, WorkspaceId::MAIN);
+                self.workspaces.list.retain(|space| space.id != id);
                 self.attach_watched();
             }
             WorkspaceRemoval::Delete => {
-                let keys: HashSet<ItemId> = self.items_in(id).iter().map(|item| item.id.clone()).collect();
                 self.remove(&keys);
-                for item in &mut self.recycled {
-                    if item.workspace == id {
-                        item.workspace = WorkspaceId::MAIN;
-                    }
-                }
+                self.workspaces.list.retain(|space| space.id != id);
                 self.watched.retain(|folder| folder.workspace() != id);
+            }
+        }
+        if self.workspace() == id {
+            self.workspaces.active = WorkspaceId::MAIN;
+        }
+        for item in &mut self.recycled {
+            if item.workspace == id {
+                item.workspace = WorkspaceId::MAIN;
             }
         }
         self.touch(Unsaved::Now);
@@ -312,39 +307,7 @@ impl Store {
             for (range, token) in updates.into_iter().rev() {
                 text.replace_range(range, &token);
             }
-            if self.storage.owned(&item.path) && !self.edited.contains(&item.id) {
-                self.edited.push(item.id.clone());
-            }
+            super::items::mark_edited(&self.storage, &mut self.edited, &item.id, &item.path);
         }
-    }
-
-    fn merge_files(&mut self, id: WorkspaceId) {
-        let main: HashMap<_, _> = self
-            .items_in(WorkspaceId::MAIN)
-            .iter()
-            .filter(|item| !item.editable())
-            .map(|item| (&item.path, &item.id))
-            .collect();
-        let mut aliases = HashMap::<ItemId, ItemId>::new();
-        let mut pinned = HashSet::new();
-        for item in self.items_in(id).iter().filter(|item| !item.editable()) {
-            let Some(&kept) = main.get(&item.path) else { continue };
-            if item.pinned {
-                pinned.insert(kept.clone());
-            }
-            aliases.insert(item.id.clone(), kept.clone());
-        }
-        if aliases.is_empty() {
-            return;
-        }
-        self.items.retain(|item| !aliases.contains_key(&item.id));
-        let mut items = std::mem::take(&mut self.items);
-        for item in &mut items {
-            item.pinned |= pinned.contains(&item.id);
-            if item.workspace == id && item.note() {
-                self.rewrite_mentions(item, &aliases);
-            }
-        }
-        self.items = items;
     }
 }

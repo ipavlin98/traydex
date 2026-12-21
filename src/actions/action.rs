@@ -388,7 +388,7 @@ impl Action {
             Kind::Jpeg => fill(tr().to_format, "JPEG"),
             Kind::Png => fill(tr().to_format, "PNG"),
             Kind::Gif => fill(tr().to_format, "GIF"),
-            Kind::CopyPath => tr().path_title.into(),
+            Kind::CopyPath => tr().add_path.into(),
             Kind::Phone => tr().add_phone.into(),
             Kind::Imgur { .. } => fill(tr().to_service, "Imgur"),
             Kind::Upload(upload) if !upload.url.trim().is_empty() => fill(tr().to_service, store::host(&upload.url)),

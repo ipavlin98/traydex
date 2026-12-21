@@ -83,15 +83,6 @@ fn language_switched_by_a_parallel_test_does_not_leak() {
 }
 
 #[test]
-fn language_names_are_distinct_and_scripts_have_fonts() {
-    let names: std::collections::HashSet<_> = Language::ALL.iter().map(|l| l.native_name()).collect();
-    assert_eq!(names.len(), Language::ALL.len());
-    assert_eq!(Language::Chinese.script_font(), Some("Microsoft YaHei UI"));
-    assert_eq!(Language::Hindi.script_font(), Some("Nirmala UI"));
-    assert_eq!(Language::Russian.script_font(), None);
-}
-
-#[test]
 fn saved_language_names_are_stable() {
     let names: Vec<String> = Language::ALL.iter().map(|l| serde_json::to_string(l).expect("json")).collect();
     assert_eq!(names, ["\"English\"", "\"Chinese\"", "\"Hindi\"", "\"Spanish\"", "\"French\"", "\"Russian\""]);

@@ -230,8 +230,7 @@ fn legible(color: Rgba, toward: Rgba, grounds: &[Rgba]) -> Rgba {
 }
 
 pub(super) fn over(top: Rgba, base: Rgba) -> Rgba {
-    let blend = |high: f32, low: f32| high * top.a + low * (1. - top.a);
-    Rgba { r: blend(top.r, base.r), g: blend(top.g, base.g), b: blend(top.b, base.b), a: 1. }
+    mix(base, top, top.a)
 }
 
 fn luminance(color: Rgba) -> f32 {

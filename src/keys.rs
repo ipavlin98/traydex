@@ -1,6 +1,6 @@
 use crate::i18n::tr;
 use crate::os;
-use crate::profile::{self, Profile};
+use crate::profile;
 use gpui::{Keystroke, SharedString};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -62,7 +62,7 @@ impl Command {
         match self {
             Command::Toggle => tr().key_toggle,
             Command::Find => tr().key_find,
-            Command::Pin => tr().key_pin,
+            Command::Pin => tr().pin_off,
             Command::Actions => tr().key_actions,
             Command::Settings => tr().key_settings,
             Command::Storage => tr().key_storage,
@@ -94,12 +94,8 @@ impl Command {
     }
 
     pub fn default_shortcut(self) -> Shortcut {
-        self.default_in(profile::current())
-    }
-
-    fn default_in(self, profile: &Profile) -> Shortcut {
         match self {
-            Command::Toggle if profile.testing() => TEST_TOGGLE,
+            Command::Toggle if profile::current().testing() => TEST_TOGGLE,
             Command::Toggle => Shortcut::ctrl(VK_SPACE).with_shift(),
             Command::Find => Shortcut::ctrl(VK_F),
             Command::Pin => Shortcut::ctrl(VK_P),
