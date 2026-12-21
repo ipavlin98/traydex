@@ -79,16 +79,17 @@ pub fn write(dir: &Path, report: &Report) -> Result<()> {
     if let Some(stopped) = &report.stopped {
         let _ = writeln!(md, "- **Run stopped:** {stopped}");
     }
-    let _ = writeln!(md, "\n## Environment\n");
-    for (key, value) in &report.environment {
-        let _ = writeln!(md, "- {key}: {value}");
-    }
-    if !report.preflight.is_empty() {
-        let _ = writeln!(md, "\n## Preflight\n");
-        for line in &report.preflight {
-            let _ = writeln!(md, "- {line}");
+    fn section(md: &mut String, title: &str, lines: &[String]) {
+        if !lines.is_empty() {
+            let _ = writeln!(md, "\n## {title}\n");
+            for line in lines {
+                let _ = writeln!(md, "- {line}");
+            }
         }
     }
+    let env: Vec<String> = report.environment.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+    section(&mut md, "Environment", &env);
+    section(&mut md, "Preflight", &report.preflight);
     let _ = writeln!(md, "\n## Scenarios\n");
     let _ = writeln!(md, "| Suite | Scenario | Status | Time, s | Reason |");
     let _ = writeln!(md, "|---|---|---|---|---|");
@@ -129,18 +130,8 @@ pub fn write(dir: &Path, report: &Report) -> Result<()> {
             let _ = writeln!(md);
         }
     }
-    if !report.baselines.is_empty() {
-        let _ = writeln!(md, "\n## Baselines\n");
-        for line in &report.baselines {
-            let _ = writeln!(md, "- {line}");
-        }
-    }
-    if !report.cleanup.is_empty() {
-        let _ = writeln!(md, "\n## Cleanup\n");
-        for line in &report.cleanup {
-            let _ = writeln!(md, "- {line}");
-        }
-    }
+    section(&mut md, "Baselines", &report.baselines);
+    section(&mut md, "Cleanup", &report.cleanup);
     fs::write(dir.join("report.md"), md)?;
     Ok(())
 }

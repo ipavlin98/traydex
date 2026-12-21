@@ -158,6 +158,19 @@ impl Hover {
     }
 }
 
+fn sample_pixel(probe: POINT, duration: Duration) -> Vec<(u64, [u8; 3])> {
+    let started = Instant::now();
+    let mut timeline: Vec<(u64, [u8; 3])> = Vec::new();
+    while started.elapsed() < duration {
+        if let Some(color) = win::screen_pixel(probe)
+            && timeline.last().is_none_or(|(_, last)| *last != color)
+        {
+            timeline.push((started.elapsed().as_millis() as u64, color));
+        }
+    }
+    timeline
+}
+
 fn hover_colors(ctx: &Ctx) -> Result<Hover> {
     let (_, rows) = item_rects(ctx, 2)?;
     let (Some(first), Some(second)) = (rows.first().copied(), rows.get(1).copied()) else {
@@ -169,31 +182,13 @@ fn hover_colors(ctx: &Ctx) -> Result<Hover> {
     pause(500)?;
     let resting = pixel()?;
     input::move_to(POINT { x: (first[0] + first[2]) / 2, y: (first[1] + first[3]) / 2 });
-    let started = Instant::now();
-    let mut timeline: Vec<(u64, [u8; 3])> = Vec::new();
-    while started.elapsed() < HOVER_WATCH {
-        let color = pixel()?;
-        if timeline.last().is_none_or(|(_, last)| *last != color) {
-            timeline.push((started.elapsed().as_millis() as u64, color));
-        }
-    }
+    let timeline = sample_pixel(probe, HOVER_WATCH);
     let hovered = pixel()?;
     Ok(Hover { resting, hovered, timeline })
 }
 
 fn watch(probe: POINT, during: impl FnOnce() -> Result<()>) -> Result<Vec<(u64, [u8; 3])>> {
-    let started = Instant::now();
-    let sampler = std::thread::spawn(move || {
-        let mut timeline: Vec<(u64, [u8; 3])> = Vec::new();
-        while started.elapsed() < FADE_WATCH {
-            if let Some(color) = win::screen_pixel(probe)
-                && timeline.last().is_none_or(|(_, last)| *last != color)
-            {
-                timeline.push((started.elapsed().as_millis() as u64, color));
-            }
-        }
-        timeline
-    });
+    let sampler = std::thread::spawn(move || sample_pixel(probe, FADE_WATCH));
     let result = during();
     let timeline = sampler.join().map_err(|_| anyhow::anyhow!("the pixel sampling thread crashed"))?;
     result.map(|()| timeline)

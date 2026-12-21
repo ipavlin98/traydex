@@ -42,17 +42,26 @@ pub fn tether(child: &Child) -> Option<Tether> {
     tied.inspect_err(|error| log::warn!("Couldn't tie a child process to the app: {error}")).ok()
 }
 
-fn start(command: &mut Command, input: &Option<Vec<u8>>) -> io::Result<Child> {
+fn run(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    body: impl FnOnce(&mut Child, Option<Vec<u8>>) -> io::Result<Output>,
+) -> io::Result<Output> {
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
-    command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn()
+    let mut child =
+        command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn()?;
+    let tether = tether(&child);
+    let result = body(&mut child, input);
+    if result.is_err() {
+        drop(tether);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
 }
 
 pub fn output(command: &mut Command, input: Option<Vec<u8>>, progress: &Progress) -> io::Result<Output> {
-    let mut child = start(command, &input)?;
-    let tether = tether(&child);
-    let result = watch(&mut child, input, progress);
-    stop(&mut child, tether, result.is_err());
-    result
+    run(command, input, |child, input| watch(child, input, progress))
 }
 
 pub fn stream(
@@ -61,26 +70,13 @@ pub fn stream(
     progress: &Progress,
     line: &mut dyn FnMut(&str),
 ) -> io::Result<Output> {
-    let mut child = start(command, &input)?;
-    let tether = tether(&child);
-    let result = follow(&mut child, input, progress, line);
-    stop(&mut child, tether, result.is_err());
-    result
+    run(command, input, |child, input| follow(child, input, progress, line))
 }
 
-fn stop(child: &mut Child, tether: Option<Tether>, failed: bool) {
-    if failed {
-        drop(tether);
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-}
-
-fn feed(child: &mut Child, input: Option<Vec<u8>>) -> io::Result<Option<JoinHandle<Vec<u8>>>> {
+fn feed(child: &mut Child, input: Option<Vec<u8>>) -> io::Result<Option<JoinHandle<()>>> {
     match (child.stdin.take(), input) {
         (Some(mut stdin), Some(input)) => Some(spawn("traydex-input", move || {
             let _ = stdin.write_all(&input);
-            Vec::new()
         }))
         .transpose(),
         _ => Ok(None),
@@ -116,7 +112,7 @@ fn follow(
     let writer = feed(child, input)?;
     let (tx, lines) = mpsc::channel::<String>();
     let reader = child.stdout.take().map(|stdout| {
-        thread::Builder::new().name("traydex-lines".into()).spawn(move || {
+        spawn("traydex-lines", move || {
             for text in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
                 if tx.send(String::from_utf8_lossy(&text).trim_end().to_string()).is_err() {
                     break;
@@ -152,7 +148,7 @@ fn follow(
     Ok(Output { status, stdout, stderr: stderr.join().unwrap_or_default() })
 }
 
-fn spawn(name: &str, work: impl FnOnce() -> Vec<u8> + Send + 'static) -> io::Result<JoinHandle<Vec<u8>>> {
+fn spawn<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> io::Result<JoinHandle<T>> {
     thread::Builder::new().name(name.into()).spawn(work)
 }
 

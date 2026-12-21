@@ -11,7 +11,7 @@ use windows::Win32::{
         DataExchange::*,
         Diagnostics::ToolHelp::*,
         Memory::{GlobalLock, GlobalUnlock},
-        Ole::CF_UNICODETEXT,
+        Ole::{CF_HDROP, CF_UNICODETEXT},
         Registry::*,
         Threading::*,
     },
@@ -252,20 +252,21 @@ fn open_clipboard() -> bool {
     false
 }
 
-pub fn clear_clipboard() -> bool {
-    if !open_clipboard() {
-        return false;
-    }
-    let cleared = unsafe { EmptyClipboard() }.is_ok();
-    let _ = unsafe { CloseClipboard() };
-    cleared
-}
-
-pub fn clipboard_text() -> Option<String> {
+fn with_clipboard<T>(work: impl FnOnce() -> Option<T>) -> Option<T> {
     if !open_clipboard() {
         return None;
     }
-    let text = unsafe {
+    let result = work();
+    let _ = unsafe { CloseClipboard() };
+    result
+}
+
+pub fn clear_clipboard() -> bool {
+    with_clipboard(|| unsafe { EmptyClipboard() }.ok().map(|()| true)).unwrap_or(false)
+}
+
+pub fn clipboard_text() -> Option<String> {
+    with_clipboard(|| unsafe {
         GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|handle| {
             let global = HGLOBAL(handle.0);
             let pointer = GlobalLock(global) as *const u16;
@@ -280,17 +281,12 @@ pub fn clipboard_text() -> Option<String> {
             let _ = GlobalUnlock(global);
             Some(text)
         })
-    };
-    let _ = unsafe { CloseClipboard() };
-    text
+    })
 }
 
 pub fn clipboard_files() -> Option<Vec<PathBuf>> {
-    if !open_clipboard() {
-        return None;
-    }
-    let files = unsafe {
-        GetClipboardData(15).ok().map(|handle| {
+    with_clipboard(|| unsafe {
+        GetClipboardData(CF_HDROP.0 as u32).ok().map(|handle| {
             let drop = HDROP(handle.0);
             let count = DragQueryFileW(drop, u32::MAX, None);
             (0..count)
@@ -302,12 +298,10 @@ pub fn clipboard_files() -> Option<Vec<PathBuf>> {
                 })
                 .collect()
         })
-    };
-    let _ = unsafe { CloseClipboard() };
-    files
+    })
 }
 
-pub fn image_path(pid: u32) -> Option<PathBuf> {
+fn image_path(pid: u32) -> Option<PathBuf> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buffer = [0u16; 1024];

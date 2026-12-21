@@ -99,11 +99,11 @@ pub fn leftovers(sandbox: &Sandbox) -> Vec<String> {
 pub fn cleanup(sandbox: &Sandbox) -> Vec<String> {
     let mut problems = Vec::new();
     for hwnd in win::windows() {
-        if win::class(hwnd) == explorer::CLASS && win::title(hwnd).starts_with(PREFIX) {
-            win::close(hwnd);
-        }
-        if win::class(hwnd) == explorer::CLASS && Path::new(&win::title(hwnd)).starts_with(&sandbox.root) {
-            win::close(hwnd);
+        if win::class(hwnd) == explorer::CLASS {
+            let title = win::title(hwnd);
+            if title.starts_with(PREFIX) || Path::new(&title).starts_with(&sandbox.root) {
+                win::close(hwnd);
+            }
         }
     }
     let ours = win::processes_under(&sandbox.root);

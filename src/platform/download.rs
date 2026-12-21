@@ -7,7 +7,6 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -24,17 +23,15 @@ pub fn download(url: &str, target: &Path, progress: &Progress) -> Result<()> {
         .stderr(Stdio::piped())
         .spawn()?;
     let _tether = super::child::tether(&child);
-    let log = Arc::new(Mutex::new(Vec::new()));
     let reader = child.stderr.take().map(|mut stderr| {
-        let log = log.clone();
         let progress = progress.clone();
         thread::spawn(move || {
+            let mut log = Vec::new();
             let mut buffer = [0u8; 512];
             while let Ok(read) = stderr.read(&mut buffer) {
                 if read == 0 {
                     break;
                 }
-                let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
                 log.extend_from_slice(&buffer[..read]);
                 if let Some(fraction) = percent(&log) {
                     progress.set_fraction(fraction);
@@ -44,6 +41,7 @@ pub fn download(url: &str, target: &Path, progress: &Progress) -> Result<()> {
                     log.drain(..excess);
                 }
             }
+            log
         })
     });
     let status = loop {
@@ -60,29 +58,18 @@ pub fn download(url: &str, target: &Path, progress: &Progress) -> Result<()> {
         }
         thread::sleep(CANCEL_POLL);
     };
-    if let Some(reader) = reader {
-        let _ = reader.join();
-    }
+    let log = reader.and_then(|reader| reader.join().ok()).unwrap_or_default();
     if !status.success() {
-        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
         bail!(curl_failure(status.code(), &log));
     }
     Ok(())
 }
 
 fn percent(log: &[u8]) -> Option<f32> {
-    let text = String::from_utf8_lossy(log);
-    let end = text.rfind('%')?;
-    let number: String = text
-        .get(..end)?
-        .chars()
-        .rev()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    number.parse::<f32>().ok().map(|value| value / 100.)
+    let end = log.iter().rposition(|&b| b == b'%')?;
+    let head = log.get(..end)?;
+    let start = head.iter().rposition(|&b| !b.is_ascii_digit() && b != b'.').map_or(0, |i| i + 1);
+    std::str::from_utf8(head.get(start..)?).ok()?.parse::<f32>().ok().map(|value| value / 100.)
 }
 
 #[cfg(test)]

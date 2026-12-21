@@ -263,20 +263,24 @@ impl Probe<'_> {
             Action::Wait(ms) => pause(*ms).map(|()| None),
             Action::Until(condition) => {
                 let app = self.app()?;
-                let (what, met): (String, Box<dyn Fn() -> bool>) = match condition {
-                    Condition::Page(page) => {
-                        (format!("page {page}"), Box::new(|| app.diag().is_some_and(|d| d.page == *page)))
-                    }
-                    Condition::Mark(mark) => {
-                        (format!("mark {mark}"), Box::new(|| app.shown() && app.diag().is_some_and(|d| d.has(mark))))
-                    }
-                    Condition::Gone(mark) => {
-                        (format!("mark {mark} gone"), Box::new(|| app.diag().is_some_and(|d| !d.has(mark))))
-                    }
-                    Condition::Shown => ("panel shown".into(), Box::new(|| app.shown())),
-                    Condition::Hidden => ("panel hidden".into(), Box::new(|| !app.shown())),
+                let what = match condition {
+                    Condition::Page(page) => format!("page {page}"),
+                    Condition::Mark(mark) => format!("mark {mark}"),
+                    Condition::Gone(mark) => format!("mark {mark} gone"),
+                    Condition::Shown => "panel shown".into(),
+                    Condition::Hidden => "panel hidden".into(),
                 };
-                wait(&what, UNTIL, || met().then_some(())).map(|()| None)
+                wait(&what, UNTIL, || {
+                    let met = match condition {
+                        Condition::Page(page) => app.diag().is_some_and(|d| d.page == *page),
+                        Condition::Mark(mark) => app.shown() && app.diag().is_some_and(|d| d.has(mark)),
+                        Condition::Gone(mark) => app.diag().is_some_and(|d| !d.has(mark)),
+                        Condition::Shown => app.shown(),
+                        Condition::Hidden => !app.shown(),
+                    };
+                    met.then_some(())
+                })
+                .map(|()| None)
             }
             Action::Sweep(from, to, seconds) => {
                 let (first, second) = (self.target(from)?, self.target(to)?);

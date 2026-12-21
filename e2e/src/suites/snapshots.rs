@@ -298,30 +298,27 @@ fn run(s: &mut Session) {
                 check(ctx)?;
                 capture(ctx, &id("list", theme, language), Some("items"))
             });
-            s.run(&id("grid", theme, language), |ctx| {
+            let ensure_filled = |ctx: &Ctx| -> Result<()> {
                 if ctx.app().is_err() {
                     launch(ctx, mode, name, true)?;
                 }
+                Ok(())
+            };
+            s.run(&id("grid", theme, language), |ctx| {
+                ensure_filled(ctx)?;
                 let app = ctx.app()?;
                 app.post_click("layout")?;
                 app.wait_diag("the shelf switched to the grid", Duration::from_secs(5), |d| d.layout == "grid")?;
                 drop(app);
                 capture(ctx, &id("grid", theme, language), Some("items"))
             });
-            s.run(&id("settings", theme, language), |ctx| {
-                if ctx.app().is_err() {
-                    launch(ctx, mode, name, true)?;
-                }
-                open_page(ctx, "settings", "settings")?;
-                capture(ctx, &id("settings", theme, language), Some("settings-page"))
-            });
-            s.run(&id("actions", theme, language), |ctx| {
-                if ctx.app().is_err() {
-                    launch(ctx, mode, name, true)?;
-                }
-                open_page(ctx, "actions", "actions")?;
-                capture(ctx, &id("actions", theme, language), Some("actions-page"))
-            });
+            for (page, scroll) in [("settings", "settings-page"), ("actions", "actions-page")] {
+                s.run(&id(page, theme, language), |ctx| {
+                    ensure_filled(ctx)?;
+                    open_page(ctx, page, page)?;
+                    capture(ctx, &id(page, theme, language), Some(scroll))
+                });
+            }
             s.ctx.stop();
         }
     }
