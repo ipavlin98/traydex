@@ -59,7 +59,7 @@ fn p_pins_the_hovered_item_on_top_and_clearing_keeps_it(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn default_window_fits_three_tiles_in_a_row(cx: &mut TestAppContext) {
+fn grid_cards_keep_their_size_when_items_are_removed(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |_, store, _| {
         store.settings_mut().layout = Layout::Grid;
         for text in ["a", "b", "c", "d"] {
@@ -70,17 +70,7 @@ fn default_window_fits_three_tiles_in_a_row(cx: &mut TestAppContext) {
     h.cx.simulate_resize(size(px(width), px(height)));
     h.render();
     assert_eq!(h.read(|shelf| shelf.rows.get().columns), 3);
-}
-
-#[gpui::test]
-fn grid_cards_keep_their_size_when_items_are_removed(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| {
-        store.settings_mut().layout = Layout::Grid;
-        for text in ["a", "b", "c"] {
-            store.add_text(text.into()).expect("text");
-        }
-    });
-    h.cx.simulate_resize(size(px(660.), px(store::DEFAULT_SIZE.1)));
+    h.cx.simulate_resize(size(px(660.), px(height)));
     h.render();
     assert_eq!(h.read(|shelf| shelf.rows.get().columns), 3);
     let ids = h.ids();
@@ -88,13 +78,10 @@ fn grid_cards_keep_their_size_when_items_are_removed(cx: &mut TestAppContext) {
     let full = h.cx.debug_bounds(mark).expect("card bounds");
     let pitch = h.read(|shelf| shelf.rows.get().pitch);
 
+    h.act(|shelf, _, cx| shelf.remove(&ids[3], cx));
     h.act(|shelf, _, cx| shelf.remove(&ids[2], cx));
     h.render();
-    assert_eq!(
-        h.cx.debug_bounds(mark),
-        Some(full),
-        "removing the third card keeps the remaining two the same size and place"
-    );
+    assert_eq!(h.cx.debug_bounds(mark), Some(full), "removing cards keeps the remaining ones the same size and place");
     assert_eq!(h.read(|shelf| shelf.rows.get().pitch), pitch);
 
     h.act(|shelf, _, cx| shelf.remove(&ids[1], cx));
@@ -883,6 +870,7 @@ fn up_and_down_scroll_text_preview_while_left_and_right_step_items(cx: &mut Test
     });
     let ids = h.ids();
     h.act(|shelf, window, cx| shelf.show_preview(ids[0].clone(), window, cx));
+    assert!(h.read(|shelf| shelf.note().is_none()));
     h.render();
     let top =
         |h: &mut Harness| h.read(|shelf| shelf.preview().expect("preview").list.scroll_px_offset_for_scrollbar().y);

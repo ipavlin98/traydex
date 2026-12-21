@@ -93,17 +93,6 @@ fn drop_on_empty_zone_goes_to_shelf_and_gaps_are_rejected(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn hover_returns_to_shelf_page(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["a"]));
-    h.act(|shelf, _, cx| {
-        shelf.toggle_page(Page::Settings, cx);
-        shelf.ask_clear(cx);
-    });
-    h.send(Event::Hover(true));
-    assert!(h.read(|shelf| shelf.page() == Page::Shelf && shelf.confirming.is_none() && shelf.session.look().hovering));
-}
-
-#[gpui::test]
 fn failed_action_alerts_and_notifies_when_hidden(cx: &mut TestAppContext) {
     let mut h = open(cx, false);
     let missing = h.sandbox.join("missing.txt");

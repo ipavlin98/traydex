@@ -451,27 +451,49 @@ fn hover_transition_does_not_follow_an_element_moved_from_under_the_pointer(cx: 
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Lifted(usize);
 
-struct Ghost;
+struct View<F>(F);
 
-impl Render for Ghost {
+impl<F: FnMut() -> gpui::AnyElement + 'static> Render for View<F> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size(px(10.))
+        (self.0)()
     }
 }
 
-struct Draggables;
+type Masks = Rc<RefCell<Vec<gpui::ContentMask<gpui::ScaledPixels>>>>;
 
-impl Render for Draggables {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().flex_col().children((0..2).map(|index| {
-            div().id(("draggable", index)).size(px(40.)).on_drag(Lifted(index), |_, _, _, cx| cx.new(|_| Ghost))
-        }))
-    }
+fn probe_mask(masks: &Masks) -> gpui::Canvas<()> {
+    let masks = masks.clone();
+    canvas(|_, _, _| {}, move |_, _, window, _| masks.borrow_mut().push(window.snapped_content_mask())).size_full()
+}
+
+fn paint_masks(
+    cx: &mut TestAppContext,
+    mut build: impl FnMut(&Masks) -> gpui::AnyElement + 'static,
+) -> Vec<gpui::ContentMask<gpui::ScaledPixels>> {
+    let masks = Masks::default();
+    let shared = Rc::clone(&masks);
+    let (_, cx) = cx.add_window_view(move |_, _| View(move || build(&shared)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
+    masks.borrow().clone()
 }
 
 #[gpui::test]
 fn active_drag_value_reports_the_dragged_value_until_release(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| Draggables);
+    let (_, cx) = cx.add_window_view(|_, _| {
+        View(|| {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .children((0..2).map(|index| {
+                    div().id(("draggable", index)).size(px(40.)).on_drag(Lifted(index), |_, _, _, cx| {
+                        cx.new(|_| View(|| div().size(px(10.)).into_any_element()))
+                    })
+                }))
+                .into_any_element()
+        })
+    });
     cx.run_until_parked();
     let lifted = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.active_drag_value::<Lifted>().copied());
     assert_eq!(lifted(cx), None);
@@ -514,50 +536,33 @@ fn truncation_never_leaves_a_space_or_punctuation_before_the_ellipsis(cx: &mut T
     });
 }
 
-struct HalfPixel;
-
-impl Render for HalfPixel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().child(div().debug_selector(|| "box".into()).w(px(10.25)).h(px(10.)))
-    }
-}
-
 #[gpui::test]
 fn half_device_pixels_round_up(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| HalfPixel);
+    let (_, cx) = cx.add_window_view(|_, _| {
+        View(|| div().child(div().debug_selector(|| "box".into()).w(px(10.25)).h(px(10.))).into_any_element())
+    });
     cx.run_until_parked();
     assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
     let width = cx.debug_bounds("box").expect("the box is painted").size.width;
     assert_eq!(width, px(10.5), "20.5 device pixels keep their 21st pixel, as Traydex is designed at 125%");
 }
 
-struct Clip {
-    mask: Rc<Cell<Option<Bounds<gpui::ScaledPixels>>>>,
-}
-
-impl Render for Clip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mask = self.mask.clone();
+#[gpui::test]
+fn clip_on_a_whole_device_pixel_ends_where_painted_edges_end(cx: &mut TestAppContext) {
+    let masks = paint_masks(cx, |masks| {
+        let masks = masks.clone();
         canvas(
             |_, _, _| {},
             move |_, _, window, _| {
                 let right: f32 = std::iter::repeat_n(0.1, 10).sum();
                 let bounds = gpui::ContentMask::new(rect(0., 0., right, 1.));
-                window.with_content_mask(Some(bounds), |window| mask.set(Some(window.snapped_content_mask().bounds)));
+                window.with_content_mask(Some(bounds), |window| masks.borrow_mut().push(window.snapped_content_mask()));
             },
         )
         .size_full()
-    }
-}
-
-#[gpui::test]
-fn clip_on_a_whole_device_pixel_ends_where_painted_edges_end(cx: &mut TestAppContext) {
-    let mask = Rc::default();
-    let shared = Rc::clone(&mask);
-    let (_, cx) = cx.add_window_view(move |_, _| Clip { mask: shared });
-    cx.run_until_parked();
-    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
-    let clip = mask.get().expect("the clip is painted");
+        .into_any_element()
+    });
+    let clip = masks.first().expect("the clip is painted").bounds;
     assert_eq!(
         clip.right(),
         gpui::ScaledPixels(2.),
@@ -565,37 +570,19 @@ fn clip_on_a_whole_device_pixel_ends_where_painted_edges_end(cx: &mut TestAppCon
     );
 }
 
-type Masks = Rc<RefCell<Vec<gpui::ContentMask<gpui::ScaledPixels>>>>;
-
-struct RoundedClip {
-    masks: Masks,
-}
-
-impl Render for RoundedClip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let probe = |masks: Masks| {
-            canvas(|_, _, _| {}, move |_, _, window, _| masks.borrow_mut().push(window.snapped_content_mask()))
-                .size_full()
-        };
+#[gpui::test]
+fn rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners(cx: &mut TestAppContext) {
+    let masks = paint_masks(cx, |masks| {
         div()
             .size(px(40.))
             .rounded(px(8.))
             .border_1()
             .border_color(gpui::black())
             .overflow_hidden()
-            .child(div().absolute().size_full().child(probe(self.masks.clone())))
-            .child(div().absolute().top(px(4.)).size(px(10.)).overflow_hidden().child(probe(self.masks.clone())))
-    }
-}
-
-#[gpui::test]
-fn rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners(cx: &mut TestAppContext) {
-    let masks = Masks::default();
-    let shared = Rc::clone(&masks);
-    let (_, cx) = cx.add_window_view(move |_, _| RoundedClip { masks: shared });
-    cx.run_until_parked();
-    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
-    let masks = masks.borrow();
+            .child(div().absolute().size_full().child(probe_mask(masks)))
+            .child(div().absolute().top(px(4.)).size(px(10.)).overflow_hidden().child(probe_mask(masks)))
+            .into_any_element()
+    });
     let [inside, nested] = masks.as_slice() else {
         panic!("both probes paint once, got {} masks", masks.len());
     };
@@ -619,16 +606,9 @@ fn rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners(cx: &mut TestA
     assert_eq!(nested.corner_radii.bottom_left, radius);
 }
 
-struct FractionalRoundedClip {
-    masks: Masks,
-}
-
-impl Render for FractionalRoundedClip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let probe = |masks: Masks| {
-            canvas(|_, _, _| {}, move |_, _, window, _| masks.borrow_mut().push(window.snapped_content_mask()))
-                .size_full()
-        };
+#[gpui::test]
+fn rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones(cx: &mut TestAppContext) {
+    let masks = paint_masks(cx, |masks| {
         div()
             .flex()
             .child(
@@ -638,7 +618,7 @@ impl Render for FractionalRoundedClip {
                     .border(px(0.6))
                     .border_color(gpui::black())
                     .overflow_hidden()
-                    .child(probe(self.masks.clone())),
+                    .child(probe_mask(masks)),
             )
             .child(
                 div()
@@ -647,19 +627,10 @@ impl Render for FractionalRoundedClip {
                     .border(px(0.6))
                     .border_color(gpui::black().opacity(0.5))
                     .overflow_hidden()
-                    .child(probe(self.masks.clone())),
+                    .child(probe_mask(masks)),
             )
-    }
-}
-
-#[gpui::test]
-fn rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones(cx: &mut TestAppContext) {
-    let masks = Masks::default();
-    let shared = Rc::clone(&masks);
-    let (_, cx) = cx.add_window_view(move |_, _| FractionalRoundedClip { masks: shared });
-    cx.run_until_parked();
-    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
-    let masks = masks.borrow();
+            .into_any_element()
+    });
     let [opaque, translucent] = masks.as_slice() else {
         panic!("both probes paint once, got {} masks", masks.len());
     };
@@ -690,27 +661,22 @@ fn rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones(cx: &
     assert_eq!(translucent.corner_radii.top_left, gpui::ScaledPixels(15.));
 }
 
-struct Segments {
-    offset: f32,
-}
-
-impl Render for Segments {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(100.)).flex().child(div().w(relative(self.offset))).child(
-            div()
-                .debug_selector(|| "row".into())
-                .w(relative(0.5))
-                .flex()
-                .p(px(1.5))
-                .children((0..3).map(|i| div().debug_selector(move || format!("cell{i}")).flex_1().h(px(10.)))),
-        )
-    }
-}
-
 #[gpui::test]
 fn children_split_inside_a_fractionally_placed_parent_keep_equal_padding(cx: &mut TestAppContext) {
     for offset in [0.0015, 0.0025, 0.0035, 0.1013, 0.2047] {
-        let (_, cx) = cx.add_window_view(move |_, _| Segments { offset });
+        let (_, cx) =
+            cx.add_window_view(move |_, _| {
+                View(move || {
+                    div()
+                        .w(px(100.))
+                        .flex()
+                        .child(div().w(relative(offset)))
+                        .child(div().debug_selector(|| "row".into()).w(relative(0.5)).flex().p(px(1.5)).children(
+                            (0..3).map(|i| div().debug_selector(move || format!("cell{i}")).flex_1().h(px(10.))),
+                        ))
+                        .into_any_element()
+                })
+            });
         cx.run_until_parked();
         let mut bounds = |name: &'static str| cx.debug_bounds(name).expect("the segment row is painted");
         let (row, first, last) = (bounds("row"), bounds("cell0"), bounds("cell2"));
@@ -831,24 +797,21 @@ fn logo_arrow_stays_centered_in_its_pentagon() {
     }
 }
 
-struct Popup {
-    at: Point<Pixels>,
-}
-
-impl Render for Popup {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(gpui::deferred(
-            gpui::anchored()
-                .position(self.at)
-                .child(div().debug_selector(|| "popup".into()).size(px(20.)).bg(gpui::black())),
-        ))
-    }
-}
-
 #[gpui::test]
 fn anchored_element_lands_on_the_device_pixel_it_was_given(cx: &mut TestAppContext) {
     let at = point(px(10.5), px(20.5));
-    let (_, cx) = cx.add_window_view(move |_, _| Popup { at });
+    let (_, cx) = cx.add_window_view(move |_, _| {
+        View(move || {
+            div()
+                .size_full()
+                .child(gpui::deferred(
+                    gpui::anchored()
+                        .position(at)
+                        .child(div().debug_selector(|| "popup".into()).size(px(20.)).bg(gpui::black())),
+                ))
+                .into_any_element()
+        })
+    });
     cx.run_until_parked();
     assert_eq!(cx.update(|window, _| window.scale_factor()), 2.);
     let popup = cx.debug_bounds("popup").expect("the popup is drawn");

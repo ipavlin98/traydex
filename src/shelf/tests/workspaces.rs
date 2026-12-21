@@ -328,19 +328,14 @@ fn dragging_shelf_cards_onto_another_workspace_moves_them_and_deduplicates_files
     h.fake.state().inside = true;
     assert!(h.cx.debug_bounds("drop-zone").is_none(), "same workspace has no shelf drop zone");
 
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(400));
-    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
-    h.elapse(Duration::from_millis(400));
+    dwell_workspace(&mut h, work);
     assert_eq!(h.saved().workspace(), work);
 
     let zone = h.cx.debug_bounds("drop-zone").expect("drop zone appears for another workspace");
     let drop_point = point(zone.right() - px(8.), zone.bottom() - px(8.));
     drag_to(&mut h, drop_point);
     assert_eq!(h.fake.calls().last(), Some(&Call::Reject(false)));
-    h.send(Event::DropBack);
-    h.fake.state().exporting = false;
-    h.send(Event::ExportEnd);
+    finish_export_drop(&mut h);
 
     let saved = h.saved();
     assert!(saved.items_in(WorkspaceId::MAIN).is_empty(), "moved cards left the source workspace");
@@ -348,6 +343,41 @@ fn dragging_shelf_cards_onto_another_workspace_moves_them_and_deduplicates_files
     assert_eq!(moved.len(), 2, "duplicate file merged while unique file moved");
     assert!(moved.iter().any(|item| item.path == shared && item.pinned), "pin state preserved on merge");
     assert!(moved.iter().any(|item| item.path == unique));
+}
+
+fn dwell_workspace(h: &mut Harness, work: WorkspaceId) {
+    drag_over(h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    drag_over(h, interned(&format!("workspace-pick:{work}")));
+    h.elapse(Duration::from_millis(400));
+}
+
+fn finish_export_drop(h: &mut Harness) {
+    h.send(Event::DropBack);
+    h.fake.state().exporting = false;
+    h.send(Event::ExportEnd);
+}
+
+fn drag_card_to_workspace(h: &mut Harness, id: &ItemId, work: WorkspaceId, tile: Option<TileId>) {
+    let card = h.center(interned(&format!("item:{id}")));
+    h.act(|shelf, window, cx| {
+        shelf.press(id, &mouse_down(card, 1), window, cx);
+        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.fake.state().exporting = true;
+    h.fake.state().inside = true;
+    dwell_workspace(h, work);
+    match tile {
+        Some(tile) => {
+            let index = h.read(|shelf| shelf.tiles.iter().position(|each| each.id == tile)).expect("listed");
+            drag_over(h, interned(&format!("drop-tile:{index}")));
+        }
+        None => {
+            let zone = h.cx.debug_bounds("drop-zone").expect("drop zone");
+            drag_to(h, point(zone.right() - px(8.), zone.bottom() - px(8.)));
+        }
+    }
+    finish_export_drop(h);
 }
 
 #[gpui::test]
@@ -401,22 +431,7 @@ fn moving_a_note_preserves_shared_attachments_in_source_and_rewrites_moved_links
     });
 
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
-    let card = h.center(interned(&format!("item:{note_a}")));
-    h.act(|shelf, window, cx| {
-        shelf.press(&note_a, &mouse_down(card, 1), window, cx);
-        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
-    });
-    h.fake.state().exporting = true;
-    h.fake.state().inside = true;
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(400));
-    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
-    h.elapse(Duration::from_millis(400));
-    let zone = h.cx.debug_bounds("drop-zone").expect("drop zone");
-    drag_to(&mut h, point(zone.right() - px(8.), zone.bottom() - px(8.)));
-    h.send(Event::DropBack);
-    h.fake.state().exporting = false;
-    h.send(Event::ExportEnd);
+    drag_card_to_workspace(&mut h, &note_a, work, None);
 
     let saved = h.saved();
     let main_items = saved.items_in(WorkspaceId::MAIN);
@@ -446,42 +461,12 @@ fn moving_a_single_duplicate_stays_on_all_tab_and_cross_workspace_to_note_attach
         shelf.items_changed(cx);
     });
     let dup_id = h.id_of("dup.txt");
-    let card = h.center(interned(&format!("item:{dup_id}")));
-    h.act(|shelf, window, cx| {
-        shelf.press(&dup_id, &mouse_down(card, 1), window, cx);
-        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
-    });
-    h.fake.state().exporting = true;
-    h.fake.state().inside = true;
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(400));
-    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
-    h.elapse(Duration::from_millis(400));
-    let zone = h.cx.debug_bounds("drop-zone").expect("drop zone");
-    drag_to(&mut h, point(zone.right() - px(8.), zone.bottom() - px(8.)));
-    h.send(Event::DropBack);
-    h.fake.state().exporting = false;
-    h.send(Event::ExportEnd);
+    drag_card_to_workspace(&mut h, &dup_id, work, None);
     assert!(h.read(|shelf| shelf.filter() == Filter::All), "moving a single duplicate file must stay on All tab");
 
     h.act(|shelf, window, cx| shelf.switch_workspace(WorkspaceId::MAIN, window, cx));
     let other_id = h.id_of("other.txt");
-    let card = h.center(interned(&format!("item:{other_id}")));
-    h.act(|shelf, window, cx| {
-        shelf.press(&other_id, &mouse_down(card, 1), window, cx);
-        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
-    });
-    h.fake.state().exporting = true;
-    h.fake.state().inside = true;
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(400));
-    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
-    h.elapse(Duration::from_millis(400));
-    let tile_index = h.read(|shelf| shelf.tiles.iter().position(|each| each.id == note_tile)).expect("listed");
-    drag_over(&mut h, interned(&format!("drop-tile:{tile_index}")));
-    h.send(Event::DropBack);
-    h.fake.state().exporting = false;
-    h.send(Event::ExportEnd);
+    drag_card_to_workspace(&mut h, &other_id, work, Some(note_tile));
     let opened = h.previewed().expect("note opened in Work");
     let work_other = h
         .read(|shelf| shelf.store.items().iter().find(|i| i.path == other).map(|i| i.id.clone()))

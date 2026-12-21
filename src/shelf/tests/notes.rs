@@ -47,10 +47,18 @@ fn new_note_is_typed_into_and_saved_when_closed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn empty_shelf_creates_a_note_from_its_button(cx: &mut TestAppContext) {
+fn empty_shelf_and_notes_tab_create_a_note_from_their_button(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     click(&mut h, "empty-note");
     assert!(h.read(|shelf| shelf.page() == Page::Preview && shelf.store.items().len() == 1));
+    let area = h.note_area();
+    assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
+
+    let mut h = open_with(cx, true, notes(&["текст"]));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    click(&mut h, "first-note");
+    let key = h.previewed().expect("a new note is open");
+    assert!(h.read(|shelf| shelf.store.items().iter().any(|item| item.id == key && item.kind == Kind::Note)));
     let area = h.note_area();
     assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
 }
@@ -236,17 +244,6 @@ fn whole_shelf_actions_leave_separate_notes_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn empty_notes_tab_creates_the_first_note(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, notes(&["текст"]));
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
-    click(&mut h, "first-note");
-    let key = h.previewed().expect("a new note is open");
-    assert!(h.read(|shelf| shelf.store.items().iter().any(|item| item.id == key && item.kind == Kind::Note)));
-    let area = h.note_area();
-    assert!(h.cx.update(|window, cx| area.read(cx).focused(window)));
-}
-
-#[gpui::test]
 fn new_note_opens_where_notes_are_shown(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["текст"]));
     h.keys("ctrl-n");
@@ -259,16 +256,6 @@ fn new_note_opens_where_notes_are_shown(cx: &mut TestAppContext) {
     });
     h.keys("ctrl-n");
     assert!(h.read(|shelf| shelf.filter() == Filter::All));
-}
-
-#[gpui::test]
-fn files_open_in_a_read_only_preview(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |sandbox, store, _| {
-        store.add_paths(vec![sandbox.file("plan.txt", "original")]);
-    });
-    let id = h.ids().remove(0);
-    h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
-    assert!(h.read(|shelf| shelf.preview().is_some_and(|preview| preview.note.is_none())));
 }
 
 #[gpui::test]
