@@ -68,7 +68,7 @@ impl Shelf {
         let blank = self
             .store
             .item(&preview.key)
-            .is_some_and(|item| item.text.as_deref().is_some_and(|text| text.trim().is_empty()));
+            .is_some_and(|item| !item.named && item.text.as_deref().is_some_and(|text| text.trim().is_empty()));
         if blank {
             self.store.remove(&HashSet::from([preview.key.clone()]));
             self.selection.remove(&preview.key);
@@ -86,6 +86,7 @@ impl Shelf {
             return;
         };
         let note = self.note_for(&item, window, cx);
+        let focus_note = item.note();
         self.show(
             Screen::Preview(Preview {
                 key: key.clone(),
@@ -101,6 +102,15 @@ impl Shelf {
             }),
             cx,
         );
+        if focus_note && let Some(area) = self.note().map(|note| note.area.clone()) {
+            area.update(cx, |area, cx| area.focus_end(window, cx));
+        }
+        if self.catalog.searching()
+            && let Some(area) = self.note().map(|note| note.area.clone())
+        {
+            let query = self.search.read(cx).text().to_owned();
+            area.update(cx, |area, cx| area.reveal_text(&query, cx));
+        }
         self.check_note_spelling(cx);
         let path = item.path.clone();
         let services = self.services.clone();
@@ -236,7 +246,7 @@ impl Shelf {
             .and_then(|index| index.checked_add_signed(delta))
             .and_then(|index| order.get(index));
         if let Some(next) = next {
-            let back = self.preview().and_then(|preview| preview.back.clone());
+            let back = self.preview().and_then(|preview| preview.back.clone()).filter(|back| back.note != *next);
             self.show_preview(next.clone(), window, cx);
             if let Some(preview) = self.preview_mut() {
                 preview.back = back;
@@ -252,6 +262,9 @@ impl Shelf {
 
     pub fn open_previewed(&mut self, reveal: bool, cx: &mut Context<Self>) {
         if let Some(key) = self.previewed() {
+            if self.note().is_some() {
+                self.flush_typing(cx);
+            }
             self.open(&key, reveal, cx);
         }
     }
@@ -265,7 +278,7 @@ impl Shelf {
         }
     }
 
-    pub(super) fn remove_previewed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn remove_previewed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.previewed() else {
             return;
         };

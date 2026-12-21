@@ -225,6 +225,10 @@ impl Session {
         self.lent.as_ref()?.first().map(|item| item.workspace)
     }
 
+    pub(super) fn lent_only_notes(&self) -> bool {
+        self.lent.as_ref().is_some_and(|items| !items.is_empty() && items.iter().all(Item::note))
+    }
+
     pub(super) fn just_dismissed(&self, now: Instant) -> bool {
         self.dismissed.is_some_and(|at| now.saturating_duration_since(at) < DISMISS_GRACE)
     }

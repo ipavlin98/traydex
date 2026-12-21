@@ -28,8 +28,14 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const TITLE_LIMIT: usize = 96;
+const SNIPPET_LIMIT: usize = 64;
+
+pub(super) fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
 
 #[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug))]
@@ -78,6 +84,8 @@ pub struct Item {
     pub managed: bool,
     pub named: bool,
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -94,12 +102,14 @@ struct StoredItem {
     named: Option<bool>,
     #[serde(default)]
     pinned: bool,
+    #[serde(default)]
+    updated: Option<u64>,
 }
 
 impl From<StoredItem> for Item {
     fn from(stored: StoredItem) -> Self {
-        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned } = stored;
-        let mut item = Item { id, workspace, kind, title, path, text, managed, named: false, pinned };
+        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned, updated } = stored;
+        let mut item = Item { id, workspace, kind, title, path, text, managed, named: false, pinned, updated };
         if item.editable() {
             let text = item.text.as_deref().unwrap_or_default();
             let auto = title_of(text);
@@ -179,17 +189,38 @@ pub enum ImageData {
 
 impl Item {
     pub fn saved_text(storage: &Storage, text: String) -> Result<Self> {
+        let title = title_of(&text);
+        let kind = kind_of(&text);
+        let path = save_note(storage, &text)?;
         Ok(Self {
             id: ItemId::new(),
             workspace: WorkspaceId::MAIN,
-            kind: kind_of(&text),
-            title: title_of(&text),
-            path: save_note(storage, &text)?,
+            kind,
+            title,
+            path,
             text: Some(text),
             managed: true,
             named: false,
             pinned: false,
+            updated: None,
         })
+    }
+
+    pub fn snippet(storage: &Storage, text: String) -> Self {
+        let title = title_of(&text);
+        let kind = kind_of(&text);
+        Self {
+            id: ItemId::new(),
+            workspace: WorkspaceId::MAIN,
+            kind,
+            title,
+            path: storage.unique("snippet", "txt"),
+            text: Some(text),
+            managed: true,
+            named: false,
+            pinned: false,
+            updated: None,
+        }
     }
 
     pub fn icon(&self) -> &'static str {
@@ -231,12 +262,36 @@ impl Item {
         self.path.parent().map(|folder| Location::Folder(folder.to_path_buf()))
     }
 
+    pub fn attachment_ids(&self) -> Vec<ItemId> {
+        let mut ids = Vec::new();
+        if let Some(raw) = self.text.as_deref() {
+            for found in mention::mentions(raw) {
+                if !ids.contains(&found.id) {
+                    ids.push(found.id);
+                }
+            }
+        }
+        ids
+    }
+
+    pub fn editor_detail(&self) -> String {
+        let chars = self.shown_text().map_or(0, |text| text.chars().count());
+        let base = fill(tr().text_detail, chars);
+        match self.attachment_ids().len() {
+            0 => base,
+            1 => format!("{base} · {}", tr().note_attachments_one),
+            count => format!("{base} · {}", fill(tr().note_attachments_many, count)),
+        }
+    }
+
     pub fn describe(&self) -> Meta {
         let text = |detail| Meta { exists: true, detail, location: None };
         match self.kind {
-            Kind::Text | Kind::Note => {
-                text(fill(tr().text_detail, self.text.as_deref().unwrap_or_default().chars().count()))
+            Kind::Text => {
+                let count = self.shown_text().map_or(0, |shown| shown.chars().count());
+                text(fill(tr().text_detail, count))
             }
+            Kind::Note => text(self.note_subtitle()),
             Kind::Link => text(fill(tr().link_detail, host(self.text.as_deref().unwrap_or_default()))),
             Kind::Folder => Meta { exists: self.path.is_dir(), detail: tr().folder.into(), location: self.location() },
             Kind::File | Kind::Image => match fs::metadata(&self.path) {
@@ -278,6 +333,50 @@ fn title_of(text: &str) -> String {
     }
     let cut: String = title.chars().take(TITLE_LIMIT - 1).collect();
     format!("{}…", gpui::cut_before_ellipsis(&cut))
+}
+
+fn snippet_of(text: &str) -> String {
+    let plain = squash(text);
+    if plain.chars().count() <= SNIPPET_LIMIT {
+        return plain;
+    }
+    let cut: String = plain.chars().take(SNIPPET_LIMIT - 1).collect();
+    format!("{}…", gpui::cut_before_ellipsis(&cut))
+}
+
+fn relative_time(updated: u64, now: u64) -> String {
+    let elapsed = now.saturating_sub(updated);
+    if elapsed < 60 {
+        tr().just_now.into()
+    } else if elapsed < 3600 {
+        fill(tr().minutes_ago, elapsed / 60)
+    } else if elapsed < 86_400 {
+        fill(tr().hours_ago, elapsed / 3600)
+    } else {
+        fill(tr().days_ago, elapsed / 86_400)
+    }
+}
+
+impl Item {
+    fn note_subtitle(&self) -> String {
+        let shown = self.shown_text().unwrap_or_default();
+        let mut parts = Vec::new();
+        if self.named {
+            let snippet = snippet_of(&shown);
+            if !snippet.is_empty() {
+                parts.push(snippet);
+            }
+        }
+        match self.attachment_ids().len() {
+            0 => {}
+            1 => parts.push(tr().note_attachments_one.into()),
+            count => parts.push(fill(tr().note_attachments_many, count)),
+        }
+        if let Some(updated) = self.updated {
+            parts.push(relative_time(updated, now_secs()));
+        }
+        if parts.is_empty() { fill(tr().text_detail, shown.chars().count()) } else { parts.join(" · ") }
+    }
 }
 
 pub fn host(url: &str) -> &str {

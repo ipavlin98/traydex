@@ -32,7 +32,13 @@ impl Shelf {
             Page::Shelf => None,
             Page::Actions | Page::Edit => Some(tr().actions),
             Page::Settings => Some(tr().settings),
-            Page::Preview => Some(tr().preview),
+            Page::Preview => {
+                Some(if self.preview().and_then(|p| self.store().item(&p.key)).is_some_and(|i| i.note()) {
+                    tr().note_crumb
+                } else {
+                    tr().preview
+                })
+            }
             Page::Share => Some(tr().add_phone),
             Page::Hashes => Some(tr().add_hash),
             Page::Qr => Some(tr().add_qr),
@@ -110,6 +116,13 @@ impl Shelf {
             .gap(rem(space::LABEL))
             .cursor_pointer()
             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_page(Page::Shelf, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.safe_listener(|shelf, _, _, cx| {
+                    cx.stop_propagation();
+                    shelf.toggle_page(Page::Shelf, cx);
+                }),
+            )
             .when(brand.logo(), |d| {
                 d.child(
                     div()

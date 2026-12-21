@@ -63,6 +63,9 @@ impl Shelf {
         if action.cancels() {
             return log::debug!("The cancel tile does nothing");
         }
+        if matches!(action.kind, actions::Kind::Note) {
+            return self.note_from_payload(payload, cx);
+        }
         action.use_default(self.store.settings().tile_output);
         let title = action.title();
         let label = action.job_label();
@@ -125,6 +128,11 @@ impl Shelf {
     }
 
     pub fn refuses(&self, tile: TileId) -> bool {
+        if self.session.lent_only_notes()
+            && self.tiles.get(tile).is_some_and(|action| matches!(action.kind, actions::Kind::Note))
+        {
+            return true;
+        }
         let Some(offer) = self.session.offer() else {
             return false;
         };

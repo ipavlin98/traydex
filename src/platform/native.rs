@@ -211,6 +211,10 @@ impl Services for Native {
         shell::recycle(paths)
     }
 
+    fn unrecycle(&self, paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        shell::unrecycle(paths)
+    }
+
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
         preview::thumbnail(path, size)
     }
@@ -284,6 +288,14 @@ impl Services for Native {
 
     fn spellcheck(&self, text: &str) -> Vec<Range<usize>> {
         spell::check(text)
+    }
+
+    fn spell_suggest(&self, word: &str) -> Vec<String> {
+        spell::suggest(word)
+    }
+
+    fn spell_add(&self, word: &str) {
+        spell::add(word);
     }
 
     fn font(&self) -> Option<PathBuf> {

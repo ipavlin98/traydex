@@ -212,6 +212,7 @@ pub trait Services: Send + Sync {
     fn downloads_folder(&self) -> Result<PathBuf>;
     fn transfer(&self, files: &[PathBuf], folder: &Path, copy: bool) -> Result<()>;
     fn recycle(&self, paths: &[PathBuf]) -> Result<()>;
+    fn unrecycle(&self, paths: &[PathBuf]) -> Result<Vec<PathBuf>>;
 
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)>;
     fn preview_handler(&self, path: &Path) -> Option<Handler>;
@@ -237,5 +238,7 @@ pub trait Services: Send + Sync {
     fn ocr_languages(&self) -> Vec<(String, String)>;
     fn render_pdf(&self, path: &Path, each: &mut (dyn FnMut(RgbaImage) -> Result<()> + Send)) -> Result<()>;
     fn spellcheck(&self, text: &str) -> Vec<Range<usize>>;
+    fn spell_suggest(&self, word: &str) -> Vec<String>;
+    fn spell_add(&self, word: &str);
     fn font(&self) -> Option<PathBuf>;
 }

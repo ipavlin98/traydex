@@ -273,5 +273,6 @@ fn qr_item(text: &str, path: PathBuf) -> Item {
         managed: true,
         named: false,
         pinned: false,
+        updated: None,
     }
 }

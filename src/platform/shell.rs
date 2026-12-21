@@ -6,7 +6,11 @@ use crate::{
 };
 use anyhow::bail;
 use std::{
-    os::windows::ffi::OsStrExt,
+    collections::HashMap,
+    ffi::OsString,
+    fs,
+    mem::size_of,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 use windows::{
@@ -14,10 +18,10 @@ use windows::{
         System::Com::*,
         UI::{
             Shell::{Common::COMDLG_FILTERSPEC, *},
-            WindowsAndMessaging::SW_SHOWNORMAL,
+            WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, SW_SHOWNORMAL},
         },
     },
-    core::{HSTRING, PCWSTR, PWSTR, w},
+    core::{HSTRING, PCSTR, PCWSTR, PWSTR, w},
 };
 
 pub fn open(item: &Item) {
@@ -147,6 +151,115 @@ pub fn recycle(paths: &[PathBuf]) -> anyhow::Result<()> {
     }
 }
 
+fn recycle_info_path(data_path: &Path) -> Option<PathBuf> {
+    let name = data_path.file_name()?.to_str()?;
+    let suffix = name.strip_prefix("$R").or_else(|| name.strip_prefix("$r"))?;
+    Some(data_path.with_file_name(format!("$I{suffix}")))
+}
+
+fn parse_recycle_info(bytes: &[u8]) -> Option<(u64, PathBuf)> {
+    let version = u64::from_le_bytes(bytes.get(0..8)?.try_into().ok()?);
+    let deleted = u64::from_le_bytes(bytes.get(16..24)?.try_into().ok()?);
+    let (raw, limit) = match version {
+        1 => (bytes.get(24..)?, usize::MAX),
+        2 => {
+            let count = u32::from_le_bytes(bytes.get(24..28)?.try_into().ok()?) as usize;
+            (bytes.get(28..)?, count)
+        }
+        _ => return None,
+    };
+    let words: Vec<u16> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(limit)
+        .map(|pair| u16::from_le_bytes(*pair))
+        .take_while(|word| *word != 0)
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    Some((deleted, PathBuf::from(OsString::from_wide(&words))))
+}
+
+fn invoke_undelete(item: &IShellItem) -> windows::core::Result<()> {
+    unsafe {
+        let menu: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject)?;
+        let popup = CreatePopupMenu()?;
+        let result = (|| {
+            menu.QueryContextMenu(popup, 0, 1, 0x7FFF, CMF_NORMAL).ok()?;
+            let info = CMINVOKECOMMANDINFO {
+                cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
+                fMask: SEE_MASK_FLAG_NO_UI,
+                lpVerb: PCSTR(c"undelete".as_ptr().cast()),
+                ..Default::default()
+            };
+            menu.InvokeCommand(&info)
+        })();
+        let _ = DestroyMenu(popup);
+        result
+    }
+}
+
+fn restore_recycled(data_path: &Path, info_path: &Path, original: &Path) -> std::io::Result<()> {
+    if let Some(parent) = original.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(data_path, original)?;
+    let _ = fs::remove_file(info_path);
+    Ok(())
+}
+
+pub fn unrecycle(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
+    let fold = |path: &Path| path.to_string_lossy().to_lowercase();
+    let wanted: HashMap<String, &PathBuf> =
+        paths.iter().filter(|path| !path.exists()).map(|path| (fold(path), path)).collect();
+    if !wanted.is_empty() {
+        let bin: IShellItem = unsafe { SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) }?;
+        let entries: IEnumShellItems = unsafe { bin.BindToHandler(None, &BHID_EnumItems) }?;
+        let mut matches: HashMap<String, (u64, PathBuf, PathBuf, PathBuf, IShellItem)> = HashMap::new();
+        loop {
+            let mut batch: [Option<IShellItem>; 1] = [None];
+            let mut fetched = 0u32;
+            if unsafe { entries.Next(&mut batch, Some(&mut fetched)) }.is_err() || fetched == 0 {
+                break;
+            }
+            let [Some(item)] = batch else {
+                continue;
+            };
+            let Ok(raw_path) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else {
+                continue;
+            };
+            let Some(data_path) = (unsafe { take(raw_path) }).map(PathBuf::from) else {
+                continue;
+            };
+            let Some(info_path) = recycle_info_path(&data_path) else {
+                continue;
+            };
+            let Some((deleted, original)) = fs::read(&info_path).ok().and_then(|b| parse_recycle_info(&b)) else {
+                continue;
+            };
+            let key = fold(&original);
+            if !wanted.contains_key(&key) {
+                continue;
+            }
+            let replace = matches.get(&key).is_none_or(|(prev, ..)| deleted >= *prev);
+            if replace {
+                matches.insert(key, (deleted, data_path, info_path, original, item));
+            }
+        }
+        for (_, (_, data_path, info_path, original, item)) in matches {
+            if restore_recycled(&data_path, &info_path, &original).is_ok() {
+                let wide = HSTRING::from(data_path.as_os_str());
+                unsafe { SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, Some(wide.as_ptr().cast()), None) };
+            } else if let Err(error) = invoke_undelete(&item) {
+                log::warn!("Couldn't restore an item from the Recycle Bin: {error}");
+            }
+        }
+    }
+    Ok(paths.iter().filter(|path| path.exists()).cloned().collect())
+}
+
 pub fn transfer(files: &[PathBuf], folder: &Path, copy: bool) -> anyhow::Result<()> {
     let from = wide_list(files);
     let to: Vec<u16> = folder.as_os_str().encode_wide().chain([0, 0]).collect();
@@ -169,4 +282,47 @@ pub fn transfer(files: &[PathBuf], folder: &Path, copy: bool) -> anyhow::Result<
         code => bail!(fill(tr().file_operation_failed, format!("0x{code:X}"))),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recycle_info_parses_v1_and_v2_metadata() {
+        let target = r"C:\Users\Игорь\Traydex\content\снимок экрана.png";
+        let wide: Vec<u8> = target.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+
+        let mut v1 = Vec::new();
+        v1.extend_from_slice(&1u64.to_le_bytes());
+        v1.extend_from_slice(&42u64.to_le_bytes());
+        v1.extend_from_slice(&100u64.to_le_bytes());
+        v1.extend_from_slice(&wide);
+        assert_eq!(parse_recycle_info(&v1), Some((100, PathBuf::from(target))));
+
+        let mut v2 = Vec::new();
+        v2.extend_from_slice(&2u64.to_le_bytes());
+        v2.extend_from_slice(&42u64.to_le_bytes());
+        v2.extend_from_slice(&200u64.to_le_bytes());
+        v2.extend_from_slice(&((target.encode_utf16().count() + 1) as u32).to_le_bytes());
+        v2.extend_from_slice(&wide);
+        assert_eq!(parse_recycle_info(&v2), Some((200, PathBuf::from(target))));
+
+        assert_eq!(
+            recycle_info_path(Path::new(r"C:\$Recycle.Bin\S-1-5\$RABC.png")),
+            Some(PathBuf::from(r"C:\$Recycle.Bin\S-1-5\$IABC.png"))
+        );
+    }
+
+    #[test]
+    fn restore_recycled_moves_data_back_and_cleans_info_file() {
+        let sandbox = crate::testing::Sandbox::new();
+        let data = sandbox.file("$R123.png", "pixels");
+        let info = sandbox.file("$I123.png", "meta");
+        let original = sandbox.join("restored/pic.png");
+        restore_recycled(&data, &info, &original).expect("restore");
+        assert_eq!(fs::read_to_string(&original).expect("restored"), "pixels");
+        assert!(!data.exists());
+        assert!(!info.exists());
+    }
 }

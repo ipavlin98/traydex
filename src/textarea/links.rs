@@ -22,10 +22,16 @@ pub(super) struct Painted {
     radius: Pixels,
 }
 
+pub(super) struct Marks<'a> {
+    pub(super) marked: Option<Range<usize>>,
+    pub(super) misspelled: &'a [Range<usize>],
+    pub(super) urls: &'a [Range<usize>],
+    pub(super) tasks: &'a [super::rich::Task],
+}
+
 pub(super) fn runs(
     display: &Display,
-    marked: Option<Range<usize>>,
-    misspelled: &[Range<usize>],
+    marks: Marks<'_>,
     style: &TextStyle,
     t: Theme,
     looks: &HashMap<ItemId, Chip>,
@@ -35,11 +41,17 @@ pub(super) fn runs(
     for span in &display.spans {
         cuts.extend([span.label.start, span.label.end]);
     }
-    if let Some(marked) = &marked {
+    if let Some(marked) = &marks.marked {
         cuts.extend([marked.start, marked.end]);
     }
-    for range in misspelled {
+    for range in marks.misspelled {
         cuts.extend([range.start, range.end]);
+    }
+    for range in marks.urls {
+        cuts.extend([range.start, range.end]);
+    }
+    for task in marks.tasks {
+        cuts.extend([task.display_box.start, task.display_box.end]);
     }
     cuts.retain(|cut| *cut <= len);
     cuts.sort_unstable();
@@ -49,14 +61,21 @@ pub(super) fn runs(
             let (from, to) = (*pair.first()?, *pair.get(1)?);
             let label = display.spans.iter().find(|span| span.label.contains(&from));
             let in_chip = display.spans.iter().any(|span| span.display.contains(&from));
+            let in_url = !in_chip && marks.urls.iter().any(|range| range.contains(&from));
+            let in_task = !in_chip && marks.tasks.iter().any(|task| task.display_box.contains(&from));
             let color: Hsla = match label {
                 Some(span) if looks.get(&span.id).is_none_or(|chip| chip.missing) => t.faint.into(),
+                _ if in_task => t.bg.into(),
+                _ if in_url => t.accent_text.into(),
                 _ => style.color,
             };
             let mut run = run(to - from, style, color);
-            if marked.as_ref().is_some_and(|marked| marked.contains(&from)) {
+            if marks.marked.as_ref().is_some_and(|marked| marked.contains(&from)) {
                 run.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false });
-            } else if !in_chip && misspelled.iter().any(|range| range.contains(&from)) {
+            } else if in_url {
+                run.underline =
+                    Some(UnderlineStyle { thickness: px(1.), color: Some(t.accent_text.into()), wavy: false });
+            } else if !in_chip && !in_task && marks.misspelled.iter().any(|range| range.contains(&from)) {
                 run.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(t.danger.into()), wavy: true });
             }
             Some(run)
@@ -271,6 +290,29 @@ impl TextArea {
         }
     }
 
+    pub(super) fn press_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let selected = self.edit.selected();
+        if selected.is_empty() || !self.current().is_some_and(|layout| layout.in_selection(position)) {
+            return false;
+        }
+        let Some(raw) = self.raw().get(selected) else {
+            return false;
+        };
+        let mut ids = Vec::new();
+        for ch in raw.chars() {
+            if let Some(id) = self.refs.id(ch)
+                && !ids.contains(id)
+            {
+                ids.push(id.clone());
+            }
+        }
+        let only_chips = !ids.is_empty() && raw.chars().all(|c| is_chip(c) || c.is_whitespace());
+        let text = self.refs.plain(raw);
+        self.pressed_selection = Some((self.index_at(position), position));
+        cx.emit(AreaEvent::PressSelection { text, ids, only_chips, position });
+        true
+    }
+
     pub(super) fn press_chip(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.current().and_then(|layout| layout.chip_at(position)).map(|chip| chip.id.clone()) else {
             return false;
@@ -281,11 +323,20 @@ impl TextArea {
     }
 
     pub(super) fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        self.selecting = false;
+        if std::mem::take(&mut self.selecting) {
+            cx.notify();
+        }
+        let slop = self.current().map_or(px(CLICK_SLOP), |layout| layout.scaled(CLICK_SLOP));
+        if let Some((index, from)) = self.pressed_selection.take() {
+            let still = (event.position.x - from.x).abs() <= slop && (event.position.y - from.y).abs() <= slop;
+            if still {
+                self.move_to(index, cx);
+            }
+            return;
+        }
         let Some((id, from)) = self.pressed.take() else {
             return;
         };
-        let slop = self.current().map_or(px(CLICK_SLOP), |layout| layout.scaled(CLICK_SLOP));
         let still = (event.position.x - from.x).abs() <= slop && (event.position.y - from.y).abs() <= slop;
         let same = self.current().and_then(|layout| layout.chip_at(event.position)).is_some_and(|chip| chip.id == id);
         if still && same {
@@ -294,6 +345,9 @@ impl TextArea {
     }
 
     pub(super) fn hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.selecting {
+            return;
+        }
         let found = self
             .current()
             .and_then(|layout| layout.chip_at(position))

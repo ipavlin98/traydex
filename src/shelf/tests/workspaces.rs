@@ -349,3 +349,32 @@ fn dragging_shelf_cards_onto_another_workspace_moves_them_and_deduplicates_files
     assert!(moved.iter().any(|item| item.path == shared && item.pinned), "pin state preserved on merge");
     assert!(moved.iter().any(|item| item.path == unique));
 }
+
+#[gpui::test]
+fn right_clicking_workspace_returns_to_shelf_along_breadcrumbs(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Actions);
+    let trigger = h.center("workspace");
+    h.cx.simulate_mouse_down(trigger, MouseButton::Right, Modifiers::none());
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf);
+
+    let tile = h.tile(0);
+    h.act(|shelf, window, cx| shelf.open_editor(tile, None, window, cx));
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Edit);
+    let trigger = h.center("workspace");
+    h.cx.simulate_mouse_down(trigger, MouseButton::Right, Modifiers::none());
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf);
+
+    click(&mut h, "workspace");
+    assert!(h.cx.debug_bounds("workspace-menu").is_some());
+    let trigger = h.center("workspace");
+    h.cx.simulate_mouse_down(trigger, MouseButton::Right, Modifiers::none());
+    assert!(h.cx.debug_bounds("workspace-menu").is_none());
+
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Settings);
+    let home = h.center("home");
+    h.cx.simulate_mouse_down(home, MouseButton::Right, Modifiers::none());
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf);
+}

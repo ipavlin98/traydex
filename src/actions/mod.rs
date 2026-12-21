@@ -3,6 +3,7 @@ mod compress;
 mod convert;
 mod files;
 mod hash;
+mod metadata;
 mod ocr;
 mod output;
 mod pdf;
@@ -35,6 +36,7 @@ use self::compress::compress;
 use self::convert::convert;
 use self::files::{copy_paths, data_uri, launch, transfer, zip};
 use self::hash::hashes;
+use self::metadata::strip as strip_metadata;
 use self::ocr::recognize;
 use self::pdf::pdf;
 use self::phone::{qr, share};
@@ -138,6 +140,8 @@ pub fn pending(action: &Action, payload: &Payload) -> Option<Pending> {
         | Kind::Compress { .. }
         | Kind::Pdf
         | Kind::Unpack
+        | Kind::Note
+        | Kind::StripMetadata
         | Kind::Custom(_)
         | Kind::Cancel => None,
     }
@@ -296,6 +300,8 @@ fn execute(
         Kind::Rename => rename::prepare(files),
         Kind::Qr => qr(files),
         Kind::Ytdlp(_) => ytdlp::probe(files, progress, storage, system),
+        Kind::Note => Ok(Outcome::note(String::new())),
+        Kind::StripMetadata => strip_metadata(files, progress, storage),
         Kind::Custom(custom) => plugin::run(custom, action, files, progress, storage, system),
         Kind::Cancel => Ok(Outcome::note(String::new())),
     }

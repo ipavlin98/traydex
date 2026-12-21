@@ -7,8 +7,17 @@ use std::collections::HashSet;
 
 impl Shelf {
     pub fn launch(&mut self, tile: TileId, cx: &mut Context<Self>) {
+        let note_tile = self.tiles.get(tile).is_some_and(|action| matches!(action.kind, crate::actions::Kind::Note));
         match self.store.settings().tile_input {
             TileInput::Clipboard => self.paste_then(cx, move |shelf, payload, cx| shelf.perform(tile, payload, cx)),
+            TileInput::Selection if note_tile => {
+                let ids = self.attachable_selection();
+                if ids.is_empty() {
+                    self.fail(tr().select_first, cx);
+                } else {
+                    self.create_note_with(ids, None, cx);
+                }
+            }
             TileInput::Selection => match Payload::of(&self.selected_items()) {
                 Some(payload) => self.perform(tile, payload, cx),
                 None => self.fail(tr().select_first, cx),
@@ -51,7 +60,12 @@ impl Shelf {
         let items = self.session.returned();
         match target {
             Some(Target::Tile(tile)) => {
-                if let Some(payload) = Payload::of(&items) {
+                if self.tiles.get(tile).is_some_and(|action| matches!(action.kind, crate::actions::Kind::Note)) {
+                    let ids: Vec<ItemId> = items.into_iter().filter(|item| !item.note()).map(|item| item.id).collect();
+                    if !ids.is_empty() {
+                        self.create_note_with(ids, None, cx);
+                    }
+                } else if let Some(payload) = Payload::of(&items) {
                     self.perform(tile, payload, cx);
                 }
             }

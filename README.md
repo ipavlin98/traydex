@@ -134,8 +134,7 @@ moves it.<br><br>
 
 <img src="docs/media/notes.webp" alt="Creating a note and finding it with search" width="100%">
 
-`Ctrl+N` creates a note that saves as you type and highlights spelling mistakes using the Windows spell checker. Type `\` (or `@`) to link a file, picture, link or text from the shelf: hover the
-link to peek, click to open it; removing a linked card asks first. `/` searches the shelf, tolerating typos and text typed in the wrong keyboard
+`Ctrl+N` creates a note that saves as you type, supports lists, clickable `[ ]` checkboxes, `Ctrl+click` URLs, `Ctrl+F` search, and right-click Windows spellcheck suggestions. Attach files with the paperclip button, drag-and-drop, `Ctrl+V`, or `\` (`@`): hover a link to peek, click to open it, or drag all attachments out at once from the bottom strip; cards linked in notes stay safe when clearing the shelf. `/` or `Ctrl+F` searches the shelf, tolerating typos and text typed in the wrong keyboard
 layout.<br><br>
 
 </td>
@@ -189,7 +188,9 @@ remove yourself doesn't come back.
 | Folder | Moves or copies files to a chosen folder |
 | ZIP archive, Extract | Packs files into a ZIP; extracts ZIP, 7z, RAR, TAR and other archives |
 | To JPEG, To PNG, Compress photos | Converts images or makes a smaller copy (MozJPEG or WebP) |
+| Strip metadata | Removes EXIF, GPS and camera info from JPEG, PNG and WebP without quality loss |
 | To PDF | Joins images and text files into one PDF |
+| To note | Creates a new note with the dropped files attached |
 | Recognize text | Extracts text from screenshots, photos and scanned PDFs |
 | QR code, To phone | Shows text as a QR code; shares files with a phone over Wi-Fi |
 | Rename | Renames files by a rule: date and number, custom name, transliteration, web-friendly names |
@@ -211,7 +212,7 @@ remove yourself doesn't come back.
 | Search | `/` or `Ctrl+F` |
 | Preview | `Space` or double-click |
 | Open | `Enter` |
-| Copy, delete | `Ctrl+C`, `Delete` |
+| Copy, delete, undo removal | `Ctrl+C`, `Delete`, `Ctrl+Z` |
 | Undo, redo in text fields | `Ctrl+Z`, `Ctrl+Y` |
 | Select all, select a range | `Ctrl+A`, `Shift`+click |
 | Pin to the top | `P` |

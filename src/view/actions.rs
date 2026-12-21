@@ -91,7 +91,7 @@ const fn toggle(
     Toggle { id, icon, name, hint, kind, focus: None }
 }
 
-static TOGGLES: [Toggle; 16] = [
+static TOGGLES: [Toggle; 18] = [
     toggle("add-zip", "file-archive", || tr().add_zip, |_| tr().add_zip_hint, || Kind::Zip),
     toggle("add-unpack", "unpack", || tr().add_unpack, |_| tr().add_unpack_hint, || Kind::Unpack),
     toggle("add-jpeg", "image", || tr().add_jpeg, |_| tr().add_convert_hint, || Kind::Jpeg),
@@ -129,6 +129,8 @@ static TOGGLES: [Toggle; 16] = [
     toggle("add-rename", "rename", || tr().add_rename, |_| tr().add_rename_hint, || Kind::Rename),
     toggle("add-qr", "qr", || tr().add_qr, |_| tr().add_qr_hint, || Kind::Qr),
     toggle("add-ytdlp", "video", || tr().add_ytdlp, ytdlp_hint, || Kind::Ytdlp(Fetch::default())),
+    toggle("add-note", "note", || tr().add_note, |_| tr().add_note_hint, || Kind::Note),
+    toggle("add-metadata", "shield", || tr().add_metadata, |_| tr().add_metadata_hint, || Kind::StripMetadata),
 ];
 
 fn gif_hint(shelf: &Shelf) -> &'static str {

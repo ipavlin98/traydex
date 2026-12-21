@@ -72,6 +72,13 @@ impl Shelf {
             .hover(move |s| s.text_color(t.text))
             .cursor_pointer()
             .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.toggle_workspaces(window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.safe_listener(|shelf, _, _, cx| {
+                    cx.stop_propagation();
+                    shelf.toggle_page(Page::Shelf, cx);
+                }),
+            )
             .on_scroll_wheel(cx.safe_listener(Shelf::scroll_workspace))
             .when(!open, |d| d.tooltip(hint(t, tip)))
             .child(div().min_w_0().truncate().child(label))

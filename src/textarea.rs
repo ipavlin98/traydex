@@ -20,6 +20,7 @@ mod handler;
 mod history;
 mod layout;
 mod links;
+mod rich;
 mod words;
 
 pub(crate) use buffer::EditBuffer;
@@ -49,10 +50,14 @@ pub struct TextArea {
     misspelled: Vec<Range<usize>>,
     hovered: Option<ItemId>,
     pressed: Option<(ItemId, Point<Pixels>)>,
+    pressed_selection: Option<(usize, Point<Pixels>)>,
     asked: Option<(usize, String)>,
     dismissed: Option<usize>,
     suggesting: bool,
     anchor: Option<Bounds<Pixels>>,
+    find_query: String,
+    find_current: Option<usize>,
+    reveal_display: Option<usize>,
 }
 
 impl EventEmitter<Changed> for TextArea {}
@@ -60,10 +65,12 @@ impl EventEmitter<AreaEvent> for TextArea {}
 
 struct Frame {
     layout: Layout,
+    find_rects: Vec<(Bounds<Pixels>, bool)>,
     selections: Vec<Bounds<Pixels>>,
     cursor: Option<Bounds<Pixels>>,
     placeholder: Option<ShapedLine>,
     chips: Vec<Painted>,
+    tasks: Vec<rich::PlacedTask>,
     anchor: Option<Bounds<Pixels>>,
 }
 
@@ -89,10 +96,24 @@ impl TextArea {
             misspelled: Vec::new(),
             hovered: None,
             pressed: None,
+            pressed_selection: None,
             asked: None,
             dismissed: None,
             suggesting: false,
             anchor: None,
+            find_query: String::new(),
+            find_current: None,
+            reveal_display: None,
+        }
+    }
+
+    pub fn replace_range(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        if range.start <= range.end
+            && range.end <= self.raw().len()
+            && self.raw().is_char_boundary(range.start)
+            && self.raw().is_char_boundary(range.end)
+        {
+            self.replace(range, text, Edit::Other, cx);
         }
     }
 
@@ -106,6 +127,16 @@ impl TextArea {
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    pub fn focus_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let end = self.raw().len();
+        self.move_to(end, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
     }
 
     pub fn focused(&self, window: &Window) -> bool {
@@ -332,7 +363,14 @@ impl TextArea {
             "end" if control => self.travel(end, shift, cx),
             "home" => self.travel(self.row_edge(false), shift, cx),
             "end" => self.travel(self.row_edge(true), shift, cx),
-            "enter" if self.edit.marked().is_none() => self.replace(selected, "\n", Edit::Other, cx),
+            "enter" if self.edit.marked().is_none() => {
+                if collapsed && let Some((range, text)) = rich::enter_list(self.raw(), cursor) {
+                    self.write(range, &text, Edit::Other, cx);
+                } else {
+                    self.replace(selected, "\n", Edit::Other, cx);
+                }
+            }
+            _ if control && !shift && !keys.modifiers.alt && letter('f') => cx.emit(AreaEvent::Find),
             _ if control && letter('a') => self.select(0..end, cx),
             _ if control && (letter('c') || letter('x')) => {
                 if collapsed {
@@ -362,6 +400,25 @@ impl TextArea {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        self.pressed_selection = None;
+        if let Some((range, checked)) = self
+            .current()
+            .and_then(|layout| layout.task_at(event.position))
+            .map(|task| (task.edit_box.clone(), task.checked))
+        {
+            let replacement = if checked { "[ ]" } else { "[x]" };
+            self.write(range, replacement, Edit::Other, cx);
+            return cx.stop_propagation();
+        }
+        if event.modifiers.control
+            && let Some(url) = self.current().and_then(|layout| layout.url_at(event.position)).map(|u| u.url.clone())
+        {
+            cx.emit(AreaEvent::Url(url));
+            return cx.stop_propagation();
+        }
+        if event.click_count == 1 && !event.modifiers.shift && self.press_selection(event.position, cx) {
+            return cx.stop_propagation();
+        }
         if self.press_chip(event.position, cx) {
             return cx.stop_propagation();
         }
@@ -389,11 +446,19 @@ impl TextArea {
     fn scroll_by(&mut self, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(design::scaled(LINE_HEIGHT, window));
         self.scroll -= delta.y;
+        self.unhover(cx);
         cx.notify();
         cx.stop_propagation();
     }
 
-    fn text_runs(&self, display: &Display, style: &TextStyle, t: Theme) -> Vec<TextRun> {
+    fn text_runs(
+        &self,
+        display: &Display,
+        urls: &[Range<usize>],
+        tasks: &[rich::Task],
+        style: &TextStyle,
+        t: Theme,
+    ) -> Vec<TextRun> {
         let marked = self.edit.marked().map(|m| display.to_display(m.start)..display.to_display(m.end));
         let asked = self.asked.as_ref().map(|(at, _)| *at..self.cursor().max(*at));
         let misspelled: Vec<Range<usize>> = self
@@ -403,7 +468,7 @@ impl TextArea {
             .map(|range| display.to_display(range.start)..display.to_display(range.end))
             .filter(|range| range.start < range.end)
             .collect();
-        links::runs(display, marked, &misspelled, style, t, &self.looks)
+        links::runs(display, links::Marks { marked, misspelled: &misspelled, urls, tasks }, style, t, &self.looks)
     }
 
     fn frame(&self, bounds: Bounds<Pixels>, focused: bool, t: Theme, window: &mut Window) -> Frame {
@@ -412,7 +477,9 @@ impl TextArea {
         let line_height = design::scaled(LINE_HEIGHT, window);
         let width = (bounds.size.width - design::scaled(PADDING_X * 2., window)).max(px(10.));
         let display = Display::build(self.raw(), &self.refs, &self.looks);
-        let runs = self.text_runs(&display, &style, t);
+        let url_spans = rich::urls(display.text.as_ref(), &display.spans);
+        let task_list = rich::tasks(&display);
+        let runs = self.text_runs(&display, &url_spans, &task_list, &style, t);
         let lines = window
             .text_system()
             .shape_text(display.text.clone(), font_size, &runs, Some(width), None)
@@ -426,15 +493,26 @@ impl TextArea {
             display,
             rows,
             chips: Vec::new(),
+            tasks: Vec::new(),
+            urls: Vec::new(),
+            selections: Vec::new(),
             bounds,
             scroll: self.scroll,
             height,
             scale,
             rem: rem_size,
         };
-        let caret = layout.point(self.cursor());
         let mut scroll = self.scroll;
-        if self.reveal {
+        if let Some(shown) = self.reveal_display {
+            let at = layout.shown_point(shown);
+            if at.y < scroll {
+                scroll = at.y;
+            }
+            if at.y + line_height > scroll + view {
+                scroll = at.y + line_height - view;
+            }
+        } else if self.reveal {
+            let caret = layout.point(self.cursor());
             if caret.y < scroll {
                 scroll = caret.y;
             }
@@ -445,8 +523,20 @@ impl TextArea {
         layout.scroll = scroll.min((height - view).max(px(0.))).max(px(0.));
         let origin = layout.origin();
         let chips = links::place(&mut layout, origin, &self.looks, self.hovered.as_ref());
+        let tasks = rich::place_tasks(&layout, origin, &task_list);
+        layout.tasks = tasks.clone();
+        layout.urls = rich::place_urls(&layout, origin, &url_spans);
+        let find_hits = rich::find_matches(&layout.display, &self.find_query);
+        let mut find_rects = Vec::new();
+        for (index, range) in find_hits.iter().enumerate() {
+            let current = self.find_current == Some(index);
+            for rect in rich::range_bounds(&layout, origin, range) {
+                find_rects.push((rect, current));
+            }
+        }
         let collapsed = self.edit.selected().is_empty();
         let selections = if focused && !collapsed { self.selection_bounds(&layout, origin) } else { Vec::new() };
+        layout.selections = selections.clone();
         let cursor = (focused && collapsed).then(|| {
             let at = layout.point(self.cursor());
             caret_bounds(
@@ -462,7 +552,7 @@ impl TextArea {
         });
         let anchor =
             self.asked.as_ref().map(|(at, _)| Bounds::new(origin + layout.point(*at), size(px(1.), line_height)));
-        Frame { layout, selections, cursor, placeholder, chips, anchor }
+        Frame { layout, find_rects, selections, cursor, placeholder, chips, tasks, anchor }
     }
 
     fn selection_bounds(&self, layout: &Layout, origin: Point<Pixels>) -> Vec<Bounds<Pixels>> {
@@ -501,6 +591,7 @@ impl Render for TextArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.try_global::<Theme>().copied().unwrap_or_else(|| Theme::system(window.appearance()));
         let focused = self.focus.is_focused(window);
+        let selecting = self.selecting;
         let entity = cx.entity();
         let painter = entity.clone();
         div()
@@ -511,6 +602,7 @@ impl Render for TextArea {
             .line_height(rem(LINE_HEIGHT))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_mouse_down))
             .on_mouse_move(cx.listener(|area, event: &MouseMoveEvent, _, cx| area.hover_at(event.position, cx)))
             .on_hover(cx.listener(|area, hovered: &bool, _, cx| {
                 if !*hovered {
@@ -522,12 +614,19 @@ impl Render for TextArea {
                 canvas(
                     move |bounds, window, cx| {
                         let frame = entity.read(cx).frame(bounds, focused, t, window);
-                        let hitboxes: Vec<Hitbox> = frame
-                            .layout
-                            .chips
-                            .iter()
-                            .map(|chip| window.insert_hitbox(chip.bounds, HitboxBehavior::Normal))
-                            .collect();
+                        let hitboxes: Vec<(Hitbox, CursorStyle)> = if selecting {
+                            Vec::new()
+                        } else {
+                            frame
+                                .layout
+                                .chips
+                                .iter()
+                                .map(|chip| (chip.bounds, CursorStyle::PointingHand))
+                                .chain(frame.layout.tasks.iter().map(|task| (task.bounds, CursorStyle::PointingHand)))
+                                .chain(frame.selections.iter().map(|rect| (*rect, CursorStyle::OpenHand)))
+                                .map(|(rect, style)| (window.insert_hitbox(rect, HitboxBehavior::Normal), style))
+                                .collect()
+                        };
                         (frame, hitboxes)
                     },
                     move |bounds, (frame, hitboxes), window, cx| {
@@ -541,7 +640,7 @@ impl Render for TextArea {
 
 fn paint(
     frame: Frame,
-    hitboxes: &[Hitbox],
+    hitboxes: &[(Hitbox, CursorStyle)],
     bounds: Bounds<Pixels>,
     painter: &Entity<TextArea>,
     t: Theme,
@@ -552,11 +651,14 @@ fn paint(
     window.handle_input(&focus, ElementInputHandler::new(bounds, painter.clone()), cx);
     let line_height = frame.layout.line_height();
     let origin = frame.layout.origin();
-    for hitbox in hitboxes {
-        window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+    for (hitbox, style) in hitboxes {
+        window.set_cursor_style(*style, hitbox);
     }
     window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
         links::paint_backs(&frame.chips, t, window);
+        for &(rect, current) in &frame.find_rects {
+            window.paint_quad(fill(rect, if current { t.selection } else { t.selection_faint }));
+        }
         for selection in &frame.selections {
             window.paint_quad(fill(*selection, t.selection));
         }
@@ -571,6 +673,7 @@ fn paint(
             }
             let _ = row.line.paint(point(origin.x, top), line_height, TextAlign::Left, None, window, cx);
         }
+        rich::paint_tasks(&frame.tasks, t, window, cx);
         links::paint_icons(&frame.chips, t, window, cx);
         if let Some(cursor) = frame.cursor {
             window.paint_quad(fill(cursor, t.accent));
@@ -593,6 +696,7 @@ fn paint(
         area.extent.set((frame.layout.scroll, max));
         area.scroll = frame.layout.scroll;
         area.reveal = false;
+        area.reveal_display = None;
         area.layout = Some(frame.layout);
         if area.anchor != frame.anchor {
             area.anchor = frame.anchor;

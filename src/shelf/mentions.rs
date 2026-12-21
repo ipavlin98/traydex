@@ -27,7 +27,24 @@ impl Shelf {
                     self.session.press(vec![item], *position);
                 }
             }
+            AreaEvent::PressSelection { text, ids, only_chips, position } => {
+                let items = if *only_chips {
+                    ids.iter()
+                        .filter_map(|id| self.store.item(id).filter(|_| self.catalog.exists(id)).cloned())
+                        .collect()
+                } else if !text.is_empty() {
+                    vec![Item::snippet(self.store.storage(), text.clone())]
+                } else {
+                    Vec::new()
+                };
+                if !items.is_empty() {
+                    self.session.press(items, *position);
+                }
+            }
             AreaEvent::Paste => self.paste_then(cx, Self::attach),
+            AreaEvent::Url(url) => self.services.shell_open(url),
+            AreaEvent::Spell { range, word, bounds } => self.open_spell_menu(range.clone(), word.clone(), *bounds, cx),
+            AreaEvent::Find => self.open_note_find(window, cx),
         }
     }
 
@@ -51,7 +68,8 @@ impl Shelf {
     }
 
     fn mention_hits(&self, query: &str) -> Vec<ItemId> {
-        let candidates = self.store.items().iter().filter(|item| !item.note());
+        let current = self.previewed();
+        let candidates = self.store.items().iter().filter(|item| !item.note() && current.as_ref() != Some(&item.id));
         let Some(query) = Query::parse(query) else {
             return candidates.map(|item| item.id.clone()).collect();
         };
@@ -72,9 +90,9 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        let open = picker.is_some();
+        let active = picker.as_ref().is_some_and(|picker| !picker.hits.is_empty());
         note.picker = picker;
-        note.area.update(cx, |area, _| area.set_suggesting(open));
+        note.area.update(cx, |area, _| area.set_suggesting(active));
         self.sync_animations(cx);
         cx.notify();
     }
@@ -219,6 +237,47 @@ impl Shelf {
         self.hover.step_to(Hovered::Item(item.id.clone()));
         self.reveal_row(row / self.rows.get().columns.max(1));
         cx.notify();
+    }
+
+    pub fn open_attachment(&mut self, id: &ItemId, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if reveal {
+            self.show_on_shelf(id, cx);
+        } else {
+            self.open_mention(id, window, cx);
+        }
+    }
+
+    pub fn press_attachment(&mut self, id: &ItemId, position: Point<Pixels>) {
+        if let Some(item) = self.store.item(id).filter(|_| self.catalog.exists(id)).cloned() {
+            self.session.press(vec![item], position);
+        }
+    }
+
+    pub fn press_all_attachments(&mut self, position: Point<Pixels>) {
+        let Some(key) = self.previewed() else {
+            return;
+        };
+        let Some(note) = self.store.item(&key) else {
+            return;
+        };
+        let items: Vec<Item> = note
+            .attachment_ids()
+            .into_iter()
+            .filter_map(|id| self.store.item(&id).filter(|_| self.catalog.exists(&id)).cloned())
+            .collect();
+        if !items.is_empty() {
+            self.session.press(items, position);
+        }
+    }
+
+    pub fn attach_files(&mut self, cx: &mut Context<Self>) {
+        let services = self.services.clone();
+        let title = tr().pick_files;
+        self.dialog(
+            cx,
+            move || services.pick_files(title).map(|paths| (!paths.is_empty()).then_some(paths)),
+            move |shelf, paths, cx| shelf.attach(Payload::Paths(paths), cx),
+        );
     }
 
     pub(super) fn take_drop(&mut self, payload: Payload, cx: &mut Context<Self>) {

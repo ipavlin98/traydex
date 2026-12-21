@@ -1,4 +1,4 @@
-use super::{Item, ItemId, Kind, Scratch, Store, Unsaved, WorkspaceId, is_image, kind_of, storage, title_of};
+use super::{Item, ItemId, Kind, Scratch, Store, Unsaved, WorkspaceId, is_image, kind_of, now_secs, storage, title_of};
 use anyhow::Result;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,7 @@ impl Store {
                 text: None,
                 named: false,
                 pinned: false,
+                updated: None,
             };
             self.items.insert(front + count, item);
             count += 1;
@@ -73,6 +74,7 @@ impl Store {
                 managed: true,
                 named: false,
                 pinned: false,
+                updated: Some(now_secs()),
             },
         );
         self.touch(Unsaved::Now);
@@ -80,22 +82,35 @@ impl Store {
     }
 
     pub fn edit_text(&mut self, key: &ItemId, text: &str) {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == *key && item.editable()) else {
+        let Some(pos) = self.items.iter().position(|item| item.id == *key && item.editable()) else {
             return;
         };
-        let old = item.text.as_deref().unwrap_or_default();
-        if old == text {
-            return;
+        let mut bump = None;
+        if let Some(item) = self.items.get_mut(pos) {
+            let old = item.text.as_deref().unwrap_or_default();
+            if old == text {
+                return;
+            }
+            if !item.named {
+                item.title = title_of(text);
+            }
+            if !item.note() {
+                item.kind = kind_of(text);
+            } else {
+                item.updated = Some(now_secs());
+                bump = Some((item.workspace, item.pinned));
+            }
+            item.text = Some(text.to_owned());
+            if self.storage.owned(&item.path) && !self.edited.contains(key) {
+                self.edited.push(key.clone());
+            }
         }
-        if !item.named {
-            item.title = title_of(text);
-        }
-        if !item.note() {
-            item.kind = kind_of(text);
-        }
-        item.text = Some(text.to_owned());
-        if self.storage.owned(&item.path) && !self.edited.contains(key) {
-            self.edited.push(key.clone());
+        if let Some((workspace, pinned)) = bump {
+            let target = self.front(workspace, pinned);
+            if pos > target {
+                let item = self.items.remove(pos);
+                self.items.insert(target, item);
+            }
         }
         self.touch(Unsaved::Soon);
     }
@@ -127,6 +142,7 @@ impl Store {
             managed: true,
             named: false,
             pinned: false,
+            updated: None,
         };
         self.items.insert(self.front(workspace, false), item);
         self.touch(Unsaved::Now);
@@ -177,14 +193,53 @@ impl Store {
         count
     }
 
-    pub fn remove(&mut self, keys: &HashSet<ItemId>) {
-        let (gone, kept): (Vec<Item>, Vec<Item>) =
-            std::mem::take(&mut self.items).into_iter().partition(|item| keys.contains(&item.id));
+    pub fn remove(&mut self, keys: &HashSet<ItemId>) -> Vec<(usize, Item)> {
+        let mut gone = Vec::new();
+        let mut kept = Vec::with_capacity(self.items.len());
+        for (index, item) in std::mem::take(&mut self.items).into_iter().enumerate() {
+            if keys.contains(&item.id) {
+                gone.push((index, item));
+            } else {
+                kept.push(item);
+            }
+        }
         self.items = kept;
         if !gone.is_empty() {
             self.touch(Unsaved::Now);
         }
-        self.forget(gone);
+        self.forget(gone.iter().map(|(_, item)| item.clone()).collect());
+        gone
+    }
+
+    pub fn restore_items(&mut self, mut entries: Vec<(usize, Item)>) -> usize {
+        entries.sort_by_key(|(index, _)| *index);
+        let mut count = 0;
+        for (index, mut item) in entries {
+            if !self.workspaces().iter().any(|workspace| workspace.id() == item.workspace) {
+                continue;
+            }
+            if self
+                .items
+                .iter()
+                .any(|other| other.id == item.id || (other.workspace == item.workspace && other.path == item.path))
+            {
+                continue;
+            }
+            self.recycled.retain(|other| other.path != item.path);
+            self.binned.retain(|path| *path != item.path);
+            self.doomed.retain(|path| !storage::related(&item.path, path));
+            item.managed = self.storage.owned(&item.path);
+            if item.text.is_some() && item.managed && !self.edited.contains(&item.id) {
+                self.edited.push(item.id.clone());
+            }
+            let at = index.min(self.items.len());
+            self.items.insert(at, item);
+            count += 1;
+        }
+        if count > 0 {
+            self.touch(Unsaved::Now);
+        }
+        count
     }
 
     fn forget(&mut self, gone: Vec<Item>) {

@@ -897,3 +897,65 @@ fn up_and_down_scroll_text_preview_while_left_and_right_step_items(cx: &mut Test
     h.keys("right");
     assert_eq!(h.previewed(), Some(ids[1].clone()), "Right still advances to the next card");
 }
+
+#[gpui::test]
+fn ctrl_z_restores_removed_files_notes_and_cleared_shelf(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["a.txt", "b.txt", "c.txt"].map(|name| sandbox.file(name, name)).into());
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.remove(&ids[1], cx));
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "c.txt"]);
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "b.txt", "c.txt"], "Ctrl+Z puts a removed file back in place");
+
+    h.keys("ctrl-delete enter");
+    h.settle();
+    assert!(h.titles().is_empty());
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.titles(), ["a.txt", "b.txt", "c.txt"], "Ctrl+Z restores a cleared shelf");
+
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note_id = h.previewed().expect("note");
+    h.cx.simulate_input("Важная заметка");
+    h.keys("escape");
+    h.settle();
+    let note_path = h.read(|shelf| shelf.store.item(&note_id).expect("note").path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&note_id, cx));
+    h.settle();
+    assert!(h.read(|shelf| shelf.store.item(&note_id).is_none()));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.keys("escape");
+    h.settle();
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(
+        h.read(|shelf| shelf.store.item(&note_id).and_then(|i| i.text.clone())).as_deref(),
+        Some("Важная заметка"),
+        "closing a blank note does not clobber undo, and Ctrl+Z restores the deleted note"
+    );
+    assert_eq!(std::fs::read_to_string(&note_path).expect("note restored on disk"), "Важная заметка");
+}
+
+#[gpui::test]
+fn ctrl_z_restores_recycled_managed_file_from_the_recycle_bin(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let path = kept(store, "скриншот.png");
+        store.settings_mut().recycle = true;
+        store.add_paths(vec![path]);
+    });
+    let id = h.ids().remove(0);
+    let path = h.read(|shelf| shelf.store.items()[0].path.clone());
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    h.settle();
+    assert!(h.titles().is_empty());
+    assert!(!path.exists());
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.count(&Call::Unrecycle(vec![path.clone()])), 1);
+    assert!(path.exists(), "the recycled file is restored on disk");
+    assert_eq!(h.titles(), ["скриншот.png"]);
+}

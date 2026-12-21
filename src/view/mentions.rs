@@ -1,8 +1,10 @@
 use super::*;
+use crate::shelf::{NoteFind, SpellMenu};
 use crate::store::ItemId;
 use crate::textarea::Peek;
 
 const WIDTH: f32 = 300.;
+const SPELL_WIDTH: f32 = 200.;
 const VISIBLE_ROWS: f32 = 7.;
 const ROW: f32 = size::CONTROL;
 const LIST_HEIGHT: f32 = ROW * VISIBLE_ROWS;
@@ -14,6 +16,7 @@ const GAP: f32 = space::XS;
 const SNIPPET_LINES: f32 = 4.;
 const SNIPPET_CHARS: usize = 400;
 const CITE_WIDTH: f32 = 160.;
+const ATTACH_MAX_WIDTH: f32 = 148.;
 
 fn floating(t: Theme) -> Div {
     div()
@@ -36,6 +39,28 @@ fn place(around: Bounds<Pixels>, height: f32, window: &Window) -> (Point<Pixels>
     }
 }
 
+fn horizontal_fades(t: Theme, scroll: ScrollHandle) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let (offset, max) = (-scroll.offset().x, scroll.max_offset().x);
+            let width = scaled(FADE, window).min(bounds.size.width / 2.);
+            if Edge::Start.hidden(offset, max) {
+                let left = Bounds::new(bounds.origin, size(width, bounds.size.height));
+                window.paint_quad(gpui::fill(left, fade(t.bg, 270.)));
+            }
+            if Edge::End.hidden(offset, max) {
+                let right = Bounds::new(point(bounds.right() - width, bounds.top()), size(width, bounds.size.height));
+                window.paint_quad(gpui::fill(right, fade(t.bg, 90.)));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 fn floated(element: impl IntoElement, at: (Point<Pixels>, gpui::Anchor)) -> Deferred {
     deferred(anchored().position(at.0).anchor(at.1).snap_to_window_with_margin(px(space::XS)).child(element))
         .with_priority(1)
@@ -52,10 +77,205 @@ impl Shelf {
             let height = ROW * rows + MENU_PADDING * 2.;
             let menu = self.mention_menu(t, &picker.hits, picker.chosen, &picker.scroll, cx);
             overlays.push(floated(menu, place(anchor, height, window)).into_any_element());
+        } else if let Some(spell) = &note.spell {
+            overlays.push(self.spell_menu(t, spell, window, cx));
         } else if let Some(peek) = &note.peek {
             overlays.push(self.peek_card(t, peek, window, cx));
         }
         overlays
+    }
+
+    fn spell_menu(&self, t: Theme, spell: &SpellMenu, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let rows = spell.suggestions.len() + 1;
+        let height = ROW * rows as f32 + MENU_PADDING * 2. + if spell.suggestions.is_empty() { 0. } else { space::S };
+        let items: Vec<AnyElement> =
+            spell
+                .suggestions
+                .iter()
+                .enumerate()
+                .map(|(index, suggestion)| {
+                    let replacement = suggestion.clone();
+                    div()
+                        .id(("spell-pick", index))
+                        .marked(format!("spell-pick:{index}"))
+                        .h(rem(ROW))
+                        .px(rem(space::M))
+                        .flex()
+                        .items_center()
+                        .rounded(rem(radius::SMALL))
+                        .cursor_pointer()
+                        .text_size(rem(text::SMALL))
+                        .text_color(t.text)
+                        .hover(move |s| s.bg(t.hover))
+                        .child(div().min_w_0().truncate().child(suggestion.clone()))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.safe_listener(move |shelf, _, window, cx| {
+                            shelf.apply_spell(replacement.clone(), window, cx)
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+        let add_row = div()
+            .id("spell-add")
+            .marked("spell-add")
+            .h(rem(ROW))
+            .px(rem(space::M))
+            .flex()
+            .items_center()
+            .gap(rem(space::S))
+            .rounded(rem(radius::SMALL))
+            .cursor_pointer()
+            .text_size(rem(text::SMALL))
+            .text_color(t.muted)
+            .hover(move |s| s.bg(t.hover).text_color(t.text))
+            .child(icon("plus", t.muted, glyph::XS))
+            .child(div().min_w_0().truncate().child(tr().add_to_dictionary))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.add_spell_word(window, cx)));
+        let divider = (!items.is_empty()).then(|| div().my(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border));
+        let card = div()
+            .w(rem(SPELL_WIDTH))
+            .flex()
+            .flex_col()
+            .rounded(rem(radius::LARGE))
+            .border_1()
+            .border_color(t.border_strong)
+            .bg(t.surface)
+            .id("spell-menu")
+            .marked("spell-menu")
+            .p(rem(MENU_PADDING))
+            .occlude()
+            .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_spell_menu(cx)))
+            .children(items)
+            .children(divider)
+            .child(add_row)
+            .enter("spell-menu-enter", Motion::Drop, self.animated());
+        floated(card, place(spell.bounds, height, window)).into_any_element()
+    }
+
+    pub(super) fn note_attachments_strip(
+        &self,
+        t: Theme,
+        item: &Item,
+        scroll: &ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let items: Vec<&Item> = item.attachment_ids().into_iter().filter_map(|id| self.store().item(&id)).collect();
+        if items.is_empty() {
+            return None;
+        }
+        let existing = items.iter().filter(|each| self.catalog().exists(&each.id)).count();
+        let pills: Vec<AnyElement> = items
+            .iter()
+            .map(|attached| {
+                let id = attached.id.clone();
+                let press_id = id.clone();
+                let exists = self.catalog().exists(&id);
+                div()
+                    .id(SharedString::from(format!("note-attach-{id}")))
+                    .marked(format!("note-attach:{id}"))
+                    .h(rem(size::BUTTON))
+                    .max_w(rem(ATTACH_MAX_WIDTH))
+                    .flex_shrink_0()
+                    .px(rem(space::S))
+                    .flex()
+                    .items_center()
+                    .gap(rem(space::XS))
+                    .rounded(rem(radius::SMALL))
+                    .bg(if exists { t.surface } else { t.hover })
+                    .border_1()
+                    .border_color(t.border)
+                    .cursor_pointer()
+                    .text_size(rem(text::SMALL))
+                    .text_color(if exists { t.text } else { t.faint })
+                    .hover(move |s| s.bg(t.hover).border_color(t.border_strong))
+                    .child(icon(attached.icon(), if exists { t.accent_text } else { t.faint }, glyph::XS))
+                    .child(div().min_w_0().truncate().child(attached.title.clone()))
+                    .tooltip(hint(t, Tip::plain(attached.title.clone()).line(Tip::muted(tr().mention_hint))))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.safe_listener(move |shelf, event: &MouseDownEvent, _, cx| {
+                            shelf.press_attachment(&press_id, event.position);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .on_click(cx.safe_listener(move |shelf, event: &ClickEvent, window, cx| {
+                        shelf.open_attachment(&id, event.modifiers().control, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let drag_all = (existing >= 2).then(|| {
+            div()
+                .id("note-drag-attachments")
+                .marked("note-drag-attachments")
+                .h(rem(size::BUTTON))
+                .flex_shrink_0()
+                .px(rem(space::S))
+                .flex()
+                .items_center()
+                .gap(rem(space::XS))
+                .rounded(rem(radius::SMALL))
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border)
+                .cursor_grab()
+                .text_size(rem(text::SMALL))
+                .text_color(t.muted)
+                .hover(move |s| s.bg(t.hover).text_color(t.text).border_color(t.border_strong))
+                .child(icon("grip", t.muted, glyph::XS))
+                .child(format!("{} ({existing})", tr().drag_attachments))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.safe_listener(|shelf, event: &MouseDownEvent, _, cx| {
+                        shelf.press_all_attachments(event.position);
+                        cx.stop_propagation();
+                    }),
+                )
+        });
+        let wheel_scroll = scroll.clone();
+        let strip_fades = horizontal_fades(t, scroll.clone());
+        Some(
+            bottom_bar(t)
+                .marked("note-attachments")
+                .justify_between()
+                .gap(rem(space::S))
+                .bg(t.bg)
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .on_scroll_wheel(cx.safe_listener(move |_, event: &ScrollWheelEvent, window, cx| {
+                            let max = wheel_scroll.max_offset().x;
+                            if max <= px(0.) {
+                                return;
+                            }
+                            let delta = event.delta.pixel_delta(window.line_height());
+                            let step = if delta.x != px(0.) { delta.x } else { delta.y };
+                            if step != px(0.) {
+                                let next = (wheel_scroll.offset().x + step).clamp(-max, px(0.));
+                                wheel_scroll.set_offset(point(next, px(0.)));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .id("note-attachments-list")
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap(rem(space::XS))
+                                .overflow_x_scroll()
+                                .track_scroll(scroll)
+                                .children(pills),
+                        )
+                        .child(strip_fades),
+                )
+                .children(drag_all),
+        )
     }
 
     fn mention_menu(
@@ -245,5 +465,68 @@ impl Shelf {
                 .on_click(cx.safe_listener(move |shelf, _, window, cx| shelf.open_citing(&key, window, cx)))
                 .into_any_element(),
         )
+    }
+
+    pub(super) fn note_find_bar(&self, t: Theme, find: &NoteFind, window: &Window, cx: &mut Context<Self>) -> Div {
+        let focused = find.input.read(cx).focused(window);
+        let has_query = !find.input.read(cx).text().is_empty();
+        let shown = if find.count == 0 { 0 } else { find.current.min(find.count - 1) + 1 };
+        let input = find.input.clone();
+        bottom_bar(t)
+            .marked("note-find-bar")
+            .justify_between()
+            .gap(rem(BAR_GAP))
+            .bg(t.surface)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(rem(BAR_GAP))
+                    .cursor(CursorStyle::IBeam)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.safe_listener(move |_, _: &MouseDownEvent, window, cx| {
+                            input.update(cx, |input, cx| input.focus(window, cx));
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(div().w(rem(BAR_ICON)).flex().justify_center().child(leading_icon(
+                        "search",
+                        if focused { t.text } else { t.faint },
+                        BAR_ICON,
+                    )))
+                    .child(div().flex_1().min_w_0().child(find.input.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(rem(BUTTON_GAP))
+                    .when(has_query, |d| {
+                        d.child(
+                            div()
+                                .id("note-find-count")
+                                .marked("note-find-count")
+                                .text_size(rem(text::SMALL))
+                                .text_color(t.muted)
+                                .child(format!("{shown}/{}", find.count)),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            t,
+                            "note-find-close",
+                            "close",
+                            Tip::keys(tr().clear_search, &[tr().escape_key]),
+                            false,
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.close_note_find(window, cx))),
+                    ),
+            )
     }
 }

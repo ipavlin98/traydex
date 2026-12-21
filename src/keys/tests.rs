@@ -44,6 +44,7 @@ fn default_window_shortcuts_dispatch_their_commands() {
         ("p", Command::Stick),
         ("delete", Command::Remove),
         ("backspace", Command::Remove),
+        ("ctrl-z", Command::Undo),
         ("ctrl-delete", Command::Clear),
     ];
     for (text, command) in expected {

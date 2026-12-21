@@ -24,6 +24,7 @@ pub enum Command {
     Mark,
     Stick,
     Remove,
+    Undo,
     Clear,
 }
 
@@ -34,7 +35,7 @@ pub enum Scope {
 }
 
 impl Command {
-    pub const ALL: [Command; 17] = [
+    pub const ALL: [Command; 18] = [
         Command::Toggle,
         Command::Pin,
         Command::Actions,
@@ -51,6 +52,7 @@ impl Command {
         Command::Mark,
         Command::Stick,
         Command::Remove,
+        Command::Undo,
         Command::Clear,
     ];
 
@@ -72,6 +74,7 @@ impl Command {
             Command::Mark => tr().key_mark,
             Command::Stick => tr().key_stick,
             Command::Remove => tr().key_remove,
+            Command::Undo => tr().key_undo,
             Command::Clear => tr().key_clear,
         }
     }
@@ -110,6 +113,7 @@ impl Command {
             Command::Mark => Shortcut::plain(VK_X),
             Command::Stick => Shortcut::plain(VK_P),
             Command::Remove => Shortcut::plain(VK_DELETE),
+            Command::Undo => Shortcut::ctrl(VK_Z),
             Command::Clear => Shortcut::ctrl(VK_DELETE),
         }
     }

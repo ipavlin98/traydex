@@ -309,3 +309,188 @@ fn note_spellcheck_runs_on_open_and_debounces_edits(cx: &mut TestAppContext) {
     h.elapse(Duration::from_millis(500));
     assert_eq!(checked.lock().expect("log").len(), 2, "leaving the note cancels the pending check");
 }
+
+#[gpui::test]
+fn enter_opens_a_note_focused_at_the_end_and_keeps_titled_empty_notes(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.keys("ctrl-n f2");
+    h.cx.simulate_input("Позвонить Саше");
+    h.keys("enter escape");
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf);
+    assert_eq!(h.titles(), ["Позвонить Саше"], "a titled note is kept even when its body is empty");
+    let id = h.ids().remove(0);
+    h.keys("down enter");
+    assert_eq!(h.previewed(), Some(id.clone()), "Enter opens a note inside Traydex instead of Notepad");
+    let area = h.note_area();
+    assert!(h.cx.update(|window, cx| area.read(cx).focused(window)), "opening a note focuses the text editor");
+    h.cx.simulate_input("в 15:00");
+    h.keys("escape");
+    h.keys("down enter");
+    h.cx.simulate_input("!");
+    assert_eq!(h.read(|shelf| shelf.store.item(&id).and_then(|i| i.text.clone())).as_deref(), Some("в 15:00!"));
+}
+
+#[gpui::test]
+fn editing_a_note_bumps_it_to_the_top_and_updates_its_subtitle(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let older = store.add_note();
+        store.edit_text(&older, "старая");
+        let newer = store.add_note();
+        store.edit_text(&newer, "новая");
+    });
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let ids = h.ids();
+    assert_eq!(h.titles(), ["новая", "старая"]);
+    h.act(|shelf, window, cx| shelf.show_preview(ids[1].clone(), window, cx));
+    h.cx.simulate_input(" правка");
+    h.keys("escape");
+    assert_eq!(h.titles(), ["старая правка", "новая"], "the edited note moves to the top");
+}
+
+#[gpui::test]
+fn spell_menu_replaces_word_and_adds_to_dictionary(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, fake| {
+        let note = store.add_note();
+        store.edit_text(&note, "превет мир");
+        fake.state().suggestions.insert("превет".into(), vec!["привет".into()]);
+    });
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
+    let bounds = gpui::Bounds::new(point(px(20.), px(20.)), size(px(1.), px(16.)));
+    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."превет".len(), "превет".into(), bounds, cx));
+    h.settle();
+    h.render();
+    let menu = h.cx.debug_bounds("spell-menu").expect("spell-menu");
+    let outside = point(menu.right() + px(24.), menu.bottom() + px(24.));
+    h.cx.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
+    h.render();
+    assert!(h.cx.debug_bounds("spell-menu").is_none(), "clicking outside closes the spell menu");
+
+    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."превет".len(), "превет".into(), bounds, cx));
+    h.settle();
+    h.render();
+    assert!(h.cx.debug_bounds("spell-menu").is_some());
+    click(&mut h, "spell-pick:0");
+    assert_eq!(h.read(|shelf| shelf.store.item(&id).and_then(|i| i.text.clone())).as_deref(), Some("привет мир"));
+    h.act(|shelf, _, cx| shelf.open_spell_menu(0.."привет".len(), "Traydex".into(), bounds, cx));
+    h.settle();
+    h.render();
+    click(&mut h, "spell-add");
+    h.settle();
+    assert_eq!(h.fake.state().dictionary, vec!["Traydex"]);
+}
+
+#[gpui::test]
+fn ctrl_f_searches_inside_a_note_and_steps_between_matches(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let note = store.add_note();
+        store.edit_text(&note, "один дом\nдва дома\nтри дома");
+    });
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    h.keys("ctrl-f");
+    h.render();
+    assert!(h.cx.debug_bounds("note-find-bar").is_some());
+    h.cx.simulate_input("дом");
+    assert_eq!(h.read(|shelf| shelf.note().and_then(|n| n.find.as_ref()).map(|f| (f.current, f.count))), Some((0, 3)));
+    h.keys("enter");
+    assert_eq!(h.read(|shelf| shelf.note().and_then(|n| n.find.as_ref()).map(|f| (f.current, f.count))), Some((1, 3)));
+    h.keys("escape");
+    assert!(h.read(|shelf| shelf.note().is_some_and(|n| n.find.is_none())));
+}
+
+#[gpui::test]
+fn creating_note_from_selection_and_tile_attaches_files_but_ignores_notes_tab(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let a = sandbox.file("a.png", png(2, 2));
+        let b = sandbox.file("b.txt", "b");
+        store.add_paths(vec![a, b]);
+        let note = store.add_note();
+        store.edit_text(&note, "существующая");
+    });
+    let a_id = h.read(|s| s.store.items().iter().find(|i| i.title == "a.png").expect("a").id.clone());
+    let b_id = h.read(|s| s.store.items().iter().find(|i| i.title == "b.txt").expect("b").id.clone());
+    let note_id = h.read(|s| s.store.items().iter().find(|i| i.note()).expect("note").id.clone());
+    h.act(|shelf, _, cx| {
+        shelf.toggle(&a_id, cx);
+        shelf.toggle(&b_id, cx);
+    });
+    h.render();
+    assert!(h.cx.debug_bounds("note-selected").is_some(), "selection bar shows + for non-note files");
+    click(&mut h, "note-selected");
+    let first_note = h.previewed().expect("note opened");
+    let text = h.read(|shelf| shelf.store.item(&first_note).and_then(|i| i.text.clone())).unwrap_or_default();
+    assert!(text.contains(&store::mention::token(&a_id, "a.png")));
+    assert!(text.contains(&store::mention::token(&b_id, "b.txt")));
+    h.keys("escape");
+
+    h.act(|shelf, _, cx| {
+        shelf.set_filter(Filter::All, cx);
+        shelf.toggle(&a_id, cx);
+    });
+    h.keys("ctrl-n");
+    let second_note = h.previewed().expect("note opened by Ctrl+N");
+    let text = h.read(|shelf| shelf.store.item(&second_note).and_then(|i| i.text.clone())).unwrap_or_default();
+    assert!(text.contains(&store::mention::token(&a_id, "a.png")));
+    h.keys("escape");
+
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    h.act(|shelf, _, cx| shelf.toggle(&note_id, cx));
+    h.render();
+    assert!(h.cx.debug_bounds("note-selected").is_none(), "no + button when selecting on the Notes tab");
+    h.keys("ctrl-n");
+    let blank_note = h.previewed().expect("blank note opened");
+    assert_eq!(h.read(|shelf| shelf.store.item(&blank_note).and_then(|i| i.text.clone())).as_deref(), Some(""));
+    h.keys("escape");
+
+    let tile = h.act(|shelf, _, cx| shelf.add_action(Action::new(actions::Kind::Note), cx)).expect("note tile");
+    let fresh = h.sandbox.file("fresh.pdf", "pdf");
+    h.act(|shelf, _, cx| shelf.perform(tile, Payload::Paths(vec![fresh.clone()]), cx));
+    h.settle();
+    let tile_note = h.previewed().expect("note opened by Note tile");
+    let fresh_id = h
+        .read(|shelf| shelf.store.items().iter().find(|i| i.path == fresh).map(|i| i.id.clone()))
+        .expect("dropped file added to shelf");
+    let text = h.read(|shelf| shelf.store.item(&tile_note).and_then(|i| i.text.clone())).unwrap_or_default();
+    assert!(text.contains(&store::mention::token(&fresh_id, "fresh.pdf")));
+}
+
+#[gpui::test]
+fn dragging_selected_text_in_note_starts_drag_and_clicking_collapses_selection(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let note = store.add_note();
+        store.edit_text(&note, "Привет мир сегодня");
+    });
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    h.keys("ctrl-a");
+    h.render();
+    let note_bounds = h.cx.debug_bounds("note").expect("note");
+    let start = point(note_bounds.left() + px(30.), note_bounds.top() + px(20.));
+
+    h.fake.take_calls();
+    h.cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    h.act(|shelf, _, cx| {
+        shelf.track(&mouse_move(point(start.x + px(30.), start.y), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    let dragged = h.fake.calls().iter().any(|call| matches!(call, Call::Drag(items) if items.len() == 1));
+    assert!(dragged, "dragging from inside selected text exports the selected snippet");
+
+    h.cx.simulate_mouse_up(point(start.x + px(30.), start.y), MouseButton::Left, Modifiers::none());
+    h.send(Event::ExportEnd);
+    let area = h.note_area();
+    let range = area.update_in(h.cx, |area, window, cx| area.selected_text_range(false, window, cx)).expect("sel");
+    assert!(!range.range.is_empty(), "selection stays intact after dragging it out");
+
+    h.fake.take_calls();
+    h.cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    h.cx.simulate_mouse_up(start, MouseButton::Left, Modifiers::none());
+    h.settle();
+    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Drag(_))), "plain click does not drag");
+    let range = area.update_in(h.cx, |area, window, cx| area.selected_text_range(false, window, cx)).expect("sel");
+    assert!(range.range.is_empty(), "plain click inside selection collapses it");
+}

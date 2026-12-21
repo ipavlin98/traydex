@@ -292,19 +292,69 @@ fn pasting_a_mention_into_another_note_refreshes_its_chip_look(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn clearing_the_shelf_warns_when_separate_notes_link_to_cleared_cards(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, files(&[REPORT]));
+fn clearing_the_shelf_keeps_cards_linked_in_separate_notes(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["временный.txt", REPORT]));
     let (_, report) = mention_report(&mut h);
+    let temp = h.id_of("временный.txt");
     h.keys("escape");
     h.act(|shelf, _, cx| {
         shelf.set_filter(Filter::All, cx);
         shelf.ask_clear(cx);
     });
-    assert!(h.read(|shelf| shelf.clear_breaks_notes()));
+    assert!(h.read(|shelf| shelf.keeps_linked()));
+    h.act(|shelf, _, cx| shelf.clear(cx));
+    assert!(h.read(|shelf| shelf.store.item(&report).is_some()), "linked card survives shelf clear");
+    assert!(h.read(|shelf| shelf.store.item(&temp).is_none()), "unlinked temp card is cleared");
+}
+
+#[gpui::test]
+fn note_attachment_strip_shows_files_and_drags_all_at_once(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["один.txt", REPORT]));
+    let first = h.id_of("один.txt");
+    let report = h.id_of(REPORT);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("один.txt"), h.sandbox.join(REPORT)])));
+    h.render();
+    assert!(h.cx.debug_bounds("note-attachments").is_some());
+    assert!(h.cx.debug_bounds("note-drag-attachments").is_some());
+    let drag_btn = h.center("note-drag-attachments");
     h.act(|shelf, _, cx| {
-        shelf.cancel_confirm(cx);
-        shelf.toggle_stuck(&report, cx);
-        shelf.ask_clear(cx);
+        shelf.press_all_attachments(drag_btn);
+        shelf.track(&mouse_move(point(drag_btn.x, drag_btn.y + px(40.)), Some(MouseButton::Left)), cx);
     });
-    assert!(!h.read(|shelf| shelf.clear_breaks_notes()), "a pinned cited card survives clear");
+    h.settle();
+    assert_eq!(h.count(&Call::Drag(vec![first, report])), 1);
+}
+
+#[gpui::test]
+fn attach_files_picks_files_from_disk_into_open_note(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let picked = h.sandbox.file("2026-04-12-report.pdf", "pdf");
+    h.fake.state().picked_files.push_back(Ok(vec![picked.clone()]));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.act(|shelf, _, cx| shelf.attach_files(cx));
+    h.settle();
+    let id = h.read(|shelf| shelf.store.items().iter().find(|i| i.path == picked).map(|i| i.id.clone()));
+    let id = id.expect("picked file added");
+    let area = h.note_area();
+    assert!(h.cx.update(|_, cx| area.read(cx).text()).contains(&store::mention::token(&id, "2026-04-12-report.pdf")));
+}
+
+#[gpui::test]
+fn dragging_a_note_exports_its_attached_files_too(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&["один.txt", REPORT]));
+    let first = h.id_of("один.txt");
+    let report = h.id_of(REPORT);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("один.txt"), h.sandbox.join(REPORT)])));
+    h.keys("escape");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let card = h.center(&format!("item:{note}"));
+    h.cx.simulate_mouse_down(card, MouseButton::Left, Modifiers::none());
+    h.act(|shelf, _, cx| {
+        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    assert_eq!(h.count(&Call::Drag(vec![note, first, report])), 1);
 }

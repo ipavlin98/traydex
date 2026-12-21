@@ -172,6 +172,28 @@ impl Shelf {
         (selected, exists, detail)
     }
 
+    fn cited_badge(&self, t: Theme, item: &Item) -> Option<Stateful<Div>> {
+        let names: Vec<&str> = self
+            .catalog()
+            .citing(&item.id)
+            .iter()
+            .filter_map(|note| self.store().item(note).map(|note| note.title.as_str()))
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .id(SharedString::from(format!("cited-mark-{}", item.id)))
+                .marked(format!("cited-mark:{}", item.id))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .child(icon("note", t.faint, glyph::XS))
+                .tooltip(hint(t, fill(tr().cited_in, names.join(", ")))),
+        )
+    }
+
     pub(super) fn row(
         &self,
         t: Theme,
@@ -206,17 +228,20 @@ impl Shelf {
             .gap(rem(space::L))
             .when(pointer, |d| d.hover(move |s| s.bg(t.hover)))
             .when(lit, |d| d.bg(t.hover));
+        let cited = self.cited_badge(t, item);
+        let detail_width = if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
         self.item_events(row, item, cx)
             .child(preview)
             .child(
                 subtitled(
                     subtitle_lift(cx),
                     self.item_title(t, item, text_width, TEXT_SIZE, 0., window),
-                    faded(t, text_width, detail, if lit { t.hover } else { t.bg }, pointer, 0.).text_color(if exists {
-                        t.muted
-                    } else {
-                        t.danger
-                    }),
+                    div().flex().items_center().gap(rem(space::XS)).children(cited).child(
+                        faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, 0.)
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(if exists { t.muted } else { t.danger }),
+                    ),
                 )
                 .flex_1()
                 .min_w_0()
@@ -341,12 +366,19 @@ impl Shelf {
                         self.item_title(t, item, text_width, CARD_TEXT_SIZE, covered, window)
                             .line_height(rem(line::SMALL)),
                     )
-                    .child(
-                        faded(t, text_width, detail, if lit { t.hover } else { t.bg }, pointer, covered)
-                            .text_size(rem(text::CAPTION))
-                            .line_height(rem(line::CAPTION))
-                            .text_color(if exists { t.muted } else { t.danger }),
-                    ),
+                    .child({
+                        let cited = self.cited_badge(t, item);
+                        let detail_width =
+                            if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
+                        div().flex().items_center().gap(rem(space::XS)).children(cited).child(
+                            faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, covered)
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(rem(text::CAPTION))
+                                .line_height(rem(line::CAPTION))
+                                .text_color(if exists { t.muted } else { t.danger }),
+                        )
+                    }),
             )
             .when_some(mark, |d, mark| {
                 d.child(

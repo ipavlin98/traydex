@@ -7,9 +7,8 @@ const LIST_PADDING: f32 = space::S;
 const GRID_TOP: f32 = space::L;
 const OVERSCAN_ROWS: f32 = 2.;
 const LAYOUT_ICON_ALPHA: f32 = 0.7;
-const SELECTION_BUTTONS: f32 = 3.;
 
-fn selection_span(tabs: &[(f32, f32)], selection: f32, raster: Raster) -> f32 {
+fn selection_span(tabs: &[(f32, f32)], selection: f32, buttons: f32, raster: Raster) -> f32 {
     let tabs = tabs
         .iter()
         .map(|(label, count)| raster.text(*label) + raster.rem(COUNT_GAP) + raster.text(*count))
@@ -17,8 +16,8 @@ fn selection_span(tabs: &[(f32, f32)], selection: f32, raster: Raster) -> f32 {
         + raster.rem(TAB_GAP) * tabs.len().saturating_sub(1) as f32;
     let bar = raster.text(selection)
         + raster.rem(SELECTION_LABEL_GAP)
-        + raster.rem(BAR_BUTTON) * SELECTION_BUTTONS
-        + raster.rem(BUTTON_GAP) * (SELECTION_BUTTONS - 1.);
+        + raster.rem(BAR_BUTTON) * buttons
+        + raster.rem(BUTTON_GAP) * (buttons - 1.);
     raster.rem(STRIP_PADDING) * 2. + tabs + raster.rem(SELECTION_MARGIN) + bar
 }
 
@@ -187,6 +186,7 @@ impl Shelf {
     }
 
     pub(super) fn selection_bar(&self, t: Theme, spread: bool, cx: &mut Context<Self>) -> Div {
+        let attachable = !self.attachable_selection().is_empty();
         div()
             .marked("selection-bar")
             .flex()
@@ -200,6 +200,21 @@ impl Shelf {
                     .flex()
                     .items_center()
                     .gap(rem(BUTTON_GAP))
+                    .when(attachable, |d| {
+                        d.child(
+                            icon_button(
+                                t,
+                                "note-selected",
+                                "plus",
+                                Tip::keys(tr().note_with_selected, &self.keys(Command::Note)),
+                                false,
+                            )
+                            .marked("note-selected")
+                            .on_click(
+                                cx.safe_listener(|shelf, _, window, cx| shelf.new_note_from_selection(window, cx)),
+                            ),
+                        )
+                    })
                     .child(
                         copy_button(
                             t,
@@ -239,8 +254,9 @@ impl Shelf {
             })
             .collect();
         let selection = text_width(window, &fill(tr().selected, self.selection().len()));
+        let buttons = if self.attachable_selection().is_empty() { 3. } else { 4. };
         let raster = Raster::of(window);
-        selection_span(&tabs, selection, raster) <= raster.px(window.viewport_size().width.into())
+        selection_span(&tabs, selection, buttons, raster) <= raster.px(window.viewport_size().width.into())
     }
 
     pub(super) fn shelf_page(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {

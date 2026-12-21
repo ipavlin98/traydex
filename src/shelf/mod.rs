@@ -23,6 +23,7 @@ mod settings;
 mod tasks;
 mod themes;
 mod tiles;
+mod undo;
 mod unpack;
 mod updates;
 mod workspaces;
@@ -50,6 +51,7 @@ pub(crate) use hover::Hover;
 pub(crate) use items::Rows;
 use jobs::{Ended, JobId, JobKind};
 pub use jobs::{Job, Jobs};
+pub use notes::{NoteFind, SpellMenu};
 pub use notices::{Notice, Notices, Place};
 pub use preview::Preview;
 pub use results::QR_COPY;
@@ -65,6 +67,7 @@ pub use tasks::SafeListener;
 use themes::Themes;
 pub use themes::{Paint, Picking};
 pub use tiles::{Edge, Lane};
+use undo::Deleted;
 use updates::{Check, Due, Updates};
 pub(crate) use workspaces::WorkspacePanel;
 
@@ -97,6 +100,7 @@ pub struct Shelf {
     screen: Screen,
     tabs: Tabs,
     selection: Selection,
+    deleted: Deleted,
     hover: Hover,
     search: Entity<TextInput>,
     find: PageSearch,
@@ -117,6 +121,7 @@ pub struct Shelf {
     appearance: WindowAppearance,
     animation_effects: bool,
     backdrop: WindowBackgroundAppearance,
+    window: AnyWindowHandle,
     focus: FocusHandle,
     scrolls: [ScrollHandle; 11],
     tab_strip: ScrollHandle,
@@ -222,6 +227,7 @@ impl Shelf {
             screen: Screen::Shelf,
             tabs: Tabs::default(),
             selection: Selection::default(),
+            deleted: Deleted::default(),
             hover: Hover::default(),
             search,
             find: PageSearch::new(find),
@@ -242,6 +248,7 @@ impl Shelf {
             appearance: window.appearance(),
             animation_effects,
             backdrop: WindowBackgroundAppearance::Opaque,
+            window: window.window_handle(),
             focus,
             scrolls: Default::default(),
             tab_strip: ScrollHandle::new(),

@@ -128,6 +128,8 @@ impl Shelf {
                 }
                 if let Some(next) = shelf.saving.finished() {
                     shelf.write(next, cx);
+                } else if !shelf.saving.busy() && shelf.deleted.take_queued_undo() {
+                    shelf.undo_remove(cx);
                 }
                 shelf.leave_when_saved(cx);
             },

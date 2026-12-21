@@ -217,6 +217,10 @@ fn watch(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Rc<std::cell::R
                 super::AreaEvent::Open { id, reveal } => Seen::Open(id.to_string(), *reveal),
                 super::AreaEvent::Press { id, .. } => Seen::Press(id.to_string()),
                 super::AreaEvent::Paste => Seen::Paste,
+                super::AreaEvent::Url(_)
+                | super::AreaEvent::Spell { .. }
+                | super::AreaEvent::Find
+                | super::AreaEvent::PressSelection { .. } => return,
             })
         })
         .detach()
@@ -339,7 +343,7 @@ fn wavy_spans(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Vec<String
         let style = window.text_style();
         let theme = crate::theme::Theme::system(window.appearance());
         let display = super::Display::build(area.raw(), &area.refs, &area.looks);
-        let runs = area.text_runs(&display, &style, theme);
+        let runs = area.text_runs(&display, &[], &[], &style, theme);
         let mut found = Vec::new();
         let mut at = 0;
         for run in runs {
@@ -402,4 +406,73 @@ fn pasting_external_paths_emits_paste_event_instead_of_inserting_raw_paths(cx: &
     cx.simulate_keystrokes("ctrl-end ctrl-v");
     assert!(pasted.get(), "file clipboard entries delegate to shelf attachment");
     assert_eq!(text(&area, cx), "Файлы: ");
+}
+
+#[gpui::test]
+fn lists_continue_on_enter_and_exit_when_empty(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "");
+    cx.simulate_input("- хлеб");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(&area, cx), "- хлеб\n- ");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(&area, cx), "- хлеб\n");
+    cx.simulate_input("1. первый");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(&area, cx), "- хлеб\n1. первый\n2. ");
+    cx.simulate_input("второй");
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!(text(&area, cx), "- хлеб\n1. первый\n2. второй\n");
+    cx.simulate_input("- [x] готово");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(&area, cx), "- хлеб\n1. первый\n2. второй\n- [x] готово\n- [ ] ");
+}
+
+#[gpui::test]
+fn clicking_checkbox_toggles_task_and_ctrl_click_opens_url(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "- [ ] задача\nСм. https://example.com/docs.");
+    let opened = Rc::new(std::cell::RefCell::new(None::<String>));
+    let seen = opened.clone();
+    let _sub = cx.update(|_, cx| {
+        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
+            if let super::AreaEvent::Url(url) = event {
+                *seen.borrow_mut() = Some(url.clone());
+            }
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let task_center = cx.update(|_, cx| area.read(cx).layout.as_ref().expect("layout").tasks[0].bounds.center());
+    cx.simulate_mouse_down(task_center, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(task_center, MouseButton::Left, Modifiers::default());
+    assert!(text(&area, cx).starts_with("- [x] задача"), "left click toggled checkbox");
+
+    let url_center = cx.update(|_, cx| area.read(cx).layout.as_ref().expect("layout").urls[0].bounds.center());
+    cx.simulate_mouse_down(url_center, MouseButton::Left, Modifiers::control());
+    cx.simulate_mouse_up(url_center, MouseButton::Left, Modifiers::control());
+    assert_eq!(opened.borrow().as_deref(), Some("https://example.com/docs"));
+}
+
+#[gpui::test]
+fn right_clicking_misspelled_word_emits_spell_event(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "превет мир");
+    let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
+    let span = 0.."превет".len();
+    area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
+    let captured = Rc::new(std::cell::RefCell::new(None::<String>));
+    let seen = captured.clone();
+    let _sub = cx.update(|_, cx| {
+        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
+            if let super::AreaEvent::Spell { word, .. } = event {
+                *seen.borrow_mut() = Some(word.clone());
+            }
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = cx.update(|_, cx| {
+        let layout = area.read(cx).layout.as_ref().expect("layout");
+        layout.origin() + layout.point(2) + point(px(2.), px(6.))
+    });
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    assert_eq!(captured.borrow().as_deref(), Some("превет"));
 }
