@@ -22,29 +22,14 @@ pub(super) fn compress(
     progress: &Progress,
     storage: &Storage,
 ) -> Result<Outcome> {
-    let images: Vec<&PathBuf> = files.iter().filter(|file| file.is_file() && compressible(file)).collect();
-    if images.is_empty() {
-        bail!(tr().compress_needs);
-    }
-    let mut report = Report { skipped: files.len() - images.len(), ..Report::default() };
-    let (mut before, mut after, mut optimal) = (0, 0, 0);
-    for (done, file) in images.iter().enumerate() {
-        if !progress.step(done, images.len()) {
-            break;
-        }
-        match compress_one(file, format, progress, storage) {
-            Ok(Some((target, from, to))) => {
-                report.created.push(target);
-                before += from;
-                after += to;
-            }
-            Ok(None) => {
-                report.skipped += 1;
-                optimal += 1;
-            }
-            Err(error) => report.fail(file, error),
-        }
-    }
+    let (mut before, mut after) = (0, 0);
+    let (report, optimal) = Report::run(files, compressible, tr().compress_needs, progress, |file| {
+        Ok(compress_one(file, format, progress, storage)?.map(|(target, from, to)| {
+            before += from;
+            after += to;
+            target
+        }))
+    })?;
     if report.created.is_empty() && report.error.is_none() && optimal > 0 {
         bail!(tr().already_compressed);
     }

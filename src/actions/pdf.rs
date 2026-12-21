@@ -71,11 +71,7 @@ pub(super) fn pdf(files: &[PathBuf], progress: &Progress, storage: &Storage, sys
     let target = output(sources.first().context(tr().pdf_needs)?, &format!("{name}.pdf"), storage, |target| {
         fs::write(target, writer.finish(catalog)).map_err(Into::into)
     })?;
-    let mut message = fill(tr().pdf_done, pages.len());
-    let skipped = files.len() - sources.len();
-    if skipped > 0 {
-        message = format!("{message} · {}", fill(tr().skipped, skipped));
-    }
+    let message = super::with_skipped(fill(tr().pdf_done, pages.len()), files.len() - sources.len());
     Ok(Outcome { message, created: vec![target], ..Outcome::default() })
 }
 
@@ -116,6 +112,15 @@ impl Writer {
         self.data.extend_from_slice(format!("{id} 0 obj\n<<{entries} /Length {} >>\nstream\n", bytes.len()).as_bytes());
         self.data.extend_from_slice(bytes);
         self.data.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+
+    fn image_stream(&mut self, width: u32, height: u32, space: &str, filter: &str, extra: &str, bytes: &[u8]) -> usize {
+        let id = self.reserve();
+        let entries = format!(
+            " /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {space} /BitsPerComponent 8 /Filter {filter}{extra}"
+        );
+        self.stream(id, &entries, bytes);
+        id
     }
 
     fn finish(mut self, root: usize) -> Vec<u8> {
@@ -183,11 +188,7 @@ fn embed_image(writer: &mut Writer, file: &Path) -> Result<(usize, u32, u32)> {
             _ => None,
         };
         if let Some(space) = space {
-            let id = writer.reserve();
-            let entries = format!(
-                " /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode"
-            );
-            writer.stream(id, &entries, &bytes);
+            let id = writer.image_stream(width, height, space, "/DCTDecode", "", &bytes);
             return Ok((id, width, height));
         }
     }
@@ -202,19 +203,11 @@ fn embed_image(writer: &mut Writer, file: &Path) -> Result<(usize, u32, u32)> {
         String::new()
     } else {
         let alpha: Vec<u8> = rgba.pixels().map(|pixel| pixel.0[3]).collect();
-        let id = writer.reserve();
-        let entries = format!(
-            " /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
-        );
-        writer.stream(id, &entries, &deflate(&alpha));
+        let id = writer.image_stream(width, height, "/DeviceGray", "/FlateDecode", "", &deflate(&alpha));
         format!(" /SMask {id} 0 R")
     };
     let rgb: Vec<u8> = rgba.pixels().flat_map(|pixel| [pixel.0[0], pixel.0[1], pixel.0[2]]).collect();
-    let id = writer.reserve();
-    let entries = format!(
-        " /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode{mask}"
-    );
-    writer.stream(id, &entries, &deflate(&rgb));
+    let id = writer.image_stream(width, height, "/DeviceRGB", "/FlateDecode", &mask, &deflate(&rgb));
     Ok((id, width, height))
 }
 

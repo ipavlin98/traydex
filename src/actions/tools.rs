@@ -107,23 +107,12 @@ impl Tool {
         let folder = folder(storage);
         fs::create_dir_all(&folder)?;
         let target = self.bundled(storage);
-        let result = match self.entry() {
-            Some(entry) => {
-                let archive = target.with_extension("zip");
-                let result = system
-                    .download(self.url(), &archive, progress)
-                    .and_then(|()| unpack(&archive, entry, &target, progress));
-                let _ = fs::remove_file(&archive);
-                result
-            }
-            None => {
-                let temp = target.with_extension("tmp");
-                let result =
-                    system.download(self.url(), &temp, progress).and_then(|()| Ok(fs::rename(&temp, &target)?));
-                let _ = fs::remove_file(&temp);
-                result
-            }
-        };
+        let staged = target.with_extension(if self.entry().is_some() { "zip" } else { "tmp" });
+        let result = system.download(self.url(), &staged, progress).and_then(|()| match self.entry() {
+            Some(entry) => unpack(&staged, entry, &target, progress),
+            None => Ok(fs::rename(&staged, &target)?),
+        });
+        let _ = fs::remove_file(&staged);
         if result.is_err() {
             let _ = fs::remove_dir(&folder);
         }

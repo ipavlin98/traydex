@@ -14,21 +14,13 @@ pub(super) fn is_video(path: &Path) -> bool {
 }
 
 pub(super) fn gif(files: &[PathBuf], progress: &Progress, storage: &Storage, system: &dyn Services) -> Result<Outcome> {
-    let videos: Vec<&PathBuf> = files.iter().filter(|file| file.is_file() && is_video(file)).collect();
-    if videos.is_empty() {
+    if !files.iter().any(|file| file.is_file() && is_video(file)) {
         bail!(tr().needs_video);
     }
     let ffmpeg = Tool::Ffmpeg.require(storage, system)?;
-    let mut report = Report { skipped: files.len() - videos.len(), ..Report::default() };
-    for (done, file) in videos.iter().enumerate() {
-        if !progress.step(done, videos.len()) {
-            break;
-        }
-        match gif_one(&ffmpeg, file, progress, storage, system) {
-            Ok(target) => report.created.push(target),
-            Err(error) => report.fail(file, error),
-        }
-    }
+    let (report, _) = Report::run(files, is_video, tr().needs_video, progress, |file| {
+        gif_one(&ffmpeg, file, progress, storage, system).map(Some)
+    })?;
     report.finish(tr().needs_video.to_string())
 }
 

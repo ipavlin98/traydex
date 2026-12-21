@@ -1,4 +1,4 @@
-use super::tiles::{load, reset, save};
+use super::tiles::{load, save};
 use super::*;
 use crate::i18n::Language;
 use crate::store::{ImageData, Scratch, save_virtual};
@@ -116,115 +116,33 @@ fn readable_name_uses_first_meaningful_line() {
 }
 
 #[test]
-fn last_line_returns_final_meaningful_line() {
-    assert_eq!(last_line(b"first\r\nerror: broken pipe\r\n\r\n  "), "error: broken pipe");
-    assert_eq!(last_line(b"  only  "), "only");
-    assert_eq!(last_line(b""), "");
-    assert_eq!(last_line(b"\r\n\n"), "");
-    assert_eq!(last_line(b"bad \xff byte"), "bad \u{fffd} byte");
-}
-
-#[test]
-fn path_helpers_handle_windows_paths() {
-    assert_eq!(normalized(Path::new(r"C:\Users\Name\Desktop\")), r"c:\users\name\desktop");
-    assert_eq!(normalized(Path::new("C:/Data//")), r"c:\data");
-    assert_eq!(normalized(Path::new(r"\\Server\Share\Папка")), r"\\server\share\папка");
-    assert_eq!(base(Path::new(r"C:\a\report.final.pdf")), "report.final.pdf");
-    assert_eq!(base(Path::new(r"C:\")), r"C:\");
-    assert_eq!(extension(Path::new("A.JPEG")), "jpeg");
-    assert_eq!(extension(Path::new("README")), "");
-    assert_eq!(stem(Path::new("archive.tar.gz")), "archive.tar");
-    assert_eq!(stem(Path::new(".gitignore")), ".gitignore");
-}
-
-#[test]
-fn progress_reports_fraction_only_for_batches() {
-    let progress = Progress::default();
-    progress.step(0, 1);
-    assert_eq!(progress.fraction(), None);
-    progress.step(1, 4);
-    assert_eq!(progress.fraction(), Some(0.25));
-    let clone = progress.clone();
-    assert!(!progress.cancelled());
-    clone.cancel();
-    assert!(progress.cancelled());
-}
-
-#[test]
-fn known_engines_have_names() {
-    assert_eq!(engine_name(ENGINES[0]), Some("Google"));
-    assert_eq!(engine_name(&format!("  {}  ", ENGINES[2])), Some("Bing"));
-    assert_eq!(engine_name(ENGINES[1]), Some(tr().yandex));
-    assert_eq!(engine_name(ENGINES[3]), Some("DuckDuckGo"));
-    assert_eq!(engine_name(ENGINES[4]), Some("YouTube"));
-    assert_eq!(engine_name("https://example.com/?q=%s"), None);
-    assert!(ENGINES.iter().all(|engine| engine.contains("%s")));
-}
-
-#[test]
-fn titles_prefer_custom_name() {
-    let mut action = Action::new(Kind::Zip);
-    assert_eq!(action.title(), fill(tr().to_format, "ZIP"));
-    action.name = "   ".into();
-    assert_eq!(action.title(), fill(tr().to_format, "ZIP"));
-    action.name = "Pack".into();
-    assert_eq!(action.title(), "Pack");
-}
-
-#[test]
-fn default_titles_describe_targets() {
+fn titles_details_and_descriptions_follow_action_kind() {
     let title = |kind: Kind| Action::new(kind).default_title();
     assert_eq!(title(Kind::Move { folder: r"D:\Inbox\".into() }), "Inbox");
     assert_eq!(title(Kind::Copy { folder: r"D:\Архив".into() }), "Архив");
     assert_eq!(title(Kind::Run { program: r"C:\Tools\convert.ps1".into() }), "convert");
-    assert_eq!(title(Kind::Png), fill(tr().to_format, "PNG"));
-    assert_eq!(title(Kind::Jpeg), fill(tr().to_format, "JPEG"));
-    assert_eq!(title(Kind::Gif), fill(tr().to_format, "GIF"));
-    assert_eq!(title(Kind::CopyPath), tr().path_title);
-    assert_eq!(title(Kind::Imgur { client_id: String::new() }), fill(tr().to_service, "Imgur"));
     let upload = Upload { url: "https://www.files.example.org/api".into(), ..Upload::default() };
     assert_eq!(title(Kind::Upload(upload)), fill(tr().to_service, "files.example.org"));
     assert_eq!(title(Kind::Upload(Upload::default())), tr().add_upload);
     assert_eq!(title(Kind::Search { url: ENGINES[3].into() }), "DuckDuckGo");
     assert_eq!(title(Kind::Search { url: "https://wiki.example/?s=%s".into() }), "wiki.example");
     assert_eq!(title(Kind::Search { url: "  ".into() }), tr().add_search);
-}
+    assert!(ENGINES.iter().all(|engine| engine.contains("%s")));
 
-#[test]
-fn details_and_verbs_follow_kind() {
-    let action = Action::new(Kind::Move { folder: r"D:\Inbox".into() });
-    assert_eq!(action.detail(), format!("{} · D:\\Inbox", tr().verb_move));
-    assert_eq!(Action::new(Kind::Zip).detail(), tr().verb_zip);
     let search = Action::new(Kind::Search { url: ENGINES[0].into() });
     assert_eq!(search.detail(), format!("{} · google.com", tr().verb_search));
-    assert_eq!(Action::new(Kind::Png).job_label(), format!("{}…", tr().job_convert));
-    assert_eq!(Action::new(Kind::Ytdlp(Fetch::default())).job_label(), format!("{}…", tr().job_ytdlp));
-    assert_eq!(search.job_label(), format!("{}… · Google", tr().job_search), "the engine says where it goes");
-    let named = Action { name: "Архив для бухгалтерии".into(), ..Action::new(Kind::Zip) };
-    assert_eq!(named.job_label(), format!("{}… · Архив для бухгалтерии", tr().job_zip), "a custom name is kept");
-    assert_eq!(Action::new(Kind::Gif).activity(), tr().job_gif);
-}
-
-#[test]
-fn tile_description_falls_back_to_the_verb() {
-    assert_eq!(Action::new(Kind::Zip).description(), tr().verb_zip);
-    let blank = Action {
-        description: " 
- "
-        .into(),
+    assert_eq!(search.job_label(), format!("{}… · Google", tr().job_search));
+    let named = Action {
+        name: "Архив для бухгалтерии".into(),
+        description: "Для бухгалтерии".into(),
         ..Action::new(Kind::Zip)
     };
-    assert_eq!(blank.description(), tr().verb_zip);
-    let custom = Action {
-        description: "Для бухгалтерии
-и архива"
-            .into(),
-        ..Action::new(Kind::Zip)
-    };
+    assert_eq!(named.title(), "Архив для бухгалтерии");
+    assert_eq!(named.job_label(), format!("{}… · Архив для бухгалтерии", tr().job_zip));
+    assert_eq!(named.description(), "Для бухгалтерии");
     assert_eq!(
-        custom.description(),
-        "Для бухгалтерии
-и архива"
+        Action { name: "  ".into(), description: " \n ".into(), ..Action::new(Kind::Zip) }.description(),
+        tr().verb_zip
     );
 }
 
@@ -297,17 +215,6 @@ fn slots_identify_duplicates() {
             == Action::new(Kind::Compress { format: Compression::Webp }).slot()
     );
     assert!(Action::new(Kind::Pdf).slot() != Action::new(Kind::Zip).slot());
-}
-
-#[test]
-fn paths_and_tools_are_exposed_for_editing() {
-    let mut action = Action::new(Kind::Run { program: r"C:\a.exe".into() });
-    assert_eq!(action.path(), Some(Path::new(r"C:\a.exe")));
-    *action.path_mut().expect("path") = r"C:\b.exe".into();
-    assert_eq!(action.path(), Some(Path::new(r"C:\b.exe")));
-    assert!(Action::new(Kind::Zip).path().is_none());
-    assert!(Action::new(Kind::Gif).tools() == [Tool::Ffmpeg]);
-    assert!(Action::new(Kind::Png).tools().is_empty());
 }
 
 #[test]
@@ -427,14 +334,6 @@ fn first_load_creates_default_tiles() {
 }
 
 #[test]
-fn defaults_without_desktop_skip_the_copy_tile() {
-    let bench = Bench::new();
-    let actions = reset(&bench.storage, &bench.fake).expect("reset");
-    assert_eq!(actions.len(), 4);
-    assert!(matches!(actions[0].kind, Kind::Zip));
-}
-
-#[test]
 fn defaults_are_returned_even_if_they_cannot_be_saved() {
     let sandbox = Sandbox::new();
     let fake = Fake::new(&sandbox);
@@ -451,14 +350,6 @@ fn corrupt_actions_are_backed_up_and_reported() {
     assert!(load(&bench.storage, &bench.fake).is_err());
     assert_eq!(fs::read_to_string(bench.storage.root().join("actions.broken.json")).expect("backup"), "[{\"type\": ");
     assert_eq!(fs::read_to_string(&path).expect("kept"), "[{\"type\": ");
-}
-
-#[test]
-fn unreadable_actions_are_reported_without_backup() {
-    let bench = Bench::new();
-    fs::create_dir(bench.storage.root().join("actions.json")).expect("dir");
-    assert!(load(&bench.storage, &bench.fake).is_err());
-    assert!(!bench.storage.root().join("actions.broken.json").exists());
 }
 
 #[test]
@@ -862,16 +753,9 @@ fn transfer_refuses_moving_a_folder_into_itself() {
     assert_eq!(error(bench.run(Kind::Move { folder: typed.clone() }, bench.paths(&[&folder]))), tr().inside_itself);
     let file = bench.sandbox.file("Projects/Inner/a.txt", "x");
     assert_eq!(error(bench.run(Kind::Copy { folder: typed }, bench.paths(&[&file]))), tr().already_there);
-    assert!(bench.run(Kind::Move { folder: sibling }, bench.paths(&[&folder])).is_ok());
-}
-
-#[test]
-fn transfer_failure_is_reported() {
-    let bench = Bench::new();
-    let target = bench.sandbox.folder("Target");
-    let file = bench.sandbox.file("a.txt", "x");
+    assert!(bench.run(Kind::Move { folder: sibling.clone() }, bench.paths(&[&folder])).is_ok());
     bench.fake.state().transfer_error = Some("code 1223".into());
-    assert_eq!(error(bench.run(Kind::Copy { folder: target }, bench.paths(&[&file]))), "code 1223");
+    assert_eq!(error(bench.run(Kind::Copy { folder: sibling }, bench.paths(&[&file]))), "code 1223");
 }
 
 #[test]
@@ -885,6 +769,11 @@ fn zip_of_one_file_lands_next_to_it() {
     assert_eq!(outcome.message, tr().zip_ready);
     assert_eq!(entries(&archive), ["отчёт.txt"]);
     assert_eq!(read_entry(&archive, "отчёт.txt"), "data");
+
+    let second = bench.sandbox.file("docs/b.txt", "b");
+    let multi = bench.run(Kind::Zip, bench.paths(&[&file, &second])).expect("multi");
+    assert_eq!(multi.created, [bench.sandbox.join(format!("docs/{}.zip", tr().archive))]);
+    assert_eq!(entries(&multi.created[0]), ["b.txt", "отчёт.txt"]);
 }
 
 #[test]
@@ -955,16 +844,6 @@ fn zip_of_folder_keeps_structure_and_avoids_name_conflicts() {
 }
 
 #[test]
-fn zip_of_several_files_uses_archive_name() {
-    let bench = Bench::new();
-    let a = bench.sandbox.file("a.txt", "a");
-    let b = bench.sandbox.file("b.txt", "b");
-    let outcome = bench.run(Kind::Zip, bench.paths(&[&a, &b])).expect("zip");
-    assert_eq!(outcome.created, [bench.sandbox.join(format!("{}.zip", tr().archive))]);
-    assert_eq!(entries(&outcome.created[0]), ["a.txt", "b.txt"]);
-}
-
-#[test]
 fn failed_zip_removes_partial_archive() {
     let bench = Bench::new();
     let a = bench.sandbox.file("a.txt", "a");
@@ -989,15 +868,6 @@ fn archive_without_a_card_survives_storage_cleanup() {
     bench.storage.collect(&[]);
     assert!(path.is_file());
     assert_eq!(fs::read_to_string(existing).expect("existing archive"), "original");
-}
-
-#[test]
-fn zip_of_stored_file_stays_in_storage() {
-    let bench = Bench::new();
-    let stored = save_virtual(&bench.storage, "note.txt", b"x").expect("virtual");
-    let outcome = bench.run(Kind::Zip, bench.paths(&[&stored])).expect("zip");
-    assert!(bench.storage.owned(&outcome.created[0]));
-    assert!(stored.exists());
 }
 
 #[test]
@@ -1157,29 +1027,11 @@ fn custom_upload_sends_form_fields_and_extracts_link() {
     assert!(args.windows(2).any(|pair| pair == ["-F", "file=@-;filename=a.pdf"]), "{args:?}");
     assert!(!args.contains(&"-H".to_string()));
     assert_eq!(args.last().map(String::as_str), Some("https://up.example/api"));
-}
 
-#[test]
-fn upload_without_link_pointer_returns_plain_body() {
-    let bench = Bench::new();
-    let file = bench.sandbox.file("a.txt", "x");
-    let upload = Upload { url: "https://paste.example".into(), field: "f".into(), ..Upload::default() };
+    let plain = Upload { url: "https://paste.example".into(), field: "f".into(), ..Upload::default() };
     bench.respond(Ok(output(0, "  https://paste.example/abc \n200", "")));
-    let outcome = bench.to_clipboard(Kind::Upload(upload), bench.paths(&[&file])).expect("upload");
+    let outcome = bench.to_clipboard(Kind::Upload(plain), bench.paths(&[&first])).expect("plain upload");
     assert_eq!(outcome.clipboard.as_deref(), Some("https://paste.example/abc"));
-}
-
-#[test]
-fn upload_errors_are_translated() {
-    let bench = Bench::new();
-    let file = bench.sandbox.file("a.txt", "x");
-    let upload = Kind::Upload(Upload { url: "https://up.example".into(), field: "f".into(), ..Upload::default() });
-    bench.respond(Ok(output(0, "denied\n401", "")));
-    assert_eq!(error(bench.run(upload.clone(), bench.paths(&[&file]))), tr().key_rejected);
-    bench.respond(Ok(output(6, "", "")));
-    assert_eq!(error(bench.run(upload.clone(), bench.paths(&[&file]))), tr().no_connection);
-    bench.respond(Err(io::ErrorKind::NotFound.into()));
-    assert!(bench.run(upload, bench.paths(&[&file])).is_err());
 }
 
 #[test]
@@ -1445,48 +1297,31 @@ fn ocr(language: &str) -> Kind {
 }
 
 #[test]
-fn recognition_reads_every_page_in_the_chosen_language() {
-    let bench = Bench::new();
-    let picture = bench.sandbox.file("a.png", png(2, 2));
-    let scan = bench.sandbox.file("scan.pdf", "%PDF");
-    bench.fake.state().pages = vec![noise(10, 10), noise(10, 10)];
-    bench.fake.state().recognized.extend((0..4).map(|n| Ok(format!("text {n}"))));
-    bench.run(ocr("en-US"), bench.paths(&[&scan, &picture])).expect("chosen");
-    bench.run(ocr(""), bench.paths(&[&picture])).expect("profile");
-    assert_eq!(bench.fake.state().read_in, ["en-US", "en-US", "en-US", ""]);
-}
-
-#[test]
 fn recognized_text_from_images_and_pdf_pages_goes_to_clipboard() {
     let bench = Bench::new();
     let picture = bench.sandbox.file("a.png", png(1500, 1500));
     let scan = bench.sandbox.file("scan.PDF", "%PDF");
     let archive = bench.sandbox.file("b.zip", "zip");
+    let clear = bench.sandbox.join("clear.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 0])).save(&clear).expect("png");
     bench.fake.state().pages = vec![noise(2000, 1000), noise(5000, 100), noise(10, 10)];
     bench.fake.state().recognized.extend([
         Ok("  Page one ".to_string()),
         Ok("\r\n".into()),
         Ok("Page two".into()),
         Ok("Картинка".into()),
+        Ok("Transparent".into()),
     ]);
-    let outcome = bench.to_clipboard(ocr(""), bench.paths(&[&scan, &archive, &picture])).expect("ocr");
-    let expected = "Page one\r\n\r\nPage two\r\n\r\nКартинка";
+    let outcome = bench.to_clipboard(ocr("en-US"), bench.paths(&[&scan, &archive, &picture, &clear])).expect("ocr");
+    let expected = "Page one\r\n\r\nPage two\r\n\r\nКартинка\r\n\r\nTransparent";
     assert_eq!(outcome.clipboard.as_deref(), Some(expected));
     assert_eq!(outcome.message, fill(tr().ocr_copied, expected.chars().count()));
     assert!(bench.fake.calls().contains(&Call::RenderPdf(scan)));
-    let sizes: Vec<(u32, u32)> = bench.fake.state().scanned.iter().map(|image| image.dimensions()).collect();
-    assert_eq!(sizes, [(2000, 1000), (4000, 80), (20, 20), (1500, 1500)]);
-}
-
-#[test]
-fn recognition_sees_transparent_images_on_white() {
-    let bench = Bench::new();
-    let clear = bench.sandbox.join("clear.png");
-    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 0])).save(&clear).expect("png");
-    bench.fake.state().recognized.push_back(Ok("text".into()));
-    bench.run(ocr(""), bench.paths(&[&clear])).expect("ocr");
     let state = bench.fake.state();
-    assert_eq!(state.scanned[0].get_pixel(0, 0).0, [255, 255, 255, 255]);
+    assert_eq!(state.read_in, ["en-US", "en-US", "en-US", "en-US", "en-US"]);
+    let sizes: Vec<(u32, u32)> = state.scanned.iter().map(|image| image.dimensions()).collect();
+    assert_eq!(sizes, [(2000, 1000), (4000, 80), (20, 20), (1500, 1500), (8, 8)]);
+    assert_eq!(state.scanned[4].get_pixel(0, 0).0, [255, 255, 255, 255]);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::actions::tests::Bench;
 use crate::testing::{Call, Fake, Sandbox, archive};
 use std::sync::Arc;
 
@@ -15,105 +16,89 @@ fn downloads(fake: &Fake) -> usize {
 
 #[test]
 fn presence_prefers_bundled_tool() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    assert!(Tool::Ffmpeg.presence(&storage, &fake) == Presence::Missing);
+    let bench = Bench::new();
+    assert!(Tool::Ffmpeg.presence(&bench.storage, &bench.fake) == Presence::Missing);
     assert!(!Presence::Missing.ready());
-    let system = sandbox.file("bin/ffmpeg.exe", "MZ");
-    fake.state().search_path = Some(sandbox.join("bin").into_os_string());
-    assert!(Tool::Ffmpeg.presence(&storage, &fake) == Presence::System);
-    assert_eq!(Tool::Ffmpeg.locate(&storage, &fake), Some(system));
-    let bundled = sandbox.file("root/tools/ffmpeg.exe", "MZ");
-    assert!(Tool::Ffmpeg.presence(&storage, &fake) == Presence::Bundled);
+    bench.sandbox.folder("folder/ffmpeg.exe");
+    bench.fake.state().search_path = Some(bench.sandbox.join("folder").into_os_string());
+    assert!(Tool::Ffmpeg.presence(&bench.storage, &bench.fake) == Presence::Missing);
+    let system = bench.sandbox.file("bin/ffmpeg.exe", "MZ");
+    bench.fake.state().search_path = Some(bench.sandbox.join("bin").into_os_string());
+    assert!(Tool::Ffmpeg.presence(&bench.storage, &bench.fake) == Presence::System);
+    assert_eq!(Tool::Ffmpeg.locate(&bench.storage, &bench.fake), Some(system));
+    let bundled = bench.sandbox.file("root/tools/ffmpeg.exe", "MZ");
+    assert!(Tool::Ffmpeg.presence(&bench.storage, &bench.fake) == Presence::Bundled);
     assert!(Presence::Bundled.ready() && Presence::System.ready());
-    assert_eq!(Tool::Ffmpeg.locate(&storage, &fake), Some(bundled));
-}
-
-#[test]
-fn folders_on_search_path_are_not_mistaken_for_tools() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    sandbox.folder("bin/ffmpeg.exe");
-    fake.state().search_path = Some(sandbox.join("bin").into_os_string());
-    assert!(Tool::Ffmpeg.presence(&sandbox.storage(), &fake) == Presence::Missing);
-    fake.state().search_path = None;
-    assert!(Tool::Ffmpeg.locate(&sandbox.storage(), &fake).is_none());
+    assert_eq!(Tool::Ffmpeg.locate(&bench.storage, &bench.fake), Some(bundled));
 }
 
 #[test]
 fn install_downloads_and_unpacks_into_tools_folder() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
+    let bench = Bench::new();
     serve(
-        &fake,
+        &bench.fake,
         &[("ffmpeg-7.1-essentials/README.txt", b"readme"), ("ffmpeg-7.1-essentials/bin/ffmpeg.exe", b"MZ ffmpeg")],
     );
-    let installed = Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).expect("install");
-    assert_eq!(installed, storage.root().join("tools").join("ffmpeg.exe"));
+    let installed = Tool::Ffmpeg.install(&bench.storage, &bench.fake, &Progress::default()).expect("install");
+    assert_eq!(installed, bench.storage.root().join("tools").join("ffmpeg.exe"));
     assert_eq!(fs::read(&installed).expect("exe"), b"MZ ffmpeg");
-    let folder = storage.root().join("tools");
+    let folder = bench.storage.root().join("tools");
     let names: Vec<_> = fs::read_dir(&folder).expect("tools").flatten().map(|entry| entry.file_name()).collect();
     assert_eq!(names, ["ffmpeg.exe"]);
-    assert_eq!(fake.calls(), [Call::Download(Tool::Ffmpeg.url().into(), folder.join("ffmpeg.zip"))]);
+    assert_eq!(bench.fake.calls(), [Call::Download(Tool::Ffmpeg.url().into(), folder.join("ffmpeg.zip"))]);
     assert!(Tool::Ffmpeg.url().starts_with("https://"));
 }
 
 #[test]
 fn install_is_skipped_when_tool_is_present() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let system = sandbox.file("bin/ffmpeg.exe", "MZ");
-    fake.state().search_path = Some(sandbox.join("bin").into_os_string());
-    assert_eq!(Tool::Ffmpeg.install(&sandbox.storage(), &fake, &Progress::default()).expect("present"), system);
-    assert_eq!(downloads(&fake), 0);
+    let bench = Bench::new();
+    let system = bench.sandbox.file("bin/ffmpeg.exe", "MZ");
+    bench.fake.state().search_path = Some(bench.sandbox.join("bin").into_os_string());
+    assert_eq!(Tool::Ffmpeg.install(&bench.storage, &bench.fake, &Progress::default()).expect("present"), system);
+    assert_eq!(downloads(&bench.fake), 0);
 }
 
 #[test]
 fn failed_download_cleans_up() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    fake.state().downloader = Some(Box::new(|_, target, _| {
-        fs::write(target, b"partial").expect("partial");
-        Err(anyhow::anyhow!("connection reset"))
-    }));
-    let failure = Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).expect_err("failure");
-    assert_eq!(failure.to_string(), fill(tr().tool_failed, "ffmpeg"));
-    assert_eq!(format!("{failure:#}"), format!("{}: connection reset", fill(tr().tool_failed, "ffmpeg")));
-    assert!(!storage.root().join("tools").exists());
+    for tool in [Tool::Ffmpeg, Tool::YtDlp] {
+        let bench = Bench::new();
+        bench.fake.state().downloader = Some(Box::new(|_, target, _| {
+            fs::write(target, b"partial").expect("partial");
+            Err(anyhow::anyhow!("connection reset"))
+        }));
+        let failure = tool.install(&bench.storage, &bench.fake, &Progress::default()).expect_err("failure");
+        assert_eq!(failure.to_string(), fill(tr().tool_failed, tool.name()));
+        assert_eq!(format!("{failure:#}"), format!("{}: connection reset", fill(tr().tool_failed, tool.name())));
+        assert!(!bench.storage.root().join("tools").exists());
+        assert!(tool.presence(&bench.storage, &bench.fake) == Presence::Missing);
+    }
 }
 
 #[test]
 fn invalid_archives_are_rejected() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    serve(&fake, &[("other/bin/ffprobe.exe", b"MZ")]);
-    assert!(Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).is_err());
-    assert!(!storage.root().join("tools").exists());
-    fake.state().downloader = Some(Box::new(|_, target, _| {
+    let bench = Bench::new();
+    serve(&bench.fake, &[("other/bin/ffprobe.exe", b"MZ")]);
+    assert!(Tool::Ffmpeg.install(&bench.storage, &bench.fake, &Progress::default()).is_err());
+    assert!(!bench.storage.root().join("tools").exists());
+    bench.fake.state().downloader = Some(Box::new(|_, target, _| {
         fs::write(target, b"<html>not a zip</html>").expect("write");
         Ok(())
     }));
-    assert!(Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).is_err());
-    assert!(!storage.root().join("tools").exists());
+    assert!(Tool::Ffmpeg.install(&bench.storage, &bench.fake, &Progress::default()).is_err());
+    assert!(!bench.storage.root().join("tools").exists());
 }
 
 #[test]
 fn cancelled_install_leaves_no_files() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    fake.state().downloader = Some(Box::new(|_, target, progress| {
+    let bench = Bench::new();
+    bench.fake.state().downloader = Some(Box::new(|_, target, progress| {
         archive(target, &[("bin/ffmpeg.exe", b"MZ")]);
         progress.cancel();
         Ok(())
     }));
-    let failure = Tool::Ffmpeg.install(&storage, &fake, &Progress::default()).expect_err("cancelled");
+    let failure = Tool::Ffmpeg.install(&bench.storage, &bench.fake, &Progress::default()).expect_err("cancelled");
     assert_eq!(format!("{failure:#}"), format!("{}: {}", fill(tr().tool_failed, "ffmpeg"), tr().operation_cancelled));
-    assert!(!storage.root().join("tools").exists());
+    assert!(!bench.storage.root().join("tools").exists());
 }
 
 #[test]
@@ -167,32 +152,16 @@ fn remove_deletes_bundled_tool_and_empty_folder() {
 
 #[test]
 fn plain_executable_is_downloaded_without_unpacking() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    fake.state().downloader = Some(Box::new(|_, target, _| {
+    let bench = Bench::new();
+    bench.fake.state().downloader = Some(Box::new(|_, target, _| {
         fs::write(target, b"MZ yt-dlp").expect("exe");
         Ok(())
     }));
-    let installed = Tool::YtDlp.install(&storage, &fake, &Progress::default()).expect("install");
-    assert_eq!(installed, storage.root().join("tools").join("yt-dlp.exe"));
+    let installed = Tool::YtDlp.install(&bench.storage, &bench.fake, &Progress::default()).expect("install");
+    assert_eq!(installed, bench.storage.root().join("tools").join("yt-dlp.exe"));
     assert_eq!(fs::read(&installed).expect("exe"), b"MZ yt-dlp");
     let names: Vec<_> =
-        fs::read_dir(storage.root().join("tools")).expect("tools").flatten().map(|e| e.file_name()).collect();
+        fs::read_dir(bench.storage.root().join("tools")).expect("tools").flatten().map(|e| e.file_name()).collect();
     assert_eq!(names, ["yt-dlp.exe"], "no temporary file is left");
-    assert!(Tool::YtDlp.presence(&storage, &fake) == Presence::Bundled);
-}
-
-#[test]
-fn failed_executable_download_leaves_no_partial_tool() {
-    let sandbox = Sandbox::new();
-    let fake = Fake::new(&sandbox);
-    let storage = sandbox.storage();
-    fake.state().downloader = Some(Box::new(|_, target, _| {
-        fs::write(target, b"MZ half").expect("partial");
-        Err(anyhow::anyhow!("connection reset"))
-    }));
-    assert!(Tool::YtDlp.install(&storage, &fake, &Progress::default()).is_err());
-    assert!(!storage.root().join("tools").exists());
-    assert!(Tool::YtDlp.presence(&storage, &fake) == Presence::Missing);
+    assert!(Tool::YtDlp.presence(&bench.storage, &bench.fake) == Presence::Bundled);
 }

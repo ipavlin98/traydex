@@ -78,7 +78,10 @@ impl Tiles {
     }
 
     pub fn reset(&mut self, services: &dyn Services) -> Result<()> {
-        let actions = if self.workspace.is_main() { reset(&self.storage, services)? } else { defaults(services) };
+        let actions = defaults(services);
+        if self.workspace.is_main() {
+            save(&self.storage, &actions)?;
+        }
         self.replace(actions, services);
         Ok(())
     }
@@ -475,10 +478,4 @@ fn defaults(system: &dyn Services) -> Vec<Action> {
             Action::new(Kind::Cancel),
         ])
         .collect()
-}
-
-pub(super) fn reset(storage: &Storage, system: &dyn Services) -> Result<Vec<Action>> {
-    let actions = defaults(system);
-    save(storage, &actions)?;
-    Ok(actions)
 }

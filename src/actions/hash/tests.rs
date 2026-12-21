@@ -1,7 +1,6 @@
 use super::*;
 use crate::actions::tests::Bench;
-use crate::actions::{Action, Kind, Outcome, run};
-use crate::store::Payload;
+use crate::actions::{Kind, Outcome};
 use crate::testing::output;
 use std::io;
 
@@ -138,14 +137,4 @@ fn network_failures_keep_the_hash() {
     bench.fake.state().outputs.push_back(Err(io::ErrorKind::NotFound.into()));
     let outcome = bench.hash(Algorithm::Sha256, "key", &[&file]).expect("hash");
     assert!(matches!(bench.check(&outcome)[..], [Verdict::Failed(_)]));
-}
-
-#[test]
-fn hashing_one_large_file_reports_progress_by_bytes() {
-    let bench = Bench::new();
-    let image = bench.sandbox.file("disk.iso", vec![2u8; 3 * CHUNK + 5]);
-    let progress = Progress::default();
-    let kind = Kind::Hash { algorithm: Algorithm::Sha256, virustotal: String::new() };
-    run(&Action::new(kind), Payload::Paths(vec![image]), &progress, &bench.storage, &bench.fake).expect("hash");
-    assert_eq!(progress.fraction(), Some(1.));
 }

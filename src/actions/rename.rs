@@ -1,5 +1,5 @@
 use super::files::modified;
-use super::{Outcome, Show, base, by_name, normalized};
+use super::{Outcome, Show, base, by_name, clean_name, normalized};
 use crate::i18n::{fill, tr};
 use crate::store;
 use anyhow::{Result, bail};
@@ -7,8 +7,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-const FORBIDDEN: &str = r#"\/:*?"<>|"#;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Rule {
@@ -147,8 +145,7 @@ fn date_at(chars: &[char]) -> Option<String> {
 }
 
 fn clean(name: &str) -> String {
-    let name: String = name.chars().filter(|c| !c.is_control() && !FORBIDDEN.contains(*c)).collect();
-    name.trim().trim_end_matches(['.', ' ']).to_string()
+    clean_name(name, None)
 }
 
 fn letter(c: char) -> Option<&'static str> {

@@ -53,14 +53,12 @@ pub(super) fn unpack(files: &[PathBuf], progress: &Progress, storage: &Storage) 
         bail!(tr().unpack_needs);
     }
     let unlocked = unlock(&archives, "", progress, storage)?;
-    let mut message = match unlocked.created.len() {
+    let message = match unlocked.created.len() {
         0 => String::new(),
         count => fill(tr().unpacked, count),
     };
     let skipped = files.len() - archives.len() + unlocked.failed;
-    if skipped > 0 && !message.is_empty() {
-        message = format!("{message} · {}", fill(tr().skipped, skipped));
-    }
+    let message = super::with_skipped(message, skipped);
     let show = (!unlocked.locked.is_empty()).then_some(Show::Password(unlocked.locked));
     Ok(Outcome { message, created: unlocked.created, show, ..Outcome::default() })
 }
@@ -201,17 +199,7 @@ impl Place<'_> {
 }
 
 fn destination(archive: &Path, storage: &Storage) -> Result<PathBuf> {
-    let name = folder_name(archive);
-    if let Some(parent) = archive.parent().filter(|_| !storage.owned(archive)) {
-        let target = store::vacant(parent.join(&name));
-        match fs::create_dir(&target) {
-            Ok(()) => return Ok(target),
-            Err(error) => log::info!("{} isn't writable ({error}), unpacking to Traydex storage", parent.display()),
-        }
-    }
-    let target = storage.result_path(&name)?;
-    fs::create_dir(&target)?;
-    Ok(target)
+    super::reserve_target(archive, &folder_name(archive), storage, |path| fs::create_dir(path))
 }
 
 fn folder_name(archive: &Path) -> String {

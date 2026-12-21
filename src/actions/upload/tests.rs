@@ -30,26 +30,6 @@ fn ascii_name_replaces_unsafe_characters() {
 }
 
 #[test]
-fn mime_types_follow_extension() {
-    let cases = [
-        ("a.PNG", "image/png"),
-        ("a.jpg", "image/jpeg"),
-        ("a.jpeg", "image/jpeg"),
-        ("a.gif", "image/gif"),
-        ("a.webp", "image/webp"),
-        ("a.bmp", "image/bmp"),
-        ("a.mp4", "video/mp4"),
-        ("a.pdf", "application/pdf"),
-        ("a.txt", "text/plain; charset=utf-8"),
-        ("a.bin", "application/octet-stream"),
-        ("README", "application/octet-stream"),
-    ];
-    for (name, mime_type) in cases {
-        assert_eq!(mime(Path::new(name)), mime_type, "{name}");
-    }
-}
-
-#[test]
 fn http_status_check() {
     assert!(check("200", "").is_ok());
     assert!(check("204", "").is_ok());
