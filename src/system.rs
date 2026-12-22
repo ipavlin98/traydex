@@ -147,6 +147,15 @@ pub trait Embedded {
     fn place(&self, frame: Frame);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DragEnd {
+    #[default]
+    Stayed,
+    Left {
+        ctrl: bool,
+    },
+}
+
 pub trait Desktop {
     fn layout_char(&self, key: u16) -> Option<char>;
     fn animation_effects(&self) -> bool;
@@ -183,7 +192,7 @@ pub trait Desktop {
     fn reveal(&self, item: &Item);
     fn copy(&self, parcel: Parcel) -> Result<()>;
     fn paste(&self, storage: &Storage) -> Result<Payload>;
-    fn drag(&self, parcel: Parcel) -> Result<()>;
+    fn drag(&self, parcel: Parcel) -> Result<DragEnd>;
     fn flush_clipboard(&self);
     fn embed(
         &self,

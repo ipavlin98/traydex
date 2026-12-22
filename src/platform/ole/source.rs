@@ -6,8 +6,10 @@ use crate::platform::drag::{class_name, process_name};
 use crate::platform::window::panel;
 use crate::platform::{Event, guarded, send};
 use crate::store::{self, Item, Kind};
+use crate::system::DragEnd;
 use anyhow::bail;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -15,7 +17,7 @@ use windows::Win32::Graphics::Gdi::{PtInRect, ScreenToClient};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::Rpc::{I_RpcBindingInqLocalClientPID, RPC_S_OK};
-use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -55,6 +57,12 @@ fn cursor_info() -> String {
         return "cursor unknown".into();
     }
     format!("cursor ({}, {}) over {}", point.x, point.y, window_info(unsafe { WindowFromPoint(point) }))
+}
+
+fn over_own_window() -> bool {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.is_err()
+        || process_of(unsafe { WindowFromPoint(point) }) == std::process::id()
 }
 
 fn caller() -> Option<u32> {
@@ -368,6 +376,7 @@ impl IDataObject_Impl for Data_Impl {
 #[implement(IDropSource)]
 struct Source {
     feedback: Cell<Option<DROPEFFECT>>,
+    end: Rc<Cell<DragEnd>>,
 }
 
 impl IDropSource_Impl for Source_Impl {
@@ -380,6 +389,9 @@ impl IDropSource_Impl for Source_Impl {
             DRAGDROP_S_CANCEL
         } else if keys.0 & MK_LBUTTON.0 == 0 {
             log::debug!("Drag out: button released, dropping; {}", cursor_info());
+            if !over_own_window() {
+                self.end.set(DragEnd::Left { ctrl: keys.0 & MK_CONTROL.0 != 0 });
+            }
             DRAGDROP_S_DROP
         } else {
             S_OK
@@ -409,20 +421,21 @@ impl Drop for Exporting {
     }
 }
 
-pub fn drag(parcel: Parcel) -> anyhow::Result<()> {
+pub fn drag(parcel: Parcel) -> anyhow::Result<DragEnd> {
     let result = export(parcel);
     send(Event::ExportEnd);
     result
 }
 
-fn export(parcel: Parcel) -> anyhow::Result<()> {
+fn export(parcel: Parcel) -> anyhow::Result<DragEnd> {
     if !primary_down() {
         log::debug!("Drag out skipped: the button was released before it started");
-        return Ok(());
+        return Ok(DragEnd::Stayed);
     }
     let count = parcel.items.len();
     let data: IDataObject = Data::new(parcel)?.into();
-    let source: IDropSource = Source { feedback: Cell::new(None) }.into();
+    let end = Rc::new(Cell::new(DragEnd::Stayed));
+    let source: IDropSource = Source { feedback: Cell::new(None), end: end.clone() }.into();
     log::debug!("Dragging {count} item(s) out of Traydex");
     let _exporting = Exporting::start();
     let result = unsafe { SHDoDragDrop(Some(panel()), &data, &source, DROPEFFECT_COPY) };
@@ -430,7 +443,7 @@ fn export(parcel: Parcel) -> anyhow::Result<()> {
         Ok(effect) => log::debug!("Drag out finished, effect 0x{:X}", effect.0),
         Err(error) => log::debug!("Drag out ended: {error}"),
     }
-    result.map(|_| ()).map_err(Into::into)
+    Ok(if result? == DROPEFFECT_NONE { DragEnd::Stayed } else { end.get() })
 }
 
 #[cfg(test)]

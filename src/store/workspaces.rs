@@ -254,6 +254,7 @@ impl Store {
             .collect();
         let mut aliases = HashMap::<ItemId, ItemId>::new();
         let mut pinned = HashSet::new();
+        let mut shown = HashSet::new();
         let mut dropped = HashSet::new();
         let mut cloned = Vec::new();
         let mut keep_source = HashSet::new();
@@ -263,6 +264,9 @@ impl Store {
             if let Some(kept) = existing.get(&item.path) {
                 if direct && item.pinned {
                     pinned.insert(kept.clone());
+                }
+                if !item.attached {
+                    shown.insert(kept.clone());
                 }
                 aliases.insert(item.id.clone(), kept.clone());
                 if shared {
@@ -282,6 +286,7 @@ impl Store {
             self.items.drain(..).partition(|item| effective.contains(&item.id) && !keep_source.contains(&item.id));
         for item in &mut rest {
             item.pinned |= pinned.contains(&item.id);
+            item.attached &= !shown.contains(&item.id);
         }
         for item in &mut moved {
             item.workspace = target;

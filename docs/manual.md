@@ -146,6 +146,13 @@ check failed; automatic checks only write failures to the log. The version itsel
   that name, a link or a text card is replaced by its content. Editors with formatting (mail, documents) get the
   pictures too, right where they stand in the text. Copying a note, or a part of it, that consists of attachments alone
   copies the files themselves. Pasting into another note keeps the mentions.
+- *Keep attachments in notes* (Settings, off by default): files, folders and pictures added straight to a note (dropped,
+  pasted, attached with the button or dropped on the *To note* tile) don't appear on the shelf, in its tabs, search,
+  counts or *Drag everything*, and aren't offered to other notes. A card that was on the shelf before a note mentioned it
+  stays there with its note icon, and adding a hidden file to the shelf puts it there as usual. Such attachments belong
+  to their notes: removing the last note that mentions one removes it too (`Ctrl+Z` brings both back), and one erased
+  from the text goes when the note is closed. The setting also covers attachments added while it was off; turning it off
+  shows them all on the shelf.
 - The *Send to Traydex shelf* item in the Explorer context menu for files and folders puts the selection straight
   on the shelf. On by default, can be turned off in Settings. On Windows 11 it's under *Show more options*.
 - Watched folders: *Add* in the *Folders* section at the top of the *Actions* page picks a folder, and everything at
@@ -219,6 +226,7 @@ while keeping pins and note links.
 | Flip through previews | `←`/`→`, the buttons in the preview header, or `↑`/`↓` on non-scrollable previews; `↑`/`↓`, `PageUp`/`PageDown`, `Home` and `End` scroll text, folder and archive previews |
 | Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown |
 | Drag a card out | Hold the left button and move the mouse |
+| Drag a card out and take it off the shelf | Hold `Ctrl` while releasing the button over another app. With *Remove cards dragged out* (Settings, off by default) cards leave without `Ctrl`, and `Ctrl` keeps them. Pinned cards, notes and cards mentioned in notes always stay, and so does everything dropped on Traydex itself or refused by the other app. `Ctrl+Z` brings the cards back. Files kept only in Traydex are deleted (or go to the Recycle Bin) ten minutes later or on quitting, so the other app has time to read them |
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
 | Create a note | The plus button, `Ctrl+N`, or the *Ctrl N new note* button on an empty shelf and an empty *Notes* tab |
 | Rename a note or a link | Click the title in the preview or press `F2` and edit; `Enter`, `Esc` or `Tab` go back to the text. An empty title brings back the automatic one |

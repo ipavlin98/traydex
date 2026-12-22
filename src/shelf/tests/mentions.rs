@@ -1,5 +1,6 @@
 use super::*;
 use crate::textarea::AreaEvent;
+use std::collections::HashSet;
 
 const REPORT: &str = "отчёт за май.pdf";
 
@@ -389,7 +390,7 @@ const SHOT: &str = "Изображение 3 × 2";
 fn illustrated(h: &mut Harness) -> (ItemId, ItemId) {
     let shot = h.sandbox.file("image-7.png", png(3, 2));
     h.act(|shelf, _, cx| {
-        shelf.store.add_image(shelf.store.workspace(), shot, SHOT.into());
+        shelf.store.add_image(shelf.store.workspace(), shot, SHOT.into(), store::Origin::Shelf);
         shelf.items_changed(cx);
     });
     let (shot, report) = (h.id_of(SHOT), h.id_of(REPORT));
@@ -452,4 +453,74 @@ fn dragging_a_note_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
     assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Drag(ids) if ids.first() == Some(&note))));
     assert_eq!(h.clipboard().as_deref(), Some("прежнее"));
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_) | Call::CopyLetter(_) | Call::Copy(_))));
+}
+
+fn on_shelf(h: &mut Harness) -> Vec<String> {
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    h.titles()
+}
+
+fn private_note(h: &mut Harness) -> (ItemId, PathBuf) {
+    h.configure(|s| s.private_attachments = true);
+    let inside = h.sandbox.file("внутри.pdf", "x");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::Drop(Payload::Paths(vec![inside.clone(), h.sandbox.join(REPORT)])));
+    (note, inside)
+}
+
+#[gpui::test]
+fn files_added_to_a_note_stay_off_the_shelf_but_cards_already_there_remain(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, inside) = private_note(&mut h);
+    let id = h.id_of("внутри.pdf");
+    h.keys("escape");
+    assert_eq!(on_shelf(&mut h), [REPORT, "купить хлеб"]);
+    assert!(h.read(|shelf| shelf.store.item(&note).expect("note").attachment_ids().contains(&id)));
+    assert!(h.saved().item(&id).expect("saved").attached, "the shelf stays clean after a restart");
+    h.configure(|s| s.private_attachments = false);
+    assert!(on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
+    h.configure(|s| s.private_attachments = true);
+    assert!(!on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
+    h.send(Event::Drop(Payload::Paths(vec![inside])));
+    assert_eq!(on_shelf(&mut h)[0], "внутри.pdf", "dropping the same file on the shelf puts it there");
+}
+
+#[gpui::test]
+fn private_attachments_leave_and_return_with_their_note(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = private_note(&mut h);
+    let (inside, report) = (h.id_of("внутри.pdf"), h.id_of(REPORT));
+    h.keys("escape");
+    h.act(|shelf, _, cx| shelf.drop_items(&HashSet::from([note.clone()]), cx));
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_none()), "nothing invisible is left behind");
+    assert!(h.read(|shelf| shelf.store.item(&report).is_some()), "a card from the shelf survives the note");
+    h.act(|shelf, _, cx| shelf.undo_remove(cx));
+    assert!(h.read(|shelf| shelf.store.item(&note).is_some() && shelf.store.item(&inside).is_some()));
+    assert_eq!(on_shelf(&mut h), [REPORT, "купить хлеб"]);
+}
+
+#[gpui::test]
+fn an_attachment_erased_from_its_note_goes_when_the_note_is_closed(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, _) = private_note(&mut h);
+    let inside = h.id_of("внутри.pdf");
+    h.keys("ctrl-a delete");
+    h.cx.simulate_input("текст");
+    h.settle();
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_some()), "undo in the open note can bring it back");
+    h.keys("escape");
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_none()));
+}
+
+#[gpui::test]
+fn turning_private_attachments_on_never_hides_cards_no_note_uses(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let inside = h.sandbox.file("внутри.pdf", "x");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.send(Event::Drop(Payload::Paths(vec![inside])));
+    h.keys("ctrl-a delete");
+    h.keys("escape");
+    h.configure(|s| s.private_attachments = true);
+    assert!(on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
 }

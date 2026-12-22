@@ -19,7 +19,7 @@ const TITLE_ITEMS: [&str; 12] = [
     "jobs-stop",
     "jobs",
 ];
-const SWITCHES: [&str; 10] = [
+const SWITCHES: [&str; 12] = [
     "blur",
     "window-animations",
     // "interface-animations",
@@ -30,6 +30,8 @@ const SWITCHES: [&str; 10] = [
     "context-menu",
     "double-click-preview",
     "separate-notes",
+    "private-attachments",
+    "drag-removes",
     "check-updates-auto",
 ];
 const SEGMENTS: [&str; 2] = ["shake", "corner"];

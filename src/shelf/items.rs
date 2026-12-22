@@ -3,7 +3,8 @@ use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Screen, Selection, Sh
 use crate::design::snap;
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
-use crate::store::{self, Item, ItemId, Layout, Payload, Store};
+use crate::store::{self, Item, ItemId, Layout, Origin, Payload, Store};
+use crate::system::DragEnd;
 use crate::textarea::CopiedNote;
 use gpui::*;
 use std::collections::HashSet;
@@ -85,6 +86,7 @@ impl Shelf {
     pub(super) fn save_image(
         &self,
         data: store::ImageData,
+        origin: Origin,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
     ) {
@@ -96,7 +98,7 @@ impl Shelf {
             move |shelf, result, cx| match result {
                 Ok((path, title)) => {
                     let workspace = shelf.store.destination(workspace);
-                    shelf.store.add_image(workspace, path.clone(), title);
+                    shelf.store.add_image(workspace, path.clone(), title, origin);
                     if workspace == shelf.store.workspace() {
                         done(shelf, path, cx);
                     } else {
@@ -135,14 +137,14 @@ impl Shelf {
                 }
             }
             Payload::Stored(stored) => {
-                let count = self.store.adopt(stored);
+                let count = self.store.adopt(stored, Origin::Shelf);
                 self.added(count, cx);
             }
             Payload::Text(text) => match self.store.add_text(text) {
                 Ok(count) => self.added(count, cx),
                 Err(error) => self.fail(fill(tr().add_failed, &error), cx),
             },
-            Payload::Image(data) => self.save_image(data, cx, |shelf, _, cx| shelf.added(1, cx)),
+            Payload::Image(data) => self.save_image(data, Origin::Shelf, cx, |shelf, _, cx| shelf.added(1, cx)),
         }
     }
 
@@ -186,10 +188,10 @@ impl Shelf {
         origin: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) {
+        cx.set_global(CopiedNote::new(letter.text(), letter.stored()));
         if letter.only_files() {
             return self.copy_parcel(letter.files().into(), origin, cx);
         }
-        cx.set_global(CopiedNote::new(letter.text(), letter.stored()));
         if letter.pictured() {
             return self.copy_parcel(letter.into(), origin, cx);
         }
@@ -300,6 +302,10 @@ impl Shelf {
     }
 
     pub(crate) fn removal_loses_files(&self, keys: &HashSet<ItemId>) -> bool {
+        self.loses_files(&self.with_attachments(keys))
+    }
+
+    fn loses_files(&self, keys: &HashSet<ItemId>) -> bool {
         !self.store.settings().recycle
             && self.store.items().iter().any(|item| keys.contains(&item.id) && item.only_in_storage())
     }
@@ -309,7 +315,8 @@ impl Shelf {
     }
 
     pub(super) fn drop_items(&mut self, keys: &HashSet<ItemId>, cx: &mut Context<Self>) {
-        let removed = self.store.remove(keys);
+        let keys = self.with_attachments(keys);
+        let removed = self.store.remove(&keys);
         self.record_removed(removed);
         self.selection.retain(|key| !keys.contains(key));
         self.items_changed(cx);
@@ -330,8 +337,12 @@ impl Shelf {
     }
 
     pub(crate) fn clear_loses_files(&self) -> bool {
-        !self.store.settings().recycle
-            && self.store.items().iter().any(|item| item.only_in_storage() && self.clears(item))
+        self.loses_files(&self.clearing())
+    }
+
+    fn clearing(&self) -> HashSet<ItemId> {
+        let keys = self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect();
+        self.with_attachments(&keys)
     }
 
     pub(crate) fn keeps_linked(&self) -> bool {
@@ -368,9 +379,7 @@ impl Shelf {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        let keys: HashSet<ItemId> =
-            self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect();
-        let removed = self.store.remove(&keys);
+        let removed = self.store.remove(&self.clearing());
         self.record_removed(removed);
         self.selection.reset();
         self.confirming = None;
@@ -538,14 +547,17 @@ impl Shelf {
             self.flush_typing(cx);
         }
         let parcel = Parcel { items: grab.export.clone(), letter: grab.letter.clone() };
+        let movable = self.movable(&grab.items);
         self.session.lend(grab);
         cx.notify();
         self.after_update_then(
             move |desktop| desktop.drag(parcel),
-            |shelf, result, cx| {
-                if let Err(error) = result {
-                    shelf.fail(error.to_string(), cx);
+            move |shelf, result, cx| match result {
+                Ok(DragEnd::Left { ctrl }) if ctrl != shelf.store.settings().drag_removes => {
+                    shelf.hand_over(movable, cx)
                 }
+                Ok(_) => {}
+                Err(error) => shelf.fail(error.to_string(), cx),
             },
             cx,
         );

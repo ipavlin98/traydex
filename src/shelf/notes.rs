@@ -2,7 +2,7 @@ use super::{Filter, Page, Shelf};
 use crate::i18n::tr;
 use crate::input::{Changed, Submitted, TextInput};
 use crate::preview::{Content, Loaded};
-use crate::store::{self, Item, ItemId, Payload};
+use crate::store::{self, Item, ItemId, Origin, Payload};
 use crate::textarea::{AreaEvent, TextArea};
 use gpui::*;
 use std::ops::Range;
@@ -175,7 +175,7 @@ impl Shelf {
                 }
             } else {
                 let path = item.path;
-                self.store.add_paths(vec![path.clone()]);
+                self.store.attach_paths(vec![path.clone()]);
                 for id in self.ids_for_paths(&[path]) {
                     if !ids.contains(&id) {
                         ids.push(id);
@@ -194,20 +194,20 @@ impl Shelf {
             Payload::Paths(paths) => {
                 let paths = self.take_bundles(paths, cx);
                 if !paths.is_empty() {
-                    self.store.add_paths(paths.clone());
+                    self.store.attach_paths(paths.clone());
                     self.create_note_for_paths(&paths, cx);
                 }
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
-                self.store.adopt(stored);
+                self.store.adopt(stored, Origin::Note);
                 self.create_note_for_paths(&paths, cx);
             }
             Payload::Image(data) => {
                 let start_page = self.page();
                 let start_preview = self.previewed();
                 let was_shown = self.shown(cx);
-                self.save_image(data, cx, move |shelf, path, cx| {
+                self.save_image(data, Origin::Note, cx, move |shelf, path, cx| {
                     let ids = shelf.ids_for_paths(&[path]);
                     if ids.is_empty() {
                         return;

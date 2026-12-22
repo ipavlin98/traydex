@@ -3,7 +3,7 @@ use crate::keys::{Command, Shortcut};
 use crate::letter::Parcel;
 use crate::store::{Corner, Payload, ShakeLevel};
 use crate::store::{Item, ItemId, Kind, Storage, Store};
-use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
+use crate::system::{AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
 use anyhow::{Result, anyhow};
 use image::RgbaImage;
 use std::collections::VecDeque;
@@ -104,6 +104,7 @@ pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item 
         named: false,
         pinned: false,
         updated: None,
+        attached: false,
         ephemeral: false,
     }
 }
@@ -265,6 +266,7 @@ pub struct State {
     pub pasted: VecDeque<Result<Payload>>,
     pub copy_error: Option<String>,
     pub drag_error: Option<String>,
+    pub drag_end: DragEnd,
     pub transfer_error: Option<String>,
     pub thumbnail: Option<(u32, u32, Vec<u8>)>,
     pub cover: Option<(u32, u32, Vec<u8>)>,
@@ -527,8 +529,9 @@ impl Desktop for Fake {
         state.pasted.pop_front().unwrap_or_else(|| Err(anyhow!("empty clipboard")))
     }
 
-    fn drag(&self, parcel: Parcel) -> Result<()> {
-        self.record_result(Call::Drag(parcel.items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)
+    fn drag(&self, parcel: Parcel) -> Result<DragEnd> {
+        self.record_result(Call::Drag(parcel.items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)?;
+        Ok(self.state().drag_end)
     }
 
     fn flush_clipboard(&self) {

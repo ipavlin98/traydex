@@ -38,6 +38,10 @@ impl CopiedNote {
         Self { text: unix_lines(&text), stored: stored.to_owned() }
     }
 
+    pub fn stored(&self) -> &str {
+        &self.stored
+    }
+
     pub(super) fn behind(&self, pasted: &str) -> Option<&str> {
         (self.text == unix_lines(pasted)).then_some(self.stored.as_str())
     }

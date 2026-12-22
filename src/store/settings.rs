@@ -151,6 +151,8 @@ preferences! {
     ContextMenu => context_menu,
     DoubleClickPreview => double_click_preview,
     SeparateNotes => separate_notes,
+    PrivateAttachments => private_attachments,
+    DragRemoves => drag_removes,
     Recycle => recycle,
     CheckUpdates => check_updates,
     Brand => brand,
@@ -165,6 +167,8 @@ pub struct Settings {
     pub context_menu: bool,
     pub double_click_preview: bool,
     pub separate_notes: bool,
+    pub private_attachments: bool,
+    pub drag_removes: bool,
     pub tray_icon: bool,
     pub check_updates: bool,
     pub recycle: bool,
@@ -204,6 +208,8 @@ impl Default for Settings {
             context_menu: !crate::profile::current().portable(),
             double_click_preview: true,
             separate_notes: true,
+            private_attachments: false,
+            drag_removes: false,
             tray_icon: true,
             check_updates: !crate::profile::current().testing(),
             recycle: true,
@@ -273,6 +279,8 @@ impl Settings {
             | Preference::ContextMenu
             | Preference::DoubleClickPreview
             | Preference::SeparateNotes
+            | Preference::PrivateAttachments
+            | Preference::DragRemoves
             | Preference::Recycle
             | Preference::CheckUpdates
             | Preference::Brand => None,

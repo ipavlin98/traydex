@@ -604,7 +604,7 @@ impl Shelf {
             |output| output_label(*output).into(),
             |shelf, value, cx| shelf.update_settings(|s| s.tile_output = value, cx),
         );
-        let tail: [SwitchRow; 7] = [
+        let tail: [SwitchRow; 9] = [
             (tr().autostart, tr().autostart_hint, Preference::Autostart, "autostart", s.autostart, |s| {
                 s.autostart = !s.autostart
             }),
@@ -629,6 +629,22 @@ impl Shelf {
                 "separate-notes",
                 s.separate_notes,
                 |s| s.separate_notes = !s.separate_notes,
+            ),
+            (
+                tr().private_attachments,
+                tr().private_attachments_hint,
+                Preference::PrivateAttachments,
+                "private-attachments",
+                s.private_attachments,
+                |s| s.private_attachments = !s.private_attachments,
+            ),
+            (
+                tr().drag_removes,
+                tr().drag_removes_hint,
+                Preference::DragRemoves,
+                "drag-removes",
+                s.drag_removes,
+                |s| s.drag_removes = !s.drag_removes,
             ),
             (tr().recycle, tr().recycle_hint, Preference::Recycle, "recycle", s.recycle, |s| s.recycle = !s.recycle),
             (

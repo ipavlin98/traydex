@@ -223,6 +223,8 @@ impl Shelf {
                 let id = attached.id.clone();
                 let press_id = id.clone();
                 let exists = self.catalog().exists(&id);
+                let tip = Tip::plain(attached.title.clone());
+                let tip = if self.private(attached) { tip } else { tip.line(Tip::muted(tr().mention_hint)) };
                 div()
                     .id(SharedString::from(format!("note-attach-{id}")))
                     .marked(format!("note-attach:{id}"))
@@ -243,7 +245,7 @@ impl Shelf {
                     .hover(move |s| s.bg(t.hover).border_color(t.border_strong))
                     .child(icon(attached.icon(), if exists { t.accent_text } else { t.faint }, glyph::XS))
                     .child(div().min_w_0().truncate().child(attached.title.clone()))
-                    .tooltip(hint(t, Tip::plain(attached.title.clone()).line(Tip::muted(tr().mention_hint))))
+                    .tooltip(hint(t, tip))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.safe_listener(move |shelf, event: &MouseDownEvent, _, cx| {

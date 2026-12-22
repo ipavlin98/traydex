@@ -5,10 +5,10 @@ use super::{Filter, Hovered, Screen, Shelf};
 use crate::i18n::tr;
 use crate::preview::{self, Loaded};
 use crate::search::{Grade, Query};
-use crate::store::{Item, ItemId, Payload};
-use crate::textarea::{AreaEvent, Chip, Peek, label_fits};
+use crate::store::{Item, ItemId, Origin, Payload, mention};
+use crate::textarea::{AreaEvent, Chip, CopiedNote, Peek, label_fits};
 use gpui::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -60,7 +60,8 @@ impl Shelf {
 
     fn mention_hits(&self, query: &str) -> Vec<ItemId> {
         let current = self.previewed();
-        let candidates = self.store.items().iter().filter(|item| !item.note() && current.as_ref() != Some(&item.id));
+        let offered = |item: &&Item| !item.note() && !self.private(item) && current.as_ref() != Some(&item.id);
+        let candidates = self.store.items().iter().filter(offered);
         let Some(query) = Query::parse(query) else {
             return candidates.map(|item| item.id.clone()).collect();
         };
@@ -256,7 +257,7 @@ impl Shelf {
     }
 
     pub fn open_attachment(&mut self, id: &ItemId, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if reveal {
+        if reveal && !self.store.item(id).is_some_and(|item| self.private(item)) {
             self.show_on_shelf(id, cx);
         } else {
             self.open_mention(id, window, cx);
@@ -334,13 +335,13 @@ impl Shelf {
             Payload::Paths(paths) => {
                 let paths = self.take_bundles(paths, cx);
                 if !paths.is_empty() {
-                    self.store.add_paths(paths.clone());
+                    self.store.attach_paths(paths.clone());
                     self.mention_paths(target, &paths, cx);
                 }
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
-                self.store.adopt(stored);
+                self.store.adopt(stored, Origin::Note);
                 self.mention_paths(target, &paths, cx);
             }
             Payload::Text(text) => {
@@ -349,7 +350,8 @@ impl Shelf {
                 }
             }
             Payload::Image(data) => {
-                self.save_image(data, cx, move |shelf, path, cx| shelf.mention_paths(target, &[path], cx))
+                let mention = move |shelf: &mut Self, path, cx: &mut Context<Self>| shelf.mention_paths(target, &[path], cx);
+                self.save_image(data, Origin::Note, cx, mention)
             }
         }
     }
@@ -365,11 +367,44 @@ impl Shelf {
             .filter_map(|path| self.store.items().iter().find(|item| item.path == *path && !item.note()))
             .map(|item| (item.id.clone(), item.title.clone()))
             .collect();
-        if !picks.is_empty()
-            && let Some(area) = self.live_note_area(target)
-        {
-            area.update(cx, |area, cx| area.insert(&picks, cx));
+        match self.live_note_area(target) {
+            Some(area) if !picks.is_empty() => area.update(cx, |area, cx| area.insert(&picks, cx)),
+            Some(_) => {}
+            None => {
+                let loose = self.store.loose_attachments(&HashSet::new());
+                let left = picks.into_iter().map(|(id, _)| id).filter(|id| loose.contains(id)).collect();
+                self.store.put_on_shelf(&left);
+            }
         }
         self.items_changed(cx);
+    }
+
+    pub(crate) fn private(&self, item: &Item) -> bool {
+        self.store.settings().private_attachments && item.attached
+    }
+
+    pub(super) fn with_attachments(&self, keys: &HashSet<ItemId>) -> HashSet<ItemId> {
+        if !self.store.settings().private_attachments {
+            return keys.clone();
+        }
+        let loose = self.store.loose_attachments(&HashSet::new());
+        let freed = self.store.loose_attachments(keys).into_iter().filter(|id| !loose.contains(id));
+        keys.iter().cloned().chain(freed).collect()
+    }
+
+    pub(super) fn drop_loose_attachments(&mut self, cx: &mut Context<Self>) {
+        if !self.store.settings().private_attachments {
+            return;
+        }
+        let mut loose = self.store.loose_attachments(&HashSet::new());
+        if let Some(copied) = cx.try_global::<CopiedNote>() {
+            for mention in mention::mentions(copied.stored()) {
+                loose.remove(&mention.id);
+            }
+        }
+        if !loose.is_empty() {
+            self.store.remove(&loose);
+            self.items_changed(cx);
+        }
     }
 }

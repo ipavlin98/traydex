@@ -32,6 +32,7 @@ impl Store {
                 continue;
             }
             item.managed = self.storage.owned(&item.path);
+            item.attached = false;
             let at = self.front(item.workspace, item.pinned);
             self.items.insert(at, item);
             count += 1;

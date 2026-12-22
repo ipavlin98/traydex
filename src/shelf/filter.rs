@@ -191,7 +191,7 @@ impl Shelf {
     }
 
     pub fn shows(&self, filter: Filter, item: &Item) -> bool {
-        filter.matches(item, self.store.settings().separate_notes)
+        !self.private(item) && filter.matches(item, self.store.settings().separate_notes)
     }
 
     pub fn visible_items(&self) -> Vec<&Item> {
