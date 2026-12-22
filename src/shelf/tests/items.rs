@@ -1075,3 +1075,42 @@ fn ctrl_z_unrecycle_does_not_auto_hide_an_unpinned_window(cx: &mut TestAppContex
     assert!(h.read_cx(|shelf, cx| shelf.shown(cx)), "focus loss during unrecycle must not hide Traydex");
     assert_eq!(h.titles(), ["file.png"]);
 }
+
+#[gpui::test]
+fn clipped_item_detail_shows_tooltip_and_short_detail_does_not(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let nested = sandbox.folder("very-long-directory-name-one/very-long-directory-name-two/final-folder");
+        let deep = nested.join("photo.png");
+        std::fs::write(&deep, "x").expect("write");
+        let short = kept(store, "short.txt");
+        store.add_paths(vec![deep, short]);
+        store.add_text("hi".into()).expect("text");
+    });
+    let window = h.read(|shelf| shelf.window);
+    h.cx.simulate_window_resize(window, size(px(540.), px(540.)));
+    h.settle();
+    h.refresh();
+    let deep_id = h.id_of("photo.png");
+    let text_id = h.id_of("hi");
+
+    let deep_center = h.center(&format!("item-detail:{deep_id}"));
+    h.cx.simulate_mouse_move(deep_center, None, Modifiers::default());
+    h.elapse(Duration::from_millis(600));
+    h.refresh();
+    assert!(h.cx.debug_bounds("hint").is_some(), "shortened folder path shows full-path tooltip on hover");
+
+    let text_center = h.center(&format!("item-detail:{text_id}"));
+    h.cx.simulate_mouse_move(text_center, None, Modifiers::default());
+    h.elapse(Duration::from_millis(600));
+    h.refresh();
+    assert!(h.cx.debug_bounds("hint").is_none(), "short detail that fits does not show a tooltip");
+
+    h.act(|shelf, _, cx| shelf.toggle_layout(cx));
+    h.refresh();
+    let short_id = h.id_of("short.txt");
+    let grid_detail = h.center(&format!("item-detail:{short_id}"));
+    h.cx.simulate_mouse_move(grid_detail, None, Modifiers::default());
+    h.elapse(Duration::from_millis(600));
+    h.refresh();
+    assert!(h.cx.debug_bounds("hint").is_some(), "clipped storage detail in grid card shows tooltip on hover");
+}

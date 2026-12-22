@@ -1,7 +1,7 @@
 mod geometry;
 
 use self::geometry::{anchored, beside, edge, edge_code, region, stretch};
-use super::{Event, corner, guarded, send};
+use super::{Event, corner, drag, guarded, send};
 use crate::store::MIN_SIZE;
 use crate::system::Caption;
 use std::{
@@ -33,6 +33,8 @@ const SNAP: i32 = 10;
 const CURSOR_GAP: i32 = 80;
 const NO_BORDER: u32 = 0xFFFF_FFFE;
 const FORCE_REDRAW: u32 = WM_USER + 5;
+const YIELD_TO_DRAG: u32 = WM_USER + 6;
+const DRAG_IMAGE_CLASS: &str = "SysDragImage";
 
 #[derive(Clone, Copy)]
 struct Gesture {
@@ -88,6 +90,7 @@ pub(super) fn attach(hwnd: HWND, hidden: bool) {
         }
         let original = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, panel_proc as *const () as _);
         ORIGINAL.store(original as _, Ordering::Relaxed);
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         if hidden {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
@@ -221,6 +224,10 @@ fn intercept(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             None
         }
         WM_MOVE if !MOVING.get() && !unsafe { IsWindowVisible(hwnd) }.as_bool() => Some(LRESULT(0)),
+        YIELD_TO_DRAG => {
+            yield_now(hwnd);
+            Some(LRESULT(0))
+        }
         _ => None,
     }
 }
@@ -379,11 +386,90 @@ fn default_origin() -> (i32, i32) {
     cursor_work_area(cursor_position(), MONITOR_DEFAULTTOPRIMARY).map_or((0, 0), |work| (work.left, work.top))
 }
 
+fn is_drag_overlay(window: HWND, source: Option<u32>) -> bool {
+    if drag::class_name(window) == DRAG_IMAGE_CLASS {
+        return source.is_some() || unsafe { IsWindowVisible(window).as_bool() };
+    }
+    let Some(pid) = source else {
+        return false;
+    };
+    let mut owner = 0u32;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
+    if owner != pid || !unsafe { IsWindowVisible(window).as_bool() } {
+        return false;
+    }
+    let ex = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    let overlay = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+    ex & overlay == overlay
+}
+
+fn drag_overlay(hwnd: HWND) -> (Option<HWND>, bool) {
+    let source = drag::source();
+    let Ok(mut current) = (unsafe { GetTopWindow(None) }) else {
+        return (None, false);
+    };
+    let mut seen_self = false;
+    let mut last = None;
+    let mut below_self = false;
+    while !current.is_invalid() {
+        let ex = unsafe { GetWindowLongPtrW(current, GWL_EXSTYLE) } as u32;
+        if ex & WS_EX_TOPMOST.0 == 0 {
+            break;
+        }
+        if current == hwnd {
+            seen_self = true;
+        } else if is_drag_overlay(current, source) {
+            last = Some(current);
+            if seen_self {
+                below_self = true;
+            }
+        }
+        match unsafe { GetWindow(current, GW_HWNDNEXT) } {
+            Ok(next) => current = next,
+            Err(_) => break,
+        }
+    }
+    (last, below_self)
+}
+
+fn place_topmost(hwnd: HWND, x: i32, y: i32, flags: SET_WINDOW_POS_FLAGS) {
+    unsafe {
+        if let (Some(after), _) = drag_overlay(hwnd) {
+            let topmost = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+            if !topmost {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            let _ = SetWindowPos(hwnd, Some(after), x, y, 0, 0, flags);
+        } else {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, flags);
+        }
+    }
+}
+
+fn yield_now(hwnd: HWND) {
+    let (Some(after), true) = drag_overlay(hwnd) else {
+        return;
+    };
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+pub(super) fn yield_to_drag() {
+    let hwnd = panel();
+    if hwnd.is_invalid() {
+        return;
+    }
+    if drag_overlay(hwnd).1 {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), YIELD_TO_DRAG, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 fn move_client(hwnd: HWND, x: i32, y: i32) {
     let (left, top) = frame_offset(hwnd);
-    unsafe {
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x - left, y - top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-    }
+    place_topmost(hwnd, x - left, y - top, SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 pub fn prepare(width: f32, height: f32) {
@@ -487,15 +573,20 @@ pub fn show(activate: bool) {
     let hwnd = panel();
     ensure_on_screen(hwnd);
     unsafe {
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        let _ = ShowWindow(hwnd, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
-        SendMessageW(hwnd, FORCE_REDRAW, None, None);
-        if activate && !SetForegroundWindow(hwnd).as_bool() {
-            let input = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
-            SendInput(&[input], size_of::<INPUT>() as i32);
+        if activate {
+            place_topmost(hwnd, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            SendMessageW(hwnd, FORCE_REDRAW, None, None);
             if !SetForegroundWindow(hwnd).as_bool() {
-                log::warn!("Couldn't bring the window to the foreground");
+                let input = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+                SendInput(&[input], size_of::<INPUT>() as i32);
+                if !SetForegroundWindow(hwnd).as_bool() {
+                    log::warn!("Couldn't bring the window to the foreground");
+                }
             }
+        } else {
+            place_topmost(hwnd, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            SendMessageW(hwnd, FORCE_REDRAW, None, None);
         }
     }
     let topmost = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;

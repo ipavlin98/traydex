@@ -404,32 +404,6 @@ impl Shelf {
                                 shelf.open_previewed(event.modifiers().control, cx)
                             })),
                     )
-                    .when(item.note(), |d| {
-                        let stick_key = item.id.clone();
-                        let stick_tip = if item.pinned { tr().unpin_item } else { tr().pin_item };
-                        d.child(
-                            icon_button(
-                                t,
-                                "note-pin",
-                                "pin",
-                                Tip::keys(stick_tip, &self.keys(Command::Stick)),
-                                item.pinned,
-                            )
-                            .marked("note-pin")
-                            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_stuck(&stick_key, cx))),
-                        )
-                        .child(
-                            icon_button(
-                                t,
-                                "note-remove",
-                                "trash",
-                                Tip::keys(tr().remove, &self.keys(Command::Remove)),
-                                false,
-                            )
-                            .marked("note-remove")
-                            .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.remove_previewed(window, cx))),
-                        )
-                    })
                     .child(
                         icon_button(t, "preview-close", "close", Tip::keys(tr().hide_hint, &[tr().escape_key]), false)
                             .marked("preview-close")

@@ -298,17 +298,17 @@ fn placement_and_size_reset_are_persisted(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn focus_loss_preserves_open_work_screen_and_keeps_share_running(cx: &mut TestAppContext) {
+fn focus_loss_closes_open_note_and_keeps_share_running(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["заметка"]));
     let id = h.ids().remove(0);
-    h.act(|shelf, window, cx| shelf.show_preview(id.clone(), window, cx));
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
     let area = h.note_area();
     h.act(|_, window, cx| area.update(cx, |input, cx| input.focus(window, cx)));
     h.cx.simulate_input(" правка");
     h.activate();
     h.deactivate();
     assert!(!h.fake.state().visible);
-    assert_eq!(h.previewed(), Some(id), "auto-hide keeps the open note instead of resetting to the shelf");
+    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf, "auto-hide collapses the open note back to the shelf");
     assert_eq!(h.saved().items()[0].text.as_deref(), Some(" правказаметка"), "note edits are flushed before hiding");
 
     h.send(Event::Reveal);

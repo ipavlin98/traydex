@@ -165,16 +165,10 @@ impl Shelf {
         })
     }
 
-    fn item_state(&self, item: &Item, width: f32, window: &Window) -> (bool, bool, SharedString) {
+    fn item_state(&self, item: &Item) -> (bool, bool) {
         let selected = self.selection().contains(&item.id);
-        let meta = self.catalog().meta(&item.id);
-        let exists = meta.is_none_or(|m| m.exists);
-        let detail: SharedString = match meta {
-            Some(m) if !m.exists => tr().missing.into(),
-            Some(m) => detail(m, width - FADE, window),
-            None => SharedString::default(),
-        };
-        (selected, exists, detail)
+        let exists = self.catalog().meta(&item.id).is_none_or(|m| m.exists);
+        (selected, exists)
     }
 
     fn cited_badge(&self, t: Theme, item: &Item) -> Option<Stateful<Div>> {
@@ -199,23 +193,31 @@ impl Shelf {
         )
     }
 
-    fn item_detail(
-        &self,
-        t: Theme,
-        item: &Item,
-        text_width: f32,
-        (detail, exists): (SharedString, bool),
-        covered: f32,
-    ) -> Div {
+    fn item_detail(&self, t: Theme, item: &Item, text_width: f32, covered: f32, window: &Window) -> Div {
         let pointer = !self.hovered().keyboard();
         let lit = self.hovered().lit(&Hovered::Item(item.id.clone()));
         let cited = self.cited_badge(t, item);
         let detail_width = if cited.is_some() { (text_width - glyph::XS - space::XS).max(20.) } else { text_width };
+        let visible = (detail_width - covered).max(0.);
+        let meta = self.catalog().meta(&item.id);
+        let exists = meta.is_none_or(|m| m.exists);
+        let (text, tip) = match meta {
+            Some(m) if !m.exists => {
+                let text: SharedString = tr().missing.into();
+                let clipped = measure(window, &text, text::CAPTION) > visible;
+                (text.clone(), clipped.then_some(text))
+            }
+            Some(m) => detail(m, visible, window),
+            None => (SharedString::default(), None),
+        };
         div().flex().items_center().gap(rem(space::XS)).children(cited).child(
-            faded(t, detail_width, detail, if lit { t.hover } else { t.bg }, pointer, covered)
+            faded(t, detail_width, text, if lit { t.hover } else { t.bg }, pointer, covered)
+                .id(SharedString::from(format!("item-detail-{}", item.id)))
+                .marked(format!("item-detail:{}", item.id))
                 .flex_1()
                 .min_w_0()
-                .text_color(if exists { t.muted } else { t.danger }),
+                .text_color(if exists { t.muted } else { t.danger })
+                .when_some(tip, |d, tip| d.tooltip(hint(t, tip))),
         )
     }
 
@@ -228,7 +230,7 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let key = item.id.clone();
-        let (selected, exists, detail) = self.item_state(item, text_width, window);
+        let (selected, exists) = self.item_state(item);
         let preview = if selected {
             badge_icon(t, "check", ICON_SIZE, true)
         } else if item.kind == Kind::Image
@@ -259,7 +261,7 @@ impl Shelf {
                 subtitled(
                     subtitle_lift(cx),
                     self.item_title(t, item, text_width, TEXT_SIZE, 0., window),
-                    self.item_detail(t, item, text_width, (detail, exists), 0.),
+                    self.item_detail(t, item, text_width, 0., window),
                 )
                 .flex_1()
                 .min_w_0()
@@ -346,7 +348,7 @@ impl Shelf {
         let scale = design::scale(window);
         let edge = design::device(size::HAIRLINE, window.scale_factor()) / scale;
         let text_width = (width - (design::snap(TILE_PADDING, scale) + edge) * 2.).max(20.);
-        let (selected, exists, detail) = self.item_state(item, text_width, window);
+        let (selected, exists) = self.item_state(item);
         let border = if selected { t.accent } else { t.border };
         let hover_border = if selected { t.accent } else { t.border_strong };
         let tile = div()
@@ -385,7 +387,7 @@ impl Shelf {
                             .line_height(rem(line::SMALL)),
                     )
                     .child(
-                        self.item_detail(t, item, text_width, (detail, exists), covered)
+                        self.item_detail(t, item, text_width, covered, window)
                             .text_size(rem(text::CAPTION))
                             .line_height(rem(line::CAPTION)),
                     ),
@@ -409,13 +411,28 @@ impl Shelf {
     }
 }
 
-fn detail(meta: &Meta, room: f32, window: &Window) -> SharedString {
+fn detail(meta: &Meta, visible: f32, window: &Window) -> (SharedString, Option<SharedString>) {
     let with = |place: &str| format!("{} · {place}", meta.detail);
+    let clear = (visible - FADE).max(0.);
+    let fade_edge = (visible - FADE * 0.5).max(0.);
     match &meta.location {
-        None => meta.detail.clone().into(),
-        Some(Location::Storage) => with(tr().only_in_traydex).into(),
+        None => {
+            let clipped = measure(window, &meta.detail, text::CAPTION) > fade_edge;
+            let text: SharedString = meta.detail.clone().into();
+            (text.clone(), clipped.then_some(text))
+        }
+        Some(Location::Storage) => {
+            let full = with(tr().only_in_traydex);
+            let clipped = measure(window, &full, text::CAPTION) > fade_edge;
+            let text: SharedString = full.into();
+            (text.clone(), clipped.then_some(text))
+        }
         Some(Location::Folder(folder)) => {
-            with(&shorten_path(folder, |place| measure(window, &with(place), text::CAPTION) <= room)).into()
+            let full_path = folder.display().to_string();
+            let shortened = shorten_path(folder, |place| measure(window, &with(place), text::CAPTION) <= clear);
+            let shown = with(&shortened);
+            let clipped = shortened != full_path || measure(window, &shown, text::CAPTION) > fade_edge;
+            (shown.into(), clipped.then(|| with(&full_path).into()))
         }
     }
 }

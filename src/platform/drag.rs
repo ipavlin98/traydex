@@ -3,7 +3,7 @@ use crate::store::ShakeLevel;
 use std::{
     cell::Cell,
     path::Path,
-    sync::atomic::{AtomicBool, AtomicU8, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 use windows::{
@@ -17,6 +17,7 @@ use windows::{
 
 static AUTOMATIC: AtomicBool = AtomicBool::new(true);
 static SHAKE: AtomicU8 = AtomicU8::new(0);
+static SOURCE: AtomicU32 = AtomicU32::new(0);
 
 pub(super) const TIMER: usize = 1;
 const POLL_MS: u32 = 15;
@@ -99,6 +100,11 @@ struct Press {
 thread_local! {
     static PRESS: Cell<Option<Press>> = const { Cell::new(None) };
     static SWALLOW_UP: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn source() -> Option<u32> {
+    let pid = SOURCE.load(Ordering::Relaxed);
+    (pid != 0).then_some(pid)
 }
 
 pub(super) fn unseen() -> bool {
@@ -314,11 +320,16 @@ fn stop_timer() {
 
 pub(super) fn tick() {
     let Some(press) = PRESS.get() else {
+        SOURCE.store(0, Ordering::Relaxed);
         stop_timer();
         return;
     };
     let shake = shake_level();
     let source = external_drag(press.thread);
+    SOURCE.store(source.unwrap_or(0), Ordering::Relaxed);
+    if source.is_some() && window::visible() {
+        window::yield_to_drag();
+    }
     let poll = Poll {
         held: buttons_down() || source.is_some(),
         exporting: exporting(),
@@ -335,6 +346,7 @@ pub(super) fn tick() {
     }
     PRESS.set(next);
     if next.is_none() {
+        SOURCE.store(0, Ordering::Relaxed);
         stop_timer();
     }
 }
