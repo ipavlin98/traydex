@@ -219,6 +219,10 @@ impl Services for Native {
         preview::thumbnail(path, size)
     }
 
+    fn cover(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
+        preview::cover(path, size)
+    }
+
     fn preview_handler(&self, path: &Path) -> Option<Handler> {
         preview::preview_handler(path).map(|clsid| Handler(clsid.to_u128()))
     }

@@ -215,6 +215,7 @@ pub trait Services: Send + Sync {
     fn unrecycle(&self, paths: &[PathBuf]) -> Result<Vec<PathBuf>>;
 
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)>;
+    fn cover(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)>;
     fn preview_handler(&self, path: &Path) -> Option<Handler>;
     fn type_name(&self, path: &Path) -> Option<String>;
 

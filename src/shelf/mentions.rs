@@ -1,10 +1,11 @@
-use super::notes::Picker;
+use super::notes::{NotePeek, Picker};
 use super::preview::Back;
 use super::{Filter, Hovered, Screen, Shelf};
 use crate::i18n::tr;
+use crate::preview::{self, Loaded};
 use crate::search::{Grade, Query};
 use crate::store::{Item, ItemId, Payload};
-use crate::textarea::{AreaEvent, Chip, Peek};
+use crate::textarea::{AreaEvent, Chip, Peek, label_fits};
 use gpui::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -142,29 +143,50 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        note.peeking = None;
-        let Some(peek) = peek else {
-            if note.peek.take().is_some() {
-                self.sync_animations(cx);
-                cx.notify();
-            }
-            return;
+        let hidden = note.hide_peek(cx);
+        if let Some(peek) = peek {
+            note.peeking = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PEEK_DELAY).await;
+                let _ = this.update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.load_peek(peek, cx)));
+            }));
+        }
+        if hidden {
+            self.sync_animations(cx);
+            cx.notify();
+        }
+    }
+
+    fn load_peek(&mut self, peek: Peek, cx: &mut Context<Self>) {
+        let Some(item) = self.store.item(&peek.id).cloned() else {
+            return self.show_peek(peek, None, cx);
         };
-        note.peek = None;
-        note.peeking = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(PEEK_DELAY).await;
-            let _ = this.update(cx, |shelf, cx| {
-                shelf.guarded(cx, |shelf, cx| {
-                    if let Some(note) = shelf.note_mut() {
-                        note.peek = Some(peek);
-                        shelf.sync_animations(cx);
-                        cx.notify();
-                    }
-                })
-            });
-        }));
-        self.sync_animations(cx);
-        cx.notify();
+        if item.editable() && label_fits(&item.title) && item.shown_text().is_some_and(|text| text.trim() == item.title)
+        {
+            return;
+        }
+        let services = self.services.clone();
+        let loading = self.background_task(
+            cx,
+            move || Ok(preview::glance(&item, &*services)),
+            |shelf, result, cx| {
+                let loaded = result.unwrap_or_else(|error| {
+                    log::warn!("Couldn't load the mention's card: {error:#}");
+                    Loaded::failed()
+                });
+                shelf.show_peek(peek, Some(loaded), cx);
+            },
+        );
+        if let Some(note) = self.note_mut() {
+            note.peeking = Some(loading);
+        }
+    }
+
+    fn show_peek(&mut self, Peek { id, bounds }: Peek, loaded: Option<Loaded>, cx: &mut Context<Self>) {
+        if let Some(note) = self.note_mut() {
+            note.peek = Some(NotePeek { id, bounds, loaded });
+            self.sync_animations(cx);
+            cx.notify();
+        }
     }
 
     fn open_mention(&mut self, id: &ItemId, window: &mut Window, cx: &mut Context<Self>) {

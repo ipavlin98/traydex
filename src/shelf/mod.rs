@@ -51,7 +51,7 @@ pub(crate) use hover::Hover;
 pub(crate) use items::Rows;
 use jobs::{Ended, JobId, JobKind};
 pub use jobs::{Job, Jobs};
-pub use notes::{NoteFind, SpellMenu};
+pub use notes::{NoteFind, NotePeek, SpellMenu};
 pub use notices::{Notice, Notices, Place};
 pub use preview::Preview;
 pub use results::QR_COPY;

@@ -1,8 +1,9 @@
 use super::{Filter, Page, Shelf};
 use crate::i18n::tr;
 use crate::input::{Changed, Submitted, TextInput};
+use crate::preview::{Content, Loaded};
 use crate::store::{self, Item, ItemId, Payload};
-use crate::textarea::{AreaEvent, Peek, TextArea};
+use crate::textarea::{AreaEvent, TextArea};
 use gpui::*;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -19,7 +20,7 @@ pub struct Note {
     pub area: Entity<TextArea>,
     pub title: Entity<TextInput>,
     pub picker: Option<Picker>,
-    pub peek: Option<Peek>,
+    pub peek: Option<NotePeek>,
     pub spell: Option<SpellMenu>,
     pub find: Option<NoteFind>,
     pub attachments: ScrollHandle,
@@ -27,6 +28,12 @@ pub struct Note {
     pub(super) spelling: Option<Task<()>>,
     pub(super) spell_lookup: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+pub struct NotePeek {
+    pub id: ItemId,
+    pub bounds: Bounds<Pixels>,
+    pub loaded: Option<Loaded>,
 }
 
 pub struct Picker {
@@ -51,9 +58,20 @@ pub struct NoteFind {
 }
 
 impl Note {
-    fn clear_popups(&mut self) -> bool {
-        let had = self.picker.take().is_some() || self.peek.take().is_some() || self.spell.take().is_some();
+    pub(super) fn hide_peek(&mut self, cx: &mut App) -> bool {
         self.peeking = None;
+        let Some(peek) = self.peek.take() else {
+            return false;
+        };
+        if let Some(Loaded { content: Content::Thumbnail(Some(image)), .. }) = peek.loaded {
+            cx.defer(move |cx| cx.drop_image(image, None));
+        }
+        true
+    }
+
+    fn clear_popups(&mut self, cx: &mut App) -> bool {
+        let had = self.picker.take().is_some() || self.spell.take().is_some();
+        let had = self.hide_peek(cx) || had;
         self.spell_lookup = None;
         had
     }
@@ -261,7 +279,7 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        let had = note.clear_popups();
+        let had = note.clear_popups(cx);
         let area = note.area.clone();
         area.update(cx, |area, cx| {
             area.set_suggesting(false);
@@ -293,7 +311,7 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        note.clear_popups();
+        note.clear_popups(cx);
         let area = note.area.clone();
         let services = self.services.clone();
         let lookup = word.clone();

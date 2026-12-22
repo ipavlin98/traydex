@@ -207,6 +207,44 @@ fn zip_like_archives_list_entries() {
 }
 
 #[test]
+fn a_glance_at_an_archive_opens_its_only_folder_and_lists_the_top_level() {
+    let sandbox = Sandbox::new();
+    let fake = Fake::new(&sandbox);
+    let path = sandbox.join("app.zip");
+    let mut writer = zip::ZipWriter::new(File::create(&path).expect("zip"));
+    let options = zip::write::SimpleFileOptions::default();
+    writer.add_directory("app/", options).expect("dir");
+    for name in ["app/readme.md", "app/src/main.rs", "app/src/lib.rs"] {
+        writer.start_file(name, options).expect("file");
+    }
+    writer.finish().expect("finish");
+    let loaded = glance(&item(Kind::File, "app.zip", path, None), &fake);
+    let shown: Vec<_> = names(&loaded).into_iter().map(|(name, folder, _)| (name, folder)).collect();
+    assert_eq!(shown, [("src".to_string(), true), ("readme.md".to_string(), false)]);
+}
+
+#[test]
+fn a_glance_shows_a_real_cover_but_never_a_generic_file_icon() {
+    let sandbox = Sandbox::new();
+    let fake = Fake::new(&sandbox);
+    let movie = item(Kind::File, "movie.mkv", sandbox.file("movie.mkv", [0u8; 16]), None);
+    fake.state().thumbnail = Some((1, 1, vec![255; 4]));
+    assert!(matches!(glance(&movie, &fake).content, Content::Thumbnail(None)));
+    fake.state().cover = Some((1, 1, vec![255; 4]));
+    assert!(matches!(glance(&movie, &fake).content, Content::Thumbnail(Some(_))));
+}
+
+#[test]
+fn a_glance_at_a_picture_leaves_out_dimensions_its_name_already_gives() {
+    let sandbox = Sandbox::new();
+    let fake = Fake::new(&sandbox);
+    let path = sandbox.file("a.png", png(3, 2));
+    let detail = |title: &str| glance(&item(Kind::Image, title, path.clone(), None), &fake).detail;
+    assert!(detail("a.png").ends_with("3 × 2"));
+    assert!(!detail("Image 3 × 2").contains('×'));
+}
+
+#[test]
 fn broken_archive_falls_back_to_text_or_thumbnail() {
     let sandbox = Sandbox::new();
     let fake = Fake::new(&sandbox);

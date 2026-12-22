@@ -124,8 +124,10 @@ check failed; automatic checks only write failures to the log. The version itsel
   click inserts, `Esc` closes the list and keeps the text; the same trigger doesn't ask again. A mention is a chip
   with the card's icon and current title (renaming the card renames the chip) that moves and selects as one character;
   `Backspace` right after it turns it back into `\` and opens the list again, a second `Backspace` removes the `\`,
-  and `Ctrl+Z` brings the chip back. Hovering it for a moment shows a card: the picture, a file's thumbnail or the
-  start of a note, with its size and place. A click opens the card's preview with a back arrow in the header; `Esc` or
+  and `Ctrl+Z` brings the chip back. Hovering it for a moment shows a card: a
+  picture; the first items of a folder or archive (an archive's only folder is opened); the first lines of a text or
+  text file; a file's thumbnail when Windows has one. The line under it gives the type and size, or the number of
+  items, and the full name when the chip cuts it. A short text the chip already shows in full gets no card. A click opens the card's preview with a back arrow in the header; `Esc` or
   the arrow returns to the note with the caret where it was, the cross goes to the shelf. `Ctrl`+click closes the note
   and shows the card on the shelf, selected. Dragging a chip out works like dragging its card. `Ctrl+V` of files or a
   screenshot and dropping files on an open note put them on the shelf and mentions to them at the caret; text is

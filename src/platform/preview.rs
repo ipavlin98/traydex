@@ -60,10 +60,18 @@ pub fn type_name(path: &Path) -> Option<String> {
 }
 
 pub fn thumbnail(path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
+    shell_image(path, size, SIIGBF_RESIZETOFIT)
+}
+
+pub fn cover(path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
+    shell_image(path, size, SIIGBF_THUMBNAILONLY)
+}
+
+fn shell_image(path: &Path, size: i32, flags: SIIGBF) -> Option<(u32, u32, Vec<u8>)> {
     unsafe {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None::<&IBindCtx>).ok()?;
-        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT).ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, flags).ok()?;
         let pixels = bitmap_pixels(bitmap);
         let _ = DeleteObject(bitmap.into());
         pixels

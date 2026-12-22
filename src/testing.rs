@@ -265,6 +265,7 @@ pub struct State {
     pub drag_error: Option<String>,
     pub transfer_error: Option<String>,
     pub thumbnail: Option<(u32, u32, Vec<u8>)>,
+    pub cover: Option<(u32, u32, Vec<u8>)>,
     pub handler: Option<Handler>,
     pub type_name: Option<String>,
     pub embed_error: Option<String>,
@@ -611,6 +612,10 @@ impl Services for Fake {
 
     fn thumbnail(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
         self.state().thumbnail.clone()
+    }
+
+    fn cover(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
+        self.state().cover.clone()
     }
 
     fn preview_handler(&self, _: &Path) -> Option<Handler> {

@@ -9,6 +9,7 @@ use crate::os;
 use crate::store::{Item, Kind, human_size};
 use crate::system::{Handler, Services};
 use gpui::{RenderImage, SharedString, Size, size};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -147,14 +148,13 @@ pub fn load(item: &Item, system: &dyn Services) -> Loaded {
     }
     match item.kind {
         Kind::Text | Kind::Link | Kind::Note => {
-            let (lines, _) = split(item.text.as_deref().unwrap_or_default().trim(), false);
+            let (lines, _) = split(item.shown_text().unwrap_or_default().trim(), false);
             Loaded::new(Content::Text { lines, mono: false }, [meta.detail])
         }
         Kind::Image => {
-            let natural = image::image_dimensions(&item.path).ok();
-            let dimensions = natural.map(|(width, height)| format!("{width} × {height}")).unwrap_or_default();
-            let natural = natural.map(|(width, height)| size(width as f32, height as f32));
-            Loaded::new(Content::Image(natural), [meta.detail, dimensions])
+            let natural = natural_size(&item.path);
+            let shown = natural.map(dimensions).unwrap_or_default();
+            Loaded::new(Content::Image(natural), [meta.detail, shown])
         }
         Kind::Folder => match folder(&item.path) {
             Some((entries, total)) => {
@@ -165,6 +165,54 @@ pub fn load(item: &Item, system: &dyn Services) -> Loaded {
         },
         Kind::File => file(&item.path, meta.detail, system),
     }
+}
+
+pub fn glance(item: &Item, system: &dyn Services) -> Loaded {
+    let mut loaded = load(item, system);
+    match &loaded.content {
+        Content::Shell(_) | Content::Thumbnail(_) => {
+            loaded.content = Content::Thumbnail(system.cover(&item.path, THUMBNAIL).and_then(render));
+        }
+        Content::Entries(entries) => loaded.content = Content::Entries(top_level(entries, "")),
+        Content::Image(Some(natural)) if item.title.contains(&dimensions(*natural)) => {
+            loaded.detail = item.describe().detail;
+        }
+        Content::Text { mono: true, .. } => loaded.detail = item.describe().detail,
+        Content::Text { mono: false, .. } => loaded.detail.clear(),
+        _ => {}
+    }
+    loaded
+}
+
+fn dimensions(natural: Size<f32>) -> String {
+    format!("{} × {}", natural.width, natural.height)
+}
+
+fn top_level(entries: &[Entry], root: &str) -> Arc<[Entry]> {
+    let mut seen = HashSet::new();
+    let mut top: Vec<Entry> = entries
+        .iter()
+        .filter_map(|entry| {
+            let inner = entry.name.strip_prefix(root).filter(|inner| !inner.is_empty())?;
+            let (name, folder) = match inner.split_once('/') {
+                Some((name, _)) => (name, true),
+                None => (inner, entry.folder),
+            };
+            seen.insert(name).then(|| Entry { name: name.to_owned().into(), folder, size: entry.size })
+        })
+        .collect();
+    if let [Entry { name, folder: true, .. }] = top.as_slice() {
+        let inner = top_level(entries, &format!("{root}{name}/"));
+        if !inner.is_empty() {
+            return inner;
+        }
+    }
+    folders_first(&mut top);
+    top.into()
+}
+
+fn folders_first(entries: &mut [Entry]) {
+    entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 }
 
 fn file(path: &Path, detail: String, system: &dyn Services) -> Loaded {
@@ -196,12 +244,20 @@ fn file(path: &Path, detail: String, system: &dyn Services) -> Loaded {
     Loaded::new(Content::Thumbnail(thumbnail(path, system)), described())
 }
 
+fn natural_size(path: &Path) -> Option<Size<f32>> {
+    let (width, height) = image::image_dimensions(path).ok()?;
+    Some(size(width as f32, height as f32))
+}
+
 pub fn fallback(path: &Path, detail: String, system: &dyn Services) -> Loaded {
     Loaded::new(Content::Thumbnail(thumbnail(path, system)), [detail])
 }
 
 fn thumbnail(path: &Path, system: &dyn Services) -> Option<Arc<RenderImage>> {
-    let (width, height, pixels) = system.thumbnail(path, THUMBNAIL)?;
+    system.thumbnail(path, THUMBNAIL).and_then(render)
+}
+
+fn render((width, height, pixels): (u32, u32, Vec<u8>)) -> Option<Arc<RenderImage>> {
     let buffer = image::RgbaImage::from_raw(width, height, pixels)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
@@ -292,7 +348,7 @@ fn folder(path: &Path) -> Option<(Arc<[Entry]>, usize)> {
             size: meta.filter(|_| !folder).map(|m| m.len()),
         });
     }
-    entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    folders_first(&mut entries);
     Some((entries.into(), total))
 }
 

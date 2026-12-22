@@ -184,7 +184,7 @@ fn hovering_a_mention_shows_its_card_after_a_short_pause(cx: &mut TestAppContext
     let mut h = open_with(cx, true, files(&[REPORT]));
     let (_, report) = mention_report(&mut h);
     let bounds = gpui::Bounds::new(point(px(40.), px(60.)), size(px(80.), px(16.)));
-    let shown = |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.clone()).map(|peek| peek.id));
+    let shown = |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.as_ref()).map(|peek| peek.id.clone()));
     send_area(&mut h, AreaEvent::Hover(Some(crate::textarea::Peek { id: report.clone(), bounds })));
     assert_eq!(shown(&mut h), None, "a passing cursor shows nothing");
     h.elapse(Duration::from_millis(400));
@@ -195,6 +195,31 @@ fn hovering_a_mention_shows_its_card_after_a_short_pause(cx: &mut TestAppContext
     assert!(card.top() > bounds.bottom(), "{card:?} opens below {bounds:?}");
     send_area(&mut h, AreaEvent::Hover(None));
     assert_eq!(shown(&mut h), None);
+}
+
+#[gpui::test]
+fn the_card_of_a_picture_follows_its_proportions(cx: &mut TestAppContext) {
+    let sides = [("wide.png", 800, 200), ("tall.png", 200, 800), ("tiny.png", 24, 16)];
+    let mut h = open_with(cx, true, move |sandbox, store, _| {
+        store.add_paths(sides.iter().map(|(name, width, height)| sandbox.file(name, png(*width, *height))).collect());
+    });
+    let ids = sides.map(|(name, ..)| h.id_of(name));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let bounds = gpui::Bounds::new(point(px(40.), px(60.)), size(px(80.), px(16.)));
+    for ((name, width, height), id) in sides.into_iter().zip(ids) {
+        send_area(&mut h, AreaEvent::Hover(Some(crate::textarea::Peek { id, bounds })));
+        h.elapse(Duration::from_millis(400));
+        h.settle();
+        h.cx.run_until_parked();
+        let card = h.cx.debug_bounds("mention-peek").expect("the card is shown");
+        let picture = h.cx.debug_bounds("mention-peek-picture").expect("the picture is shown");
+        let (shown, real) = (picture.size.width / picture.size.height, width as f32 / height as f32);
+        assert!((shown / real - 1.).abs() < 0.03, "{name}: {picture:?} keeps the proportions {real}");
+        assert!(picture.size.width <= px(width as f32), "{name}: {picture:?} isn't enlarged");
+        assert!(picture.left() >= card.left() && picture.right() <= card.right(), "{name}: {picture:?} in {card:?}");
+        assert!(card.size.width <= px(300.) && card.size.height <= px(210.), "{name}: {card:?} stays compact");
+        send_area(&mut h, AreaEvent::Hover(None));
+    }
 }
 
 #[gpui::test]

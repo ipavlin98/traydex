@@ -184,8 +184,16 @@ impl Display {
 
 const CHIP_LEN: usize = 3;
 
+fn squash_label(label: &str) -> String {
+    label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}").replace('-', "\u{2011}")
+}
+
+pub fn label_fits(label: &str) -> bool {
+    squash_label(label).chars().count() <= LABEL_LIMIT
+}
+
 fn chip_label(label: &str) -> String {
-    let squashed: String = label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}").replace('-', "\u{2011}");
+    let squashed = squash_label(label);
     if squashed.chars().count() <= LABEL_LIMIT {
         return squashed;
     }
