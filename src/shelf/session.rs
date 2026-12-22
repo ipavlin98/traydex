@@ -82,7 +82,6 @@ pub struct Session {
     picking: bool,
     dismissed: Option<Instant>,
     displaced: bool,
-    keep_screen: bool,
     frozen: Option<Look>,
     task: Option<Task<()>>,
     workspace_dwell: WorkspaceDwell,
@@ -187,10 +186,6 @@ impl Session {
 
     fn thaw(&mut self) {
         self.frozen = None;
-    }
-
-    fn take_keep_screen(&mut self) -> bool {
-        std::mem::take(&mut self.keep_screen)
     }
 
     #[cfg(test)]
@@ -449,7 +444,6 @@ impl Shelf {
     pub(super) fn appear(&mut self, activate: bool, cx: &mut Context<Self>) {
         log::debug!("Showing the window, activate: {activate}");
         self.session.thaw();
-        self.session.keep_screen = false;
         self.find_recycled(cx);
         if self.fades() {
             let from_zero = !self.desktop.visible();
@@ -599,16 +593,16 @@ impl Shelf {
     }
 
     fn auto_hide(&mut self, reason: &'static str, cx: &mut Context<Self>) {
-        self.hide_and_mark(reason, true, cx);
+        self.hide_and_mark(reason, cx);
     }
 
-    fn hide_and_mark(&mut self, reason: &'static str, keep_screen: bool, cx: &mut Context<Self>) {
-        self.hide_window(reason, keep_screen, cx);
+    fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+        self.hide(reason, cx);
         self.session.dismissed = Some(cx.background_executor().now());
     }
 
     pub(super) fn hide_during_drag(&mut self, cx: &mut Context<Self>) {
-        self.hide_and_mark("right button pressed during a drag", false, cx);
+        self.hide_and_mark("right button pressed during a drag", cx);
     }
 
     pub(super) fn recently_dismissed(&self, cx: &App) -> bool {
@@ -662,10 +656,6 @@ impl Shelf {
     }
 
     pub fn hide(&mut self, reason: &str, cx: &mut Context<Self>) {
-        self.hide_window(reason, false, cx);
-    }
-
-    fn hide_window(&mut self, reason: &str, keep_screen: bool, cx: &mut Context<Self>) {
         log::debug!("Hiding the window: {reason}");
         self.notices.update(cx, |notices, cx| notices.clear(cx));
         let animated = self.fades();
@@ -673,7 +663,6 @@ impl Shelf {
             self.session.freeze();
         }
         self.session.reset();
-        self.session.keep_screen = keep_screen;
         self.stop_recording(cx);
         if animated {
             self.fade.update(cx, |fade, cx| fade.fade_out(cx));
@@ -687,11 +676,7 @@ impl Shelf {
         self.session.thaw();
         self.confirming = None;
         self.menu.close();
-        if !self.session.take_keep_screen() {
-            self.navigate(Screen::Shelf, cx);
-        } else if self.note().is_some() {
-            self.flush_typing(cx);
-        }
+        self.navigate(Screen::Shelf, cx);
         self.animations.update(cx, |animations, cx| animations.set_active(false, cx));
         self.after_update(|desktop| desktop.hide(), cx);
     }

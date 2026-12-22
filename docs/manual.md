@@ -65,9 +65,9 @@ check failed; automatic checks only write failures to the log. The version itsel
 - A panel that opened by itself hides right away when the drag ends and the cursor isn't over it. If you drop
   something on Traydex, the panel stays open as if you had opened it yourself. A panel opened manually (tray icon,
   shortcut, hotkey or hot corner) or left open after a drop hides when you click anywhere outside it, after the
-  button is released, so you can press outside and immediately drag something else into it. Auto-hiding on focus
-  loss preserves open notes and work pages for when the panel reopens, and does not hide while a Phone Share server
-  is active. The pin in the title bar turns auto-hide off in every case.
+  button is released, so you can press outside and immediately drag something else into it. Hiding the window saves
+  and closes an open note back to the shelf, while an active Phone Share server keeps the window open on focus loss.
+  The pin in the title bar turns auto-hide off in every case.
 - By default the window sits in the top-left corner. Drag it by the title bar and resize it by any edge or corner.
   It snaps to screen edges and remembers its position and size between launches. Both can be reset in Settings; the
   default size is a 540 × 540 square.
@@ -113,7 +113,7 @@ check failed; automatic checks only write failures to the log. The version itsel
   and saved automatically; misspelled words are underlined with a wavy red line using the Windows spell checker for
   your installed keyboard and UI languages (mention chips, URLs, checkboxes and active mention queries are skipped) and
   right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
-  closed; a note with a custom title is kept. The note header has attach, copy, open, pin, delete and close buttons,
+  closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
   and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
   has attached files carries both the note and its attached files together. Files from disk open read-only.
 - Mentions in notes: `\` (the key above `Enter`, unshifted in both English and Russian layouts) or `@` at the start of

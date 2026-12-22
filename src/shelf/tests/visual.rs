@@ -708,10 +708,10 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.all_in_window(&["preview-header", "preview-content", "preview-footer"], true);
             let title_mark = if matches!(scene, Scene::Note) {
                 check.inside("note", "preview-content", true);
-                for button in ["note-attach", "preview-open", "note-pin", "note-remove", "preview-close"] {
+                for button in ["note-attach", "preview-open", "preview-close"] {
                     check.inside(button, "preview-header", true);
                 }
-                check.apart(&["note-title", "note-attach", "preview-open", "note-pin", "note-remove", "preview-close"]);
+                check.apart(&["note-title", "note-attach", "preview-open", "preview-close"]);
                 "note-title"
             } else {
                 check.inside("preview-close", "preview-header", true);
