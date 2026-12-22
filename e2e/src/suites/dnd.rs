@@ -36,6 +36,12 @@ fn specs() -> Vec<Spec> {
         ),
         spec("text-source", "Text from a source window with a real DoDragDrop becomes a note", true),
         spec(
+            "note-to-app",
+            "A note dropped on another app gives it the picture and pastes the text, the clipboard comes back",
+            true,
+        ),
+        spec("leaves-after-drop", "With the setting on, a card dropped on another app leaves the shelf", true),
+        spec(
             "corner-drag",
             "Dragging into the hot corner area shows the panel even with auto-show off, and the drop works",
             true,
@@ -281,6 +287,53 @@ fn run(s: &mut Session) {
         expect_eq("note text", text.to_string(), read_note(&app)?)?;
         let effect = wait("the source got the drop result", Duration::from_secs(3), helper::effect)?;
         expect_eq("the drop was accepted as a copy", 1, effect)?;
+        Ok(())
+    });
+
+    s.run("note-to-app", |ctx| {
+        ctx.reset()?;
+        let picture = write(&ctx.sandbox.folder("dnd-note")?.join("схема.png"), b"picture")?;
+        let attached = app::path_item(&picture);
+        let id = attached["id"].as_str().context("the picture has an id")?.to_owned();
+        let mut note = app::note_item(ctx, &format!("Первая строка\n@[схема.png](traydex:{id})\nвторая — 42"))?;
+        note["kind"] = json!("Note");
+        let grab = format!("item:{}", note["id"].as_str().context("the note has an id")?);
+        let mut settings = app::settings(ctx);
+        settings["separate_notes"] = json!(false);
+        ctx.start(settings, vec![note, attached], zip_tile(), &[])?;
+        let traydex = ctx.app()?;
+        let diag = traydex.wait_diag("the note is on the shelf", Duration::from_secs(8), |d| d.has(&grab))?;
+        let from = traydex.point(&diag, &grab)?;
+        let own = "скопировано раньше";
+        anyhow::ensure!(win::set_clipboard_text(own), "couldn't fill the clipboard");
+        helper::accept_files(true);
+        input::drag(from, win::center(ctx.layout.helper), 30)?;
+        let pasted = wait("the text was pasted after the drop", Duration::from_secs(8), helper::pasted);
+        let dropped = helper::dropped();
+        helper::accept_files(false);
+        expect_eq("the app got only the picture, without the .txt", Some(vec![picture]), dropped)?;
+        expect_eq("pasted text", "Первая строка\r\nсхема.png\r\nвторая — 42".to_string(), pasted?)?;
+        wait("the clipboard came back", Duration::from_secs(5), || win::clipboard_text().filter(|text| text == own))
+            .map_err(|_| mismatch("clipboard after the paste", own, win::clipboard_text().unwrap_or_default()))?;
+        Ok(())
+    });
+
+    s.run("leaves-after-drop", |ctx| {
+        ctx.reset()?;
+        let src = source(ctx)?;
+        let mut settings = app::settings(ctx);
+        settings["drag_removes"] = json!(true);
+        ctx.start(settings, vec![app::path_item(&src.alpha)], zip_tile(), &[])?;
+        let traydex = ctx.app()?;
+        let diag = traydex.wait_diag("the card is on the shelf", Duration::from_secs(8), |d| d.has("drag-all"))?;
+        let from = traydex.point(&diag, "drag-all")?;
+        helper::accept_files(true);
+        input::drag(from, win::center(ctx.layout.helper), 30)?;
+        let dropped = wait("the app got the file", Duration::from_secs(5), helper::dropped);
+        helper::accept_files(false);
+        expect_eq("dropped files", vec![src.alpha.clone()], dropped?)?;
+        wait("the card left the shelf", Duration::from_secs(5), || traydex.saved_paths().is_empty().then_some(()))?;
+        expect_eq("the file itself is intact", true, src.alpha.exists())?;
         Ok(())
     });
 

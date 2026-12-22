@@ -12,7 +12,8 @@ use windows::Win32::{
         Ole::{CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, IDropSource, OleInitialize},
     },
     UI::{
-        Shell::{SHCreateDataObject, SHDoDragDrop},
+        Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_V},
+        Shell::{DragAcceptFiles, DragFinish, HDROP, SHCreateDataObject, SHDoDragDrop},
         WindowsAndMessaging::*,
     },
 };
@@ -28,6 +29,8 @@ static ARMED: Mutex<Option<Payload>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static EFFECT: AtomicU32 = AtomicU32::new(u32::MAX);
 static RIGHT_BUTTON: AtomicU32 = AtomicU32::new(0);
+static DROPPED: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
+static PASTED: Mutex<Option<String>> = Mutex::new(None);
 const REPAINT: u32 = WM_APP + 1;
 
 pub fn window() -> HWND {
@@ -49,6 +52,20 @@ pub fn arm(payload: Payload) {
 
 pub fn disarm() {
     ARMED.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+pub fn accept_files(accept: bool) {
+    DROPPED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    PASTED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    unsafe { DragAcceptFiles(window(), accept) };
+}
+
+pub fn dropped() -> Option<Vec<PathBuf>> {
+    DROPPED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn pasted() -> Option<String> {
+    PASTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn right_button_messages() -> u32 {
@@ -171,6 +188,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, true);
             }
+            LRESULT(0)
+        }
+        WM_DROPFILES => {
+            let drop = HDROP(wp.0 as _);
+            *DROPPED.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::win::drop_files(drop));
+            unsafe { DragFinish(drop) };
+            LRESULT(0)
+        }
+        WM_KEYDOWN if wp.0 == usize::from(VK_V.0) && unsafe { GetKeyState(VK_CONTROL.0.into()) } < 0 => {
+            *PASTED.lock().unwrap_or_else(|e| e.into_inner()) = crate::win::clipboard_text();
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
