@@ -42,18 +42,14 @@ fn selection(input: &Entity<TextInput>, cx: &mut VisualTestContext) -> (std::ops
 }
 
 #[gpui::test]
-fn starts_with_cursor_at_end_and_focus(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "hello", false);
-    assert_eq!(selection(&input, cx), (5..5, false));
-    assert!(cx.update(|window, cx| input.read(cx).focused(window)));
-}
-
-#[gpui::test]
 fn typing_inserts_at_cursor_and_emits_changes(cx: &mut TestAppContext) {
-    let (input, cx, events) = open(cx, "", false);
+    let (input, cx, events) = open(cx, "hi", false);
+    assert_eq!(selection(&input, cx), (2..2, false));
+    assert!(cx.update(|window, cx| input.read(cx).focused(window)));
+    cx.simulate_keystrokes("ctrl-a backspace");
     cx.simulate_input("abc");
     assert_eq!(text(&input, cx), "abc");
-    assert_eq!(*events.changed.borrow(), 3);
+    assert_eq!(*events.changed.borrow(), 4);
     cx.simulate_keystrokes("left left");
     cx.simulate_input("X");
     assert_eq!(text(&input, cx), "aXbc");
@@ -96,16 +92,10 @@ fn undo_and_redo_step_through_words_and_edits(cx: &mut TestAppContext) {
     let changes = *events.changed.borrow();
     cx.simulate_keystrokes("ctrl-z");
     assert_eq!(*events.changed.borrow(), changes + 1, "an undo reports the change");
-}
-
-#[gpui::test]
-fn moving_the_cursor_splits_typing_into_separate_undo_steps(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "", false);
-    cx.simulate_input("ab");
     cx.simulate_keystrokes("left right");
     cx.simulate_input("cd");
     cx.simulate_keystrokes("ctrl-z");
-    assert_eq!(text(&input, cx), "ab");
+    assert_eq!(text(&input, cx), "D:\\work ");
 }
 
 #[gpui::test]
@@ -170,7 +160,7 @@ fn typing_replaces_selection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn selection_offsets_are_reported_in_utf16(cx: &mut TestAppContext) {
+fn utf16_ranges_read_and_replace_exact_characters(cx: &mut TestAppContext) {
     let (input, cx, _) = open(cx, "😀б", false);
     assert_eq!(selection(&input, cx), (3..3, false));
     cx.simulate_keystrokes("shift-left");
@@ -181,6 +171,16 @@ fn selection_offsets_are_reported_in_utf16(cx: &mut TestAppContext) {
         (text, adjusted)
     });
     assert_eq!(fragment, (Some("б".into()), Some(2..3)));
+    input.update_in(cx, |input, window, cx| {
+        input.set_text("a😀b".into(), cx);
+        input.replace_text_in_range(Some(1..3), "-", window, cx);
+    });
+    assert_eq!(text(&input, cx), "a-b");
+    assert_eq!(selection(&input, cx), (2..2, false));
+    input.update_in(cx, |input, window, cx| {
+        input.replace_text_in_range(Some(Range { start: 3, end: 1 }), "+", window, cx)
+    });
+    assert_eq!(text(&input, cx), "a+");
 }
 
 #[gpui::test]
@@ -247,18 +247,6 @@ fn composition_replaces_marked_range(cx: &mut TestAppContext) {
     });
     assert_eq!(cleared, None);
     assert_eq!(text(&input, cx), "ab仮名");
-}
-
-#[gpui::test]
-fn explicit_utf16_range_replaces_exact_characters(cx: &mut TestAppContext) {
-    let (input, cx, _) = open(cx, "a😀b", false);
-    input.update_in(cx, |input, window, cx| input.replace_text_in_range(Some(1..3), "-", window, cx));
-    assert_eq!(text(&input, cx), "a-b");
-    assert_eq!(selection(&input, cx), (2..2, false));
-    input.update_in(cx, |input, window, cx| {
-        input.replace_text_in_range(Some(Range { start: 3, end: 1 }), "+", window, cx)
-    });
-    assert_eq!(text(&input, cx), "a+");
 }
 
 #[gpui::test]

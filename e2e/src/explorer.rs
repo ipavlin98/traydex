@@ -51,26 +51,26 @@ fn elements(hwnd: HWND) -> Result<Vec<IUIAutomationElement>> {
 }
 
 impl Explorer {
-    pub fn item(&self, name: &str) -> Result<RECT> {
-        let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        wait(&format!("item \"{name}\" in Explorer"), Duration::from_secs(10), || {
-            elements(self.hwnd).ok()?.into_iter().find_map(|element| unsafe {
-                let kind = element.CurrentControlType().ok()?;
-                let label = element.CurrentName().ok()?.to_string();
-                (kind == UIA_ListItemControlTypeId && (label == name || label == stem))
-                    .then(|| element.CurrentBoundingRectangle().ok())
-                    .flatten()
+    fn find_bounds(&self, what: &str, matches: impl Fn(&IUIAutomationElement) -> Option<bool>) -> Result<RECT> {
+        wait(what, Duration::from_secs(10), || {
+            elements(self.hwnd).ok()?.into_iter().find_map(|element| {
+                matches(&element)?.then(|| unsafe { element.CurrentBoundingRectangle().ok() }).flatten()
             })
         })
     }
 
+    pub fn item(&self, name: &str) -> Result<RECT> {
+        let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        self.find_bounds(&format!("item \"{name}\" in Explorer"), |element| unsafe {
+            let kind = element.CurrentControlType().ok()?;
+            let label = element.CurrentName().ok()?.to_string();
+            Some(kind == UIA_ListItemControlTypeId && (label == name || label == stem))
+        })
+    }
+
     pub fn empty_point(&self) -> Result<POINT> {
-        let view = wait("file area in Explorer", Duration::from_secs(10), || {
-            elements(self.hwnd).ok()?.into_iter().find_map(|element| unsafe {
-                (element.CurrentClassName().ok()? == "UIItemsView")
-                    .then(|| element.CurrentBoundingRectangle().ok())
-                    .flatten()
-            })
+        let view = self.find_bounds("file area in Explorer", |element| unsafe {
+            Some(element.CurrentClassName().ok()? == "UIItemsView")
         })?;
         Ok(POINT { x: view.right - (view.right - view.left) / 4, y: view.bottom - (view.bottom - view.top) / 4 })
     }

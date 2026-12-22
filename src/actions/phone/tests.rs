@@ -61,21 +61,14 @@ fn get(shared: &Shared, path: &str, extra: &str) -> Response {
 }
 
 #[test]
-fn single_file_gets_the_page_with_the_download_button() {
+fn file_opens_at_its_link_with_its_real_name() {
     let sandbox = Sandbox::new();
-    let shared = Shared::new(vec![sandbox.file("photo.jpg", "jpeg")]);
+    let shared = Shared::new(vec![sandbox.file("Отчёт за май.pdf", "%PDF-data"), sandbox.file("backup.zip", "PK")]);
     for path in [shared.root(), format!("{}/?from=qr", shared.root())] {
         let page = get(&shared, &path, "");
         assert_eq!(page.header("Content-Type"), Some("text/html; charset=utf-8"), "{path}");
         assert!(page.text().contains(&format!(">{}</button>", tr().phone_download_all)), "{path}");
     }
-}
-
-#[test]
-fn file_opens_at_its_link_with_its_real_name() {
-    let sandbox = Sandbox::new();
-    let file = sandbox.file("Отчёт за май.pdf", "%PDF-data");
-    let shared = Shared::new(vec![file]);
     let response = get(&shared, &format!("{}/0", shared.root()), "");
     assert_eq!(response.status, "200 OK");
     assert_eq!(response.body, b"%PDF-data");
@@ -88,15 +81,9 @@ fn file_opens_at_its_link_with_its_real_name() {
         )
     );
     assert_eq!(get(&shared, &format!("{}/0/x?from=qr", shared.root()), "").body, b"%PDF-data");
-}
-
-#[test]
-fn files_phones_cannot_show_are_downloaded() {
-    let sandbox = Sandbox::new();
-    let shared = Shared::new(vec![sandbox.file("backup.zip", "PK")]);
-    let response = get(&shared, &format!("{}/0", shared.root()), "");
-    assert_eq!(response.header("Content-Type"), Some("application/octet-stream"));
-    assert!(response.header("Content-Disposition").is_some_and(|value| value.starts_with("attachment;")));
+    let archive = get(&shared, &format!("{}/1", shared.root()), "");
+    assert_eq!(archive.header("Content-Type"), Some("application/octet-stream"));
+    assert!(archive.header("Content-Disposition").is_some_and(|value| value.starts_with("attachment;")));
 }
 
 #[test]
@@ -178,15 +165,9 @@ fn download_all_saves_every_file_even_the_ones_phones_can_show() {
     }
     let shown = get(&shared, &format!("{root}/0/x?downloaded"), "");
     assert!(shown.header("Content-Disposition").is_some_and(|value| value.starts_with("inline;")));
-}
-
-#[test]
-fn photo_hint_appears_only_when_there_are_photos() {
-    let sandbox = Sandbox::new();
-    let shared = Shared::new(vec![sandbox.file("a.txt", "a"), sandbox.file("b.zip", "PK")]);
-    let page = get(&shared, &shared.root(), "").text();
-    assert!(!page.contains(tr().phone_photo_hint));
-    assert!(!page.contains("<img"));
+    let no_photos = Shared::new(vec![sandbox.file("a.txt", "a"), sandbox.file("b.zip", "PK")]);
+    let plain_page = get(&no_photos, &no_photos.root(), "").text();
+    assert!(!plain_page.contains(tr().phone_photo_hint) && !plain_page.contains("<img"));
 }
 
 #[test]

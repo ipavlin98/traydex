@@ -1,6 +1,6 @@
 use super::notes::Picker;
 use super::preview::Back;
-use super::{Filter, Hovered, Page, Screen, Shelf};
+use super::{Filter, Hovered, Screen, Shelf};
 use crate::i18n::tr;
 use crate::search::{Grade, Query};
 use crate::store::{Item, ItemId, Payload};
@@ -20,18 +20,11 @@ impl Shelf {
             AreaEvent::Step(delta) => self.step_pick(*delta, cx),
             AreaEvent::Choose => self.choose_pick(cx),
             AreaEvent::Hover(peek) => self.peek(peek.clone(), cx),
-            AreaEvent::Open { id, reveal: true } => self.show_on_shelf(id, cx),
-            AreaEvent::Open { id, reveal: false } => self.open_mention(id, window, cx),
-            AreaEvent::Press { id, position } => {
-                if let Some(item) = self.store.item(id).filter(|_| self.catalog.exists(id)).cloned() {
-                    self.session.press(vec![item], *position);
-                }
-            }
+            AreaEvent::Open { id, reveal } => self.open_attachment(id, *reveal, window, cx),
+            AreaEvent::Press { id, position } => self.press_attachment(id, *position),
             AreaEvent::PressSelection { text, ids, only_chips, position } => {
                 let items = if *only_chips {
-                    ids.iter()
-                        .filter_map(|id| self.store.item(id).filter(|_| self.catalog.exists(id)).cloned())
-                        .collect()
+                    ids.iter().filter_map(|id| self.existing_item(id)).collect()
                 } else if !text.is_empty() {
                     vec![Item::snippet(self.store.storage(), text.clone())]
                 } else {
@@ -65,7 +58,7 @@ impl Shelf {
     }
 
     pub(super) fn refresh_mentions(&mut self, cx: &mut Context<Self>) {
-        let Some(area) = self.note().map(|note| note.area.clone()) else {
+        let Some(area) = self.note_area() else {
             return;
         };
         let looks = self.chip_looks(&area.read(cx).referenced());
@@ -129,7 +122,7 @@ impl Shelf {
         match chosen {
             Some(id) => self.pick_mention(&id, cx),
             None => {
-                if let Some(area) = self.note().map(|note| note.area.clone()) {
+                if let Some(area) = self.note_area() {
                     area.update(cx, |area, cx| area.dismiss(cx));
                 }
             }
@@ -137,7 +130,7 @@ impl Shelf {
     }
 
     pub fn pick_mention(&mut self, id: &ItemId, cx: &mut Context<Self>) {
-        let (Some(area), Some(item)) = (self.note().map(|note| note.area.clone()), self.store.item(id)) else {
+        let (Some(area), Some(item)) = (self.note_area(), self.store.item(id)) else {
             return;
         };
         let title = item.title.clone();
@@ -193,11 +186,13 @@ impl Shelf {
             return false;
         };
         self.show_preview(back.note.clone(), window, cx);
-        let Some(area) = self.note().map(|note| note.area.clone()) else {
+        let Some(area) = self.note_area() else {
             return false;
         };
-        area.update(cx, |area, cx| area.place_cursor(back.cursor, cx));
-        area.update(cx, |input, cx| input.focus(window, cx));
+        area.update(cx, |area, cx| {
+            area.place_cursor(back.cursor, cx);
+            area.focus(window, cx);
+        });
         true
     }
 
@@ -219,9 +214,11 @@ impl Shelf {
             return;
         };
         self.show_preview(note, window, cx);
-        if let Some(area) = self.note().map(|note| note.area.clone()) {
-            area.update(cx, |area, cx| area.reveal_mention(id, cx));
-            area.update(cx, |input, cx| input.focus(window, cx));
+        if let Some(area) = self.note_area() {
+            area.update(cx, |area, cx| {
+                area.reveal_mention(id, cx);
+                area.focus(window, cx);
+            });
         }
     }
 
@@ -253,7 +250,7 @@ impl Shelf {
     }
 
     pub fn press_attachment(&mut self, id: &ItemId, position: Point<Pixels>) {
-        if let Some(item) = self.store.item(id).filter(|_| self.catalog.exists(id)).cloned() {
+        if let Some(item) = self.existing_item(id) {
             self.session.press(vec![item], position);
         }
     }
@@ -265,18 +262,22 @@ impl Shelf {
         let Some(note) = self.store.item(&key) else {
             return;
         };
-        let items: Vec<Item> = note
-            .attachment_ids()
-            .into_iter()
-            .filter_map(|id| self.store.item(&id).filter(|_| self.catalog.exists(&id)).cloned())
-            .collect();
+        let items: Vec<Item> = note.attachment_ids().into_iter().filter_map(|id| self.existing_item(&id)).collect();
         if !items.is_empty() {
             self.session.press(items, position);
         }
     }
 
     fn note_target(&self) -> Option<(ItemId, Entity<crate::textarea::TextArea>)> {
-        Some((self.previewed()?, self.note()?.area.clone()))
+        Some((self.previewed()?, self.note_area()?))
+    }
+
+    fn live_note_area(
+        &self,
+        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
+    ) -> Option<Entity<crate::textarea::TextArea>> {
+        let (key, area) = target?;
+        (self.previewed().as_ref() == Some(&key) && self.is_note_area(&area)).then_some(area)
     }
 
     pub fn attach_files(&mut self, cx: &mut Context<Self>) {
@@ -319,11 +320,7 @@ impl Shelf {
                 self.mention_paths(target, &paths, cx);
             }
             Payload::Text(text) => {
-                if let Some((key, area)) = target
-                    && self.page() == Page::Preview
-                    && self.previewed().as_ref() == Some(&key)
-                    && self.note().is_some_and(|note| note.area == area)
-                {
+                if let Some(area) = self.live_note_area(target) {
                     area.update(cx, |area, cx| area.insert_text(&text, cx));
                 }
             }
@@ -345,10 +342,7 @@ impl Shelf {
             .map(|item| (item.id.clone(), item.title.clone()))
             .collect();
         if !picks.is_empty()
-            && let Some((key, area)) = target
-            && self.page() == Page::Preview
-            && self.previewed().as_ref() == Some(&key)
-            && self.note().is_some_and(|note| note.area == area)
+            && let Some(area) = self.live_note_area(target)
         {
             area.update(cx, |area, cx| area.insert(&picks, cx));
         }

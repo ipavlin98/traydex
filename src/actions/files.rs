@@ -23,7 +23,7 @@ pub(super) fn copy_paths(files: &[PathBuf]) -> Result<Outcome> {
         1 => tr().path_copied.to_string(),
         count => fill(tr().paths_copied, count),
     };
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), ..Outcome::default() })
+    Ok(Outcome { message, clipboard: Some(text), ..Outcome::default() })
 }
 
 pub(super) fn data_uri(files: &[PathBuf]) -> Result<Outcome> {
@@ -44,7 +44,7 @@ pub(super) fn data_uri(files: &[PathBuf]) -> Result<Outcome> {
         1 => fill(tr().base64_copied, human_size(text.len() as u64)),
         count => fill(tr().base64_many, count),
     };
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(text), ..Outcome::default() })
+    Ok(Outcome { message, clipboard: Some(text), ..Outcome::default() })
 }
 
 pub(super) fn transfer(

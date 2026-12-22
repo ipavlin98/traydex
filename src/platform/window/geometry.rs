@@ -45,48 +45,32 @@ pub(super) fn stretch(
     let right = matches!(edge, WMSZ_RIGHT | WMSZ_TOPRIGHT | WMSZ_BOTTOMRIGHT);
     let top = matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT);
     let bottom = matches!(edge, WMSZ_BOTTOM | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT);
-    let mut next = start;
-    if left {
-        next.left += dx;
-    }
-    if right {
-        next.right += dx;
-    }
-    if top {
-        next.top += dy;
-    }
-    if bottom {
-        next.bottom += dy;
-    }
-    if let Some(work) = work(&next) {
-        let pull = |from: i32, to: i32| if (to - from).abs() <= threshold { to } else { from };
-        if left {
-            next.left = pull(next.left, work.left);
+    let mut next = RECT {
+        left: start.left + if left { dx } else { 0 },
+        right: start.right + if right { dx } else { 0 },
+        top: start.top + if top { dy } else { 0 },
+        bottom: start.bottom + if bottom { dy } else { 0 },
+    };
+    let work = work(&next);
+    let snap = |from: &mut i32, to: &mut i32, lo: bool, hi: bool, limits: Option<(i32, i32)>, min: i32| {
+        if let Some((w_lo, w_hi)) = limits {
+            if lo && (w_lo - *from).abs() <= threshold {
+                *from = w_lo;
+            }
+            if hi && (w_hi - *to).abs() <= threshold {
+                *to = w_hi;
+            }
         }
-        if right {
-            next.right = pull(next.right, work.right);
+        if *to - *from < min {
+            if lo {
+                *from = *to - min;
+            } else {
+                *to = *from + min;
+            }
         }
-        if top {
-            next.top = pull(next.top, work.top);
-        }
-        if bottom {
-            next.bottom = pull(next.bottom, work.bottom);
-        }
-    }
-    if next.right - next.left < min_width {
-        if left {
-            next.left = next.right - min_width;
-        } else {
-            next.right = next.left + min_width;
-        }
-    }
-    if next.bottom - next.top < min_height {
-        if top {
-            next.top = next.bottom - min_height;
-        } else {
-            next.bottom = next.top + min_height;
-        }
-    }
+    };
+    snap(&mut next.left, &mut next.right, left, right, work.map(|w| (w.left, w.right)), min_width);
+    snap(&mut next.top, &mut next.bottom, top, bottom, work.map(|w| (w.top, w.bottom)), min_height);
     next
 }
 

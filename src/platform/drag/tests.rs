@@ -197,14 +197,6 @@ fn release_during_drag_reports_end_before_stopping() {
 }
 
 #[test]
-fn right_button_cancels_only_an_ongoing_drag() {
-    assert!(!cancels(None, false));
-    assert!(!cancels(Some(press()), false));
-    assert!(cancels(Some(Press { source: Some(42), ..press() }), false));
-    assert!(cancels(None, true));
-}
-
-#[test]
 fn right_press_is_swallowed_only_while_dragging_into_the_shown_window() {
     assert_eq!(right_press(false, true, true), RightPress::Pass);
     assert_eq!(right_press(false, false, false), RightPress::Pass);

@@ -174,7 +174,7 @@ impl Shelf {
     }
 
     fn picker_anchor(&self, t: Theme, paint: Paint, face: Stateful<Div>, cx: &mut Context<Self>) -> Div {
-        let picking = self.themes().picking().filter(|picking| picking.paint == paint);
+        let picking = self.menu().picking().filter(|picking| picking.paint == paint);
         div()
             .relative()
             .flex_shrink_0()
@@ -209,7 +209,7 @@ impl Shelf {
             .border_color(t.border_strong)
             .bg(t.surface)
             .occlude()
-            .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_picker(cx)))
+            .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(self.scrubbed(Area::Shade, FIELD_HEIGHT, cx).child(shade_canvas(t, hsv)))
             .child(self.scrubbed(Area::Hue, HUE_HEIGHT, cx).child(hue_canvas(t, hsv)))
             .child(div().marked("picker-hex").child(self.themes().hex().clone()))
@@ -254,7 +254,7 @@ impl Shelf {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(picking) = self.themes().picking() else { return };
+        let Some(picking) = self.menu().picking() else { return };
         let inset = match area {
             Area::Shade => KNOB,
             Area::Hue => HUE_HEIGHT,

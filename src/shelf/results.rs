@@ -96,11 +96,9 @@ impl Shelf {
     }
 
     pub fn copy_share_link(&mut self, cx: &mut Context<Self>) {
-        let Some(url) = self.share().map(|share| share.server.url.clone()) else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(url));
-        self.flash_copied(SHARE_COPY.into(), cx);
+        if let Some(url) = self.share().map(|share| share.server.url.clone()) {
+            self.copy_text(url, SHARE_COPY.into(), cx);
+        }
     }
 
     pub fn copy_text(&mut self, text: String, origin: SharedString, cx: &mut Context<Self>) {

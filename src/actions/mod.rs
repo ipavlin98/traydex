@@ -300,10 +300,9 @@ fn execute(
         Kind::Rename => rename::prepare(files),
         Kind::Qr => qr(files),
         Kind::Ytdlp(_) => ytdlp::probe(files, progress, storage, system),
-        Kind::Note => Ok(Outcome::note(String::new())),
+        Kind::Note | Kind::Cancel => Ok(Outcome::note(String::new())),
         Kind::StripMetadata => strip_metadata(files, progress, storage),
         Kind::Custom(custom) => plugin::run(custom, action, files, progress, storage, system),
-        Kind::Cancel => Ok(Outcome::note(String::new())),
     }
 }
 
@@ -356,12 +355,19 @@ fn search(
     Ok(Outcome::note(String::new()))
 }
 
+pub(super) fn clean_name(text: &str, limit: Option<usize>) -> String {
+    let chars = text.chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c));
+    let name: String = match limit {
+        Some(limit) => chars.take(limit).collect(),
+        None => chars.collect(),
+    };
+    name.trim().trim_end_matches(['.', ' ']).to_string()
+}
+
 fn readable_name(text: &str, fallback: &str) -> String {
     let line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
-    let name: String =
-        line.chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c)).take(NAME_LIMIT).collect();
-    let name = name.trim().trim_end_matches(['.', ' ']);
-    if name.is_empty() { fallback.to_string() } else { name.to_string() }
+    let name = clean_name(line, Some(NAME_LIMIT));
+    if name.is_empty() { fallback.to_string() } else { name }
 }
 
 fn inputs(payload: Payload, storage: &Storage) -> Result<(Vec<PathBuf>, store::Scratch)> {
@@ -397,22 +403,26 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| base(path))
 }
 
-fn output(source: &Path, name: &str, storage: &Storage, write: impl FnOnce(&Path) -> Result<()>) -> Result<PathBuf> {
-    let target = if let Some(folder) = source.parent().filter(|_| !storage.owned(source)) {
+pub(super) fn reserve_target(
+    source: &Path,
+    name: &str,
+    storage: &Storage,
+    create: impl Fn(&Path) -> io::Result<()>,
+) -> Result<PathBuf> {
+    if let Some(folder) = source.parent().filter(|_| !storage.owned(source)) {
         let target = store::vacant(folder.join(name));
-        if fs::OpenOptions::new().write(true).create_new(true).open(&target).is_ok() {
-            target
-        } else {
-            log::info!("{} isn't writable, saving to Traydex storage", folder.display());
-            let target = storage.result_path(name)?;
-            fs::File::create_new(&target)?;
-            target
+        match create(&target) {
+            Ok(()) => return Ok(target),
+            Err(error) => log::info!("{} isn't writable ({error}), saving to Traydex storage", folder.display()),
         }
-    } else {
-        let target = storage.result_path(name)?;
-        fs::File::create_new(&target)?;
-        target
-    };
+    }
+    let target = storage.result_path(name)?;
+    create(&target)?;
+    Ok(target)
+}
+
+fn output(source: &Path, name: &str, storage: &Storage, write: impl FnOnce(&Path) -> Result<()>) -> Result<PathBuf> {
+    let target = reserve_target(source, name, storage, |path| fs::File::create_new(path).map(|_| ()))?;
     if let Err(error) = write(&target) {
         storage.discard(&target);
         return Err(error);
@@ -486,6 +496,10 @@ impl<T: io::Seek> io::Seek for Guarded<'_, T> {
     }
 }
 
+pub(super) fn with_skipped(message: String, skipped: usize) -> String {
+    if skipped > 0 && !message.is_empty() { format!("{message} · {}", fill(tr().skipped, skipped)) } else { message }
+}
+
 #[derive(Default)]
 struct Report {
     created: Vec<PathBuf>,
@@ -494,6 +508,35 @@ struct Report {
 }
 
 impl Report {
+    fn run(
+        files: &[PathBuf],
+        accept: impl Fn(&Path) -> bool,
+        wrong: &str,
+        progress: &Progress,
+        mut each: impl FnMut(&Path) -> Result<Option<PathBuf>>,
+    ) -> Result<(Self, usize)> {
+        let matching: Vec<&PathBuf> = files.iter().filter(|file| file.is_file() && accept(file)).collect();
+        if matching.is_empty() {
+            bail!("{wrong}");
+        }
+        let mut report = Self { skipped: files.len() - matching.len(), ..Self::default() };
+        let mut unchanged = 0;
+        for (done, file) in matching.iter().enumerate() {
+            if !progress.step(done, matching.len()) {
+                break;
+            }
+            match each(file) {
+                Ok(Some(target)) => report.created.push(target),
+                Ok(None) => {
+                    report.skipped += 1;
+                    unchanged += 1;
+                }
+                Err(error) => report.fail(file, error),
+            }
+        }
+        Ok((report, unchanged))
+    }
+
     fn fail(&mut self, file: &Path, error: anyhow::Error) {
         log::warn!("{}: {error:#}", file.display());
         self.skipped += 1;
@@ -504,10 +547,7 @@ impl Report {
         if self.created.is_empty() {
             return Err(self.error.unwrap_or_else(|| anyhow!(wrong)));
         }
-        let mut message = fill(tr().converted, self.created.len());
-        if self.skipped > 0 {
-            message = format!("{message} · {}", fill(tr().skipped, self.skipped));
-        }
+        let message = with_skipped(fill(tr().converted, self.created.len()), self.skipped);
         Ok(Outcome { message, created: self.created, ..Outcome::default() })
     }
 }

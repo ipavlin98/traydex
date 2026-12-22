@@ -146,16 +146,7 @@ impl Shelf {
 
     fn share_block(&self, t: Theme, width: f32, parts: ShareParts, cx: &mut Context<Self>) -> Div {
         let ShareParts { code, files, url, copy } = parts;
-        div()
-            .w_full()
-            .flex_shrink_0()
-            .px(rem(space::PAGE))
-            .py(rem(GROUP_GAP))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(rem(GROUP_GAP))
-            .child(div().marked("share-code").flex_shrink_0().child(code))
+        code_block("share-code", code)
             .child(
                 div()
                     .flex_shrink_0()
@@ -225,16 +216,7 @@ impl Shelf {
             _ => return self.shelf_page(t, window, cx),
         };
         let copied = self.copied(QR_COPY, cx);
-        let block = div()
-            .w_full()
-            .flex_shrink_0()
-            .px(rem(space::PAGE))
-            .py(rem(GROUP_GAP))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(rem(GROUP_GAP))
-            .child(div().marked("qr-code").flex_shrink_0().child(code))
+        let block = code_block("qr-code", code)
             .child(
                 div()
                     .marked("qr-text")
@@ -276,4 +258,17 @@ impl Shelf {
             );
         self.scroll_area(t, Page::Qr, "qr-page", centered(block).id("qr"))
     }
+}
+
+fn code_block(mark: &'static str, code: AnyElement) -> Div {
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .px(rem(space::PAGE))
+        .py(rem(GROUP_GAP))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(rem(GROUP_GAP))
+        .child(div().marked(mark).flex_shrink_0().child(code))
 }

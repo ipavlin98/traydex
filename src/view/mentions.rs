@@ -18,9 +18,9 @@ const SNIPPET_CHARS: usize = 400;
 const CITE_WIDTH: f32 = 160.;
 const ATTACH_MAX_WIDTH: f32 = 148.;
 
-fn floating(t: Theme) -> Div {
+fn floating(t: Theme, width: f32) -> Div {
     div()
-        .w(rem(WIDTH))
+        .w(rem(width))
         .flex()
         .flex_col()
         .rounded(rem(radius::LARGE))
@@ -133,14 +133,7 @@ impl Shelf {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.add_spell_word(window, cx)));
         let divider = (!items.is_empty()).then(|| div().my(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border));
-        let card = div()
-            .w(rem(SPELL_WIDTH))
-            .flex()
-            .flex_col()
-            .rounded(rem(radius::LARGE))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
+        let card = floating(t, SPELL_WIDTH)
             .id("spell-menu")
             .marked("spell-menu")
             .p(rem(MENU_PADDING))
@@ -300,7 +293,7 @@ impl Shelf {
                 .items_center()
                 .text_size(rem(text::SMALL))
                 .text_color(t.faint)
-                .child(tr().mention_none)
+                .child(tr().nothing_found)
         } else {
             div()
                 .id("mention-list")
@@ -312,7 +305,7 @@ impl Shelf {
                 .track_scroll(scroll)
                 .children(rows)
         };
-        floating(t).id("mention-menu").marked("mention-menu").p(rem(MENU_PADDING)).occlude().child(list).enter(
+        floating(t, WIDTH).id("mention-menu").marked("mention-menu").p(rem(MENU_PADDING)).occlude().child(list).enter(
             "mention-menu-enter",
             Motion::Drop,
             self.animated(),
@@ -357,7 +350,7 @@ impl Shelf {
     }
 
     fn peek_card(&self, t: Theme, peek: &Peek, window: &Window, cx: &App) -> AnyElement {
-        let card = floating(t).id("mention-peek").marked("mention-peek").p(rem(space::M)).gap(rem(space::M));
+        let card = floating(t, WIDTH).id("mention-peek").marked("mention-peek").p(rem(space::M)).gap(rem(space::M));
         let Some(item) = self.store().item(&peek.id) else {
             let gone = div().text_size(rem(text::SMALL)).text_color(t.faint).child(tr().mention_gone);
             return floated(card.child(gone), place(peek.bounds, size::CONTROL, window)).into_any_element();
@@ -468,39 +461,14 @@ impl Shelf {
     }
 
     pub(super) fn note_find_bar(&self, t: Theme, find: &NoteFind, window: &Window, cx: &mut Context<Self>) -> Div {
-        let focused = find.input.read(cx).focused(window);
         let has_query = !find.input.read(cx).text().is_empty();
         let shown = if find.count == 0 { 0 } else { find.current.min(find.count - 1) + 1 };
-        let input = find.input.clone();
         bottom_bar(t)
             .marked("note-find-bar")
             .justify_between()
             .gap(rem(BAR_GAP))
             .bg(t.surface)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .gap(rem(BAR_GAP))
-                    .cursor(CursorStyle::IBeam)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.safe_listener(move |_, _: &MouseDownEvent, window, cx| {
-                            input.update(cx, |input, cx| input.focus(window, cx));
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .child(div().w(rem(BAR_ICON)).flex().justify_center().child(leading_icon(
-                        "search",
-                        if focused { t.text } else { t.faint },
-                        BAR_ICON,
-                    )))
-                    .child(div().flex_1().min_w_0().child(find.input.clone())),
-            )
+            .child(self.search_input_field(t, &find.input, window, cx))
             .child(
                 div()
                     .flex()

@@ -332,13 +332,27 @@ impl Shelf {
 
     pub fn open_editor(&mut self, tile: TileId, focus: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         self.edit(tile, cx);
-        let input = self
-            .editor()
-            .and_then(|editor| editor.inputs.iter().find(|(field, _)| Some(*field) == focus))
-            .map(|(_, input)| input.clone());
-        if let Some(input) = input {
+        if let Some(input) = focus.and_then(|field| self.editor()?.input(field)) {
             input.update(cx, |input, cx| input.focus(window, cx));
         }
+    }
+
+    pub(super) fn editor_input(
+        &self,
+        value: String,
+        placeholder: String,
+        secret: bool,
+        subscriptions: &mut Vec<Subscription>,
+        cx: &mut Context<Self>,
+        on_change: impl Fn(&mut Self, String, &mut Context<Self>) + 'static,
+    ) -> Entity<TextInput> {
+        let input = cx.new(|cx| TextInput::new(value, placeholder, secret, cx));
+        subscriptions.push(cx.subscribe(&input, move |shelf, input, _: &Changed, cx| {
+            let text = input.read(cx).text().to_string();
+            on_change(shelf, text, cx);
+        }));
+        subscriptions.push(cx.subscribe(&input, |shelf, _, _: &Submitted, cx| shelf.leave_editor(cx)));
+        input
     }
 
     pub(super) fn edit(&mut self, tile: TileId, cx: &mut Context<Self>) {
@@ -357,69 +371,81 @@ impl Shelf {
                 Field::Description => action.verb().to_string(),
                 _ => field.placeholder().to_string(),
             };
-            let value = action.text(field);
-            let input = cx.new(|cx| TextInput::new(value, placeholder, field.secret(), cx));
-            subscriptions.push(cx.subscribe(&input, move |shelf, input, _: &Changed, cx| {
-                let text = input.read(cx).text().to_string();
-                shelf.set_text(tile, field, text, cx);
-            }));
-            subscriptions.push(cx.subscribe(&input, |shelf, _, _: &Submitted, cx| shelf.leave_editor(cx)));
+            let input = self.editor_input(
+                action.text(field),
+                placeholder,
+                field.secret(),
+                &mut subscriptions,
+                cx,
+                move |shelf, text, cx| {
+                    shelf.set_text(tile, field, text, cx);
+                },
+            );
             inputs.push((field, input));
         }
         self.navigate(Screen::Edit(Editor { tile, inputs, settings, languages, _subscriptions: subscriptions }), cx);
     }
 
-    fn set_text(&mut self, tile: TileId, field: Field, text: String, cx: &mut Context<Self>) {
-        if let Some(slot) = self.tiles.get_mut(tile).and_then(|a| a.text_mut(field)) {
-            *slot = text;
+    pub(super) fn edit_tile(&mut self, tile: TileId, cx: &mut Context<Self>, change: impl FnOnce(&mut Action) -> bool) {
+        if self.tiles.get_mut(tile).is_some_and(change) {
             self.save_tiles(cx);
         }
+    }
+
+    fn set_text(&mut self, tile: TileId, field: Field, text: String, cx: &mut Context<Self>) {
+        self.edit_tile(tile, cx, |action| {
+            let Some(slot) = action.text_mut(field) else {
+                return false;
+            };
+            *slot = text;
+            true
+        });
     }
 
     pub fn set_copy(&mut self, tile: TileId, copy: bool, cx: &mut Context<Self>) {
-        let Some(action) = self.tiles.get_mut(tile) else {
-            return;
-        };
-        let (actions::Kind::Move { folder } | actions::Kind::Copy { folder }) = &action.kind else {
-            return;
-        };
-        let folder = folder.clone();
-        action.kind = if copy { actions::Kind::Copy { folder } } else { actions::Kind::Move { folder } };
-        self.save_tiles(cx);
+        self.edit_tile(tile, cx, |action| {
+            let (actions::Kind::Move { folder } | actions::Kind::Copy { folder }) = &action.kind else {
+                return false;
+            };
+            let folder = folder.clone();
+            action.kind = if copy { actions::Kind::Copy { folder } } else { actions::Kind::Move { folder } };
+            true
+        });
     }
 
     pub fn set_icon_only(&mut self, tile: TileId, on: bool, cx: &mut Context<Self>) {
-        if let Some(action) = self.tiles.get_mut(tile) {
+        self.edit_tile(tile, cx, |action| {
             action.icon_only = on;
-            self.save_tiles(cx);
-        }
+            true
+        });
     }
 
     pub fn set_destination(&mut self, tile: TileId, destination: actions::Destination, cx: &mut Context<Self>) {
         self.menu.close();
-        if let Some(action) = self.tiles.get_mut(tile) {
+        self.edit_tile(tile, cx, |action| {
             action.destination = destination;
-            self.save_tiles(cx);
-        }
+            true
+        });
     }
 
     pub fn set_hash_copy(&mut self, tile: TileId, choice: Option<actions::Algorithm>, cx: &mut Context<Self>) {
-        if let Some(action) = self.tiles.get_mut(tile)
-            && let actions::Kind::Hash { algorithm, .. } = &mut action.kind
-        {
+        self.edit_tile(tile, cx, |action| {
+            let actions::Kind::Hash { algorithm, .. } = &mut action.kind else {
+                return false;
+            };
             action.skip_clipboard = choice.is_none();
             if let Some(choice) = choice {
                 *algorithm = choice;
             }
-            self.save_tiles(cx);
-        }
+            true
+        });
     }
 
     pub fn edit_kind(&mut self, tile: TileId, cx: &mut Context<Self>, change: impl FnOnce(&mut actions::Kind)) {
-        if let Some(action) = self.tiles.get_mut(tile) {
+        self.edit_tile(tile, cx, |action| {
             change(&mut action.kind);
-            self.save_tiles(cx);
-        }
+            true
+        });
     }
 
     pub fn change_path(&mut self, tile: TileId, cx: &mut Context<Self>) {
@@ -458,12 +484,7 @@ impl Shelf {
         }
         if action.name.is_empty() || action.name == old {
             action.name = new.clone();
-            let input = self
-                .editor()
-                .filter(|editor| editor.tile == tile)
-                .and_then(|editor| editor.inputs.iter().find(|(field, _)| *field == Field::Name))
-                .map(|(_, input)| input.clone());
-            if let Some(input) = input {
+            if let Some(input) = self.editor().filter(|editor| editor.tile == tile).and_then(|e| e.input(Field::Name)) {
                 input.update(cx, |input, cx| input.set_text(new, cx));
             }
         }

@@ -34,16 +34,12 @@ impl Deleted {
         Some(self.batches.remove(index))
     }
 
-    fn enqueue(&mut self, batch: RemovedBatch) {
-        self.pending.push_back(batch);
-    }
-
-    fn next_pending(&mut self) -> Option<RemovedBatch> {
-        self.pending.pop_front()
-    }
-
-    fn has_pending(&self) -> bool {
-        !self.pending.is_empty()
+    fn requeue_next(&mut self, workspace: WorkspaceId) {
+        if self.pending.is_empty()
+            && let Some(next) = self.pop(workspace)
+        {
+            self.pending.push_back(next);
+        }
     }
 
     pub(super) fn restoring(&self) -> bool {
@@ -70,7 +66,7 @@ impl Shelf {
         let Some(batch) = self.deleted.pop(workspace) else {
             return;
         };
-        self.deleted.enqueue(batch);
+        self.deleted.pending.push_back(batch);
         self.flush_typing(cx);
         self.drain_undo(cx);
     }
@@ -79,7 +75,7 @@ impl Shelf {
         if self.deleted.restoring || self.saving.busy() {
             return;
         }
-        while let Some(batch) = self.deleted.next_pending() {
+        while let Some(batch) = self.deleted.pending.pop_front() {
             let paths: Vec<PathBuf> = batch
                 .entries
                 .iter()
@@ -88,16 +84,12 @@ impl Shelf {
                 .collect();
             if paths.is_empty() {
                 if self.apply_undo(batch.workspace, batch.entries, cx) {
-                    if !self.saving.busy() && self.deleted.has_pending() {
+                    if !self.saving.busy() && !self.deleted.pending.is_empty() {
                         continue;
                     }
                     return;
                 }
-                if !self.deleted.has_pending()
-                    && let Some(next) = self.deleted.pop(batch.workspace)
-                {
-                    self.deleted.enqueue(next);
-                }
+                self.deleted.requeue_next(batch.workspace);
                 continue;
             }
             self.deleted.restoring = true;
@@ -128,11 +120,8 @@ impl Shelf {
                         };
                         shelf.fail(fill(tr().undo_recycle_failed, detail), cx);
                         shelf.deleted.push(workspace, failed);
-                    } else if !applied
-                        && !shelf.deleted.has_pending()
-                        && let Some(next) = shelf.deleted.pop(workspace)
-                    {
-                        shelf.deleted.enqueue(next);
+                    } else if !applied {
+                        shelf.deleted.requeue_next(workspace);
                     }
                     if !shelf.saving.busy() {
                         shelf.drain_undo(cx);

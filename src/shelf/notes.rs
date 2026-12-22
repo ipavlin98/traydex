@@ -50,10 +50,18 @@ pub struct NoteFind {
     _subscriptions: Vec<Subscription>,
 }
 
+impl Note {
+    fn clear_popups(&mut self) -> bool {
+        let had = self.picker.take().is_some() || self.peek.take().is_some() || self.spell.take().is_some();
+        self.peeking = None;
+        self.spell_lookup = None;
+        had
+    }
+}
+
 impl Shelf {
     pub(crate) fn has_attachable_selection(&self) -> bool {
-        self.filter() != Filter::Notes
-            && self.store.items().iter().any(|item| self.selection.contains(&item.id) && !item.note())
+        !self.attachable_selection().is_empty()
     }
 
     pub(crate) fn attachable_selection(&self) -> Vec<ItemId> {
@@ -167,22 +175,15 @@ impl Shelf {
         match payload {
             Payload::Paths(paths) => {
                 let paths = self.take_bundles(paths, cx);
-                if paths.is_empty() {
-                    return;
-                }
-                self.store.add_paths(paths.clone());
-                let ids = self.ids_for_paths(&paths);
-                if !ids.is_empty() {
-                    self.create_note_with(ids, None, cx);
+                if !paths.is_empty() {
+                    self.store.add_paths(paths.clone());
+                    self.create_note_for_paths(&paths, cx);
                 }
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
                 self.store.adopt(stored);
-                let ids = self.ids_for_paths(&paths);
-                if !ids.is_empty() {
-                    self.create_note_with(ids, None, cx);
-                }
+                self.create_note_for_paths(&paths, cx);
             }
             Payload::Image(data) => {
                 let start_page = self.page();
@@ -204,6 +205,13 @@ impl Shelf {
                 });
             }
             Payload::Text(text) => self.create_note_with(Vec::new(), Some(text), cx),
+        }
+    }
+
+    fn create_note_for_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let ids = self.ids_for_paths(paths);
+        if !ids.is_empty() {
+            self.create_note_with(ids, None, cx);
         }
     }
 
@@ -253,9 +261,7 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        let had = note.picker.take().is_some() || note.peek.take().is_some() || note.spell.take().is_some();
-        note.peeking = None;
-        note.spell_lookup = None;
+        let had = note.clear_popups();
         let area = note.area.clone();
         area.update(cx, |area, cx| {
             area.set_suggesting(false);
@@ -284,16 +290,11 @@ impl Shelf {
         bounds: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(area) = self.note().map(|note| note.area.clone()) else {
+        let Some(note) = self.note_mut() else {
             return;
         };
-        if let Some(note) = self.note_mut() {
-            note.picker = None;
-            note.peek = None;
-            note.peeking = None;
-            note.spell = None;
-            note.spell_lookup = None;
-        }
+        note.clear_popups();
+        let area = note.area.clone();
         let services = self.services.clone();
         let lookup = word.clone();
         let task = self.background_task(
@@ -344,7 +345,7 @@ impl Shelf {
                 Ok(())
             },
             move |shelf, _, cx| {
-                if shelf.note().is_some_and(|note| note.area == area) {
+                if shelf.is_note_area(&area) {
                     shelf.check_note_spelling(cx);
                 }
             },
@@ -454,7 +455,7 @@ impl Shelf {
     }
 
     fn schedule_spellcheck(&mut self, delay: Duration, cx: &mut Context<Self>) {
-        let Some(area) = self.note().map(|note| note.area.clone()) else {
+        let Some(area) = self.note_area() else {
             return;
         };
         let (version, text) = area.read(cx).spell_snapshot();
@@ -475,7 +476,7 @@ impl Shelf {
     }
 
     fn run_spellcheck(&mut self, area: Entity<TextArea>, version: usize, text: String, cx: &mut Context<Self>) {
-        if !self.note().is_some_and(|note| note.area == area) {
+        if !self.is_note_area(&area) {
             return;
         }
         let services = self.services.clone();
@@ -486,7 +487,7 @@ impl Shelf {
                 let Ok(ranges) = result else {
                     return;
                 };
-                if shelf.note().is_some_and(|note| note.area == area) {
+                if shelf.is_note_area(&area) {
                     area.update(cx, |area, cx| area.set_misspelled(version, ranges, cx));
                 }
             },
@@ -531,6 +532,14 @@ impl Shelf {
         self.preview_mut().and_then(|preview| preview.note.as_deref_mut())
     }
 
+    pub(super) fn note_area(&self) -> Option<Entity<TextArea>> {
+        self.note().map(|note| note.area.clone())
+    }
+
+    pub(super) fn is_note_area(&self, area: &Entity<TextArea>) -> bool {
+        self.note().is_some_and(|note| note.area == *area)
+    }
+
     pub(super) fn note_focused(&self, window: &Window, cx: &App) -> bool {
         self.note().is_some_and(|note| note.area.read(cx).focused(window))
     }
@@ -542,8 +551,10 @@ impl Shelf {
     pub(super) fn focus_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_note_popups(cx);
         if let Some(title) = self.note().map(|note| note.title.clone()) {
-            title.update(cx, |title, cx| title.select_all(cx));
-            title.update(cx, |input, cx| input.focus(window, cx));
+            title.update(cx, |title, cx| {
+                title.select_all(cx);
+                title.focus(window, cx);
+            });
         }
     }
 

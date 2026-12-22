@@ -164,8 +164,8 @@ impl Shelf {
                 )
             })
             .when_some(self.job_indicator(t, cx), |d, indicator| d.child(indicator))
-            .when_some(self.alert_indicator(t, cx), |d, indicator| d.child(indicator))
-            .when_some(self.toast_indicator(t, cx), |d, indicator| d.child(indicator))
+            .when_some(self.notice_indicator(t, Notice::Alert, cx), |d, indicator| d.child(indicator))
+            .when_some(self.notice_indicator(t, Notice::Toast, cx), |d, indicator| d.child(indicator))
             .child(
                 icon_button(
                     t,
@@ -200,7 +200,7 @@ impl Shelf {
             )
     }
 
-    pub(super) fn job_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn job_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let jobs = self.jobs(cx);
         jobs.last()?;
         let ring = |path: SharedString, color: Rgba| {
@@ -261,14 +261,6 @@ impl Shelf {
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.dismiss_notice(notice, cx)))
                 .enter(text, Motion::Fade, self.animated()),
         )
-    }
-
-    fn toast_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.notice_indicator(t, Notice::Toast, cx)
-    }
-
-    pub(super) fn alert_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.notice_indicator(t, Notice::Alert, cx)
     }
 }
 

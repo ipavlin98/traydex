@@ -97,10 +97,7 @@ impl Animations {
             }
             return;
         }
-        let playing: Vec<PathBuf> = self.playing.iter().cloned().collect();
-        for path in playing {
-            self.drive(path, cx);
-        }
+        self.drive_playing(cx);
     }
 
     pub fn sync(
@@ -135,6 +132,10 @@ impl Animations {
                 self.open_entry(path, cx);
             }
         }
+        self.drive_playing(cx);
+    }
+
+    fn drive_playing(&mut self, cx: &mut Context<Self>) {
         let playing: Vec<PathBuf> = self.playing.iter().cloned().collect();
         for path in playing {
             self.drive(path, cx);
@@ -154,19 +155,14 @@ impl Animations {
         if !self.active {
             return;
         }
-        let action = match self.entries.get(&path) {
-            None => Drive::Open,
-            Some(entry) if entry.task.is_some() => Drive::None,
+        match self.entries.get(&path) {
+            None => self.open_entry(path, cx),
+            Some(entry) if entry.task.is_some() => {}
             Some(entry) => match &entry.state {
-                State::Static | State::Failed => Drive::None,
-                State::Loading | State::Animated { stream: None, .. } => Drive::Open,
-                State::Animated { stream: Some(_), .. } => Drive::Next,
+                State::Static | State::Failed => {}
+                State::Loading | State::Animated { stream: None, .. } => self.open_entry(path, cx),
+                State::Animated { stream: Some(_), .. } => self.schedule_next(path, cx),
             },
-        };
-        match action {
-            Drive::None => {}
-            Drive::Open => self.open_entry(path, cx),
-            Drive::Next => self.schedule_next(path, cx),
         }
     }
 
@@ -196,14 +192,7 @@ impl Animations {
                 entry.state = State::Static;
                 cx.notify();
             }
-            Ok(Opened::Animated { first, stream }) => {
-                entry.replace_frame(first.image, cx);
-                entry.state = State::Animated { stream: Some(stream), delay: first.delay };
-                if self.active && self.playing.contains(path) {
-                    self.schedule_next(path.to_path_buf(), cx);
-                }
-                cx.notify();
-            }
+            Ok(Opened::Animated { first, stream }) => self.show_frame(path, first, stream, cx),
             Err(error) => {
                 log::warn!("Couldn't decode image {}: {error:#}", path.display());
                 if entry.picture.is_none() {
@@ -251,32 +240,31 @@ impl Animations {
         entry.task = Some(task);
     }
 
+    fn show_frame(&mut self, path: &Path, frame: Frame, stream: Stream, cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get_mut(path) else {
+            return;
+        };
+        entry.replace_frame(frame.image, cx);
+        entry.state = State::Animated { stream: Some(stream), delay: frame.delay };
+        if self.active && self.playing.contains(path) {
+            self.schedule_next(path.to_path_buf(), cx);
+        }
+        cx.notify();
+    }
+
     fn apply_frame(&mut self, path: &Path, result: Result<(Frame, Stream)>, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.get_mut(path) else {
             return;
         };
         entry.task = None;
         match result {
-            Ok((frame, stream)) => {
-                entry.replace_frame(frame.image, cx);
-                entry.state = State::Animated { stream: Some(stream), delay: frame.delay };
-                if self.active && self.playing.contains(path) {
-                    self.schedule_next(path.to_path_buf(), cx);
-                }
-                cx.notify();
-            }
+            Ok((frame, stream)) => self.show_frame(path, frame, stream, cx),
             Err(error) => {
                 log::warn!("Stopping animation {}: {error:#}", path.display());
                 entry.state = State::Static;
             }
         }
     }
-}
-
-enum Drive {
-    None,
-    Open,
-    Next,
 }
 
 impl Shelf {
@@ -310,28 +298,21 @@ impl Shelf {
                     load.extend(items);
                     play.extend(playing);
                 }
-                Screen::Preview(preview) => match &preview.note {
-                    Some(note) => {
-                        if let Some(peek) = &note.peek
-                            && let Some(item) = self.store.item(&peek.id)
-                            && self.is_animated_image(item)
-                        {
-                            load.insert(item.path.clone());
-                            play.insert(item.path.clone());
+                Screen::Preview(preview) => {
+                    let shown = match &preview.note {
+                        Some(note) => {
+                            if note.picker.is_some() {
+                                load.extend(keep.iter().cloned());
+                            }
+                            note.peek.as_ref().map(|peek| &peek.id)
                         }
-                        if note.picker.is_some() {
-                            load.extend(keep.iter().cloned());
-                        }
+                        None => Some(&preview.key),
+                    };
+                    if let Some(item) = shown.and_then(|id| self.store.item(id)).filter(|i| self.is_animated_image(i)) {
+                        load.insert(item.path.clone());
+                        play.insert(item.path.clone());
                     }
-                    None => {
-                        if let Some(item) = self.store.item(&preview.key)
-                            && self.is_animated_image(item)
-                        {
-                            load.insert(item.path.clone());
-                            play.insert(item.path.clone());
-                        }
-                    }
-                },
+                }
                 Screen::Actions
                 | Screen::Settings
                 | Screen::Edit(_)

@@ -110,38 +110,17 @@ fn animated_hide_keeps_the_page_until_the_window_fades_out(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn toggle_during_fade_out_brings_the_window_back(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, animated);
-    h.send(Event::Toggle);
-    h.elapse(Duration::from_millis(50));
-    h.send(Event::Toggle);
-    h.elapse(Duration::from_secs(1));
-    assert!(h.fake.state().visible);
-    assert!(h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()) == 1.));
-}
-
-#[gpui::test]
-fn drag_during_fade_out_keeps_the_window(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, animated);
-    h.send(Event::Toggle);
-    h.elapse(Duration::from_millis(50));
-    h.fake.state().buttons = true;
-    h.send(Event::DragStart);
-    h.elapse(Duration::from_secs(1));
-    assert!(h.fake.state().visible);
-}
-
-#[gpui::test]
-fn animated_window_fades_in_noticeably_but_briefly(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, false, animated);
-    let level = |h: &mut Harness| h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()));
-    assert_eq!(level(&mut h), 0., "stays transparent until first shown");
-    h.send(Event::Reveal);
-    h.elapse(Duration::from_millis(50));
-    let early = level(&mut h);
-    assert!(early > 0. && early < 0.5, "50 ms in, the window is still visibly fading in: {early}");
-    h.elapse(Duration::from_millis(250));
-    assert_eq!(level(&mut h), 1., "the fade is over within 300 ms");
+fn toggle_or_drag_during_fade_out_brings_the_window_back(cx: &mut TestAppContext) {
+    for (event, buttons) in [(Event::Toggle, false), (Event::DragStart, true)] {
+        let mut h = open_with(cx, true, animated);
+        h.send(Event::Toggle);
+        h.elapse(Duration::from_millis(50));
+        h.fake.state().buttons = buttons;
+        h.send(event);
+        h.elapse(Duration::from_secs(1));
+        assert!(h.fake.state().visible);
+        assert!(h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()) == 1.));
+    }
 }
 
 #[gpui::test]
@@ -151,12 +130,16 @@ fn blurred_window_fades_as_a_whole(cx: &mut TestAppContext) {
         store.settings_mut().transparency = 20;
         store.settings_mut().blur = true;
     });
+    let level = |h: &mut Harness| h.read_cx(|shelf, cx| shelf.fade.read(cx).level(cx.background_executor().now()));
+    assert_eq!(level(&mut h), 0., "stays transparent until first shown");
     let alpha = |h: &mut Harness| {
         h.act(|shelf, window, cx| shelf.follow_fade(window, cx));
         h.fake.state().alpha
     };
     h.send(Event::Reveal);
     h.elapse(Duration::from_millis(50));
+    let early_level = level(&mut h);
+    assert!(early_level > 0. && early_level < 0.5, "50 ms in, the window is still visibly fading in: {early_level}");
     let early = alpha(&mut h);
     assert!(early > 0. && early < 1., "the whole window, blur included, fades in: {early}");
     h.render();
@@ -242,6 +225,11 @@ fn toggle_right_after_focus_loss_does_not_reopen(cx: &mut TestAppContext) {
     h.send(Event::Toggle);
     assert!(!h.fake.calls().contains(&Call::Show(true)));
     h.send(Event::Corner);
+    assert!(h.fake.take_calls().contains(&Call::Show(true)));
+    h.activate();
+    h.deactivate();
+    h.fake.take_calls();
+    h.send(Event::Hotkey(Command::Toggle));
     assert!(h.fake.take_calls().contains(&Call::Show(true)));
     h.activate();
     h.deactivate();
@@ -335,15 +323,4 @@ fn focus_loss_preserves_open_work_screen_and_keeps_share_running(cx: &mut TestAp
     h.send(Event::Toggle);
     assert!(!h.fake.state().visible, "explicit hide still closes the window and stops Phone Share");
     assert!(h.read(|shelf| shelf.share().is_none() && shelf.page() == Page::Shelf));
-}
-
-#[gpui::test]
-fn hotkey_toggle_reopens_immediately_after_focus_loss(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.activate();
-    h.deactivate();
-    assert!(!h.fake.state().visible);
-    h.fake.take_calls();
-    h.send(Event::Hotkey(Command::Toggle));
-    assert!(h.fake.calls().contains(&Call::Show(true)));
 }

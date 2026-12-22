@@ -444,25 +444,19 @@ impl Shelf {
             .child(field)
     }
 
-    fn switch_option(
-        &self,
-        t: Theme,
-        row: Div,
-        preference: Preference,
-        (id, on): (&'static str, bool),
-        change: fn(&mut Settings),
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn switch_option(&self, t: Theme, query: Finder, row: SwitchRow, cx: &mut Context<Self>) -> Div {
+        let (label, hint, preference, id, on, change) = row;
         let on = on && self.store().settings().unlocked(preference);
         let control =
             switch(t, id, on).on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
-        self.option(t, row, preference, control, cx)
+        self.option(t, query, (label, Some(hint)), preference, control, cx)
     }
 
     fn option(
         &self,
         t: Theme,
-        row: Div,
+        query: Finder,
+        (label, sub): (&'static str, Option<&'static str>),
         preference: Preference,
         control: impl IntoElement,
         cx: &mut Context<Self>,
@@ -480,7 +474,7 @@ impl Shelf {
                     .tooltip(hint(t, lock_reason(lock))),
             )
         });
-        row.child(
+        setting(t, query, label, sub).child(
             div()
                 .flex()
                 .flex_shrink_0()
@@ -497,16 +491,9 @@ impl Shelf {
         )
     }
 
-    fn reset_row(
-        &self,
-        t: Theme,
-        row: Div,
-        id: &'static str,
-        look: Look,
-        reset: fn(&mut Self, &mut Context<Self>),
-        cx: &mut Context<Self>,
-    ) -> Div {
-        row.child(
+    fn reset_row(&self, t: Theme, query: Finder, row: ResetRow, cx: &mut Context<Self>) -> Div {
+        let (label, sub, id, look, reset) = row;
+        setting(t, query, label, Some(sub)).child(
             text_button(t, id, tr().reset, look).on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, cx))),
         )
     }
@@ -545,55 +532,56 @@ impl Shelf {
             )
         };
         section(t, tr().section_appearance)
-            .child(self.option(
-                t,
-                setting(t, query, tr().theme, None),
-                Preference::Theme,
-                self.theme_picker(t, window, cx),
-                cx,
-            ))
+            .child(self.option(t, query, (tr().theme, None), Preference::Theme, self.theme_picker(t, window, cx), cx))
             .children(self.color_rows(t, query, cx))
             .child(self.themes_folder(t, query, cx))
             .child(self.option(
                 t,
-                setting(t, query, tr().transparency, None),
+                query,
+                (tr().transparency, None),
                 Preference::Transparency,
                 self.dropdown(t, transparency, window, cx),
                 cx,
             ))
             .child(self.switch_option(
                 t,
-                setting(t, query, tr().blur, Some(tr().blur_hint)),
-                Preference::Blur,
-                ("blur", s.blur),
-                Settings::toggle_blur,
+                query,
+                (tr().blur, tr().blur_hint, Preference::Blur, "blur", s.blur, Settings::toggle_blur),
                 cx,
             ))
             .child(self.switch_option(
                 t,
-                setting(t, query, tr().window_animations, Some(tr().window_animations_hint)),
-                Preference::WindowAnimations,
-                ("window-animations", s.window_animations),
-                |s| s.window_animations = !s.window_animations,
+                query,
+                (
+                    tr().window_animations,
+                    tr().window_animations_hint,
+                    Preference::WindowAnimations,
+                    "window-animations",
+                    s.window_animations,
+                    |s| s.window_animations = !s.window_animations,
+                ),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().brand, None),
+                query,
+                (tr().brand, None),
                 Preference::Brand,
                 self.dropdown(t, brand, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().scale, None),
+                query,
+                (tr().scale, None),
                 Preference::Scale,
                 self.dropdown(t, scale, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().language, None),
+                query,
+                (tr().language, None),
                 Preference::Language,
                 self.dropdown(t, language, window, cx),
                 cx,
@@ -616,115 +604,110 @@ impl Shelf {
             |output| output_label(*output).into(),
             |shelf, value, cx| shelf.update_settings(|s| s.tile_output = value, cx),
         );
+        let tail: [SwitchRow; 7] = [
+            (tr().autostart, tr().autostart_hint, Preference::Autostart, "autostart", s.autostart, |s| {
+                s.autostart = !s.autostart
+            }),
+            (tr().tray_icon, tr().tray_icon_hint, Preference::TrayIcon, "tray-icon", s.tray_icon, |s| {
+                s.tray_icon = !s.tray_icon
+            }),
+            (tr().context_menu, tr().context_menu_hint, Preference::ContextMenu, "context-menu", s.context_menu, |s| {
+                s.context_menu = !s.context_menu
+            }),
+            (
+                tr().double_click_preview,
+                tr().double_click_preview_hint,
+                Preference::DoubleClickPreview,
+                "double-click-preview",
+                s.double_click_preview,
+                |s| s.double_click_preview = !s.double_click_preview,
+            ),
+            (
+                tr().separate_notes,
+                tr().separate_notes_hint,
+                Preference::SeparateNotes,
+                "separate-notes",
+                s.separate_notes,
+                |s| s.separate_notes = !s.separate_notes,
+            ),
+            (tr().recycle, tr().recycle_hint, Preference::Recycle, "recycle", s.recycle, |s| s.recycle = !s.recycle),
+            (
+                tr().update_auto,
+                tr().update_auto_hint,
+                Preference::CheckUpdates,
+                "check-updates-auto",
+                s.check_updates,
+                |s| s.check_updates = !s.check_updates,
+            ),
+        ];
         section(t, tr().section_behavior)
             .child(self.switch_option(
                 t,
-                setting(t, query, tr().auto_show, Some(tr().auto_show_hint)),
-                Preference::Automatic,
-                ("automatic", s.automatic),
-                |s| s.automatic = !s.automatic,
+                query,
+                (tr().auto_show, tr().auto_show_hint, Preference::Automatic, "automatic", s.automatic, |s| {
+                    s.automatic = !s.automatic
+                }),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().shake_to_show, Some(tr().shake_hint)),
+                query,
+                (tr().shake_to_show, Some(tr().shake_hint)),
                 Preference::Shake,
                 self.shake_picker(t, cx),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().hot_corner, Some(tr().hot_corner_hint)),
+                query,
+                (tr().hot_corner, Some(tr().hot_corner_hint)),
                 Preference::HotCorner,
                 self.corner_picker(t, cx),
                 cx,
             ))
             .child(self.switch_option(
                 t,
-                setting(t, query, tr().corner_drag, Some(tr().corner_drag_hint)),
-                Preference::CornerDrag,
-                ("corner-drag", s.corner_drag),
-                Settings::toggle_corner_drag,
+                query,
+                (
+                    tr().corner_drag,
+                    tr().corner_drag_hint,
+                    Preference::CornerDrag,
+                    "corner-drag",
+                    s.corner_drag,
+                    Settings::toggle_corner_drag,
+                ),
                 cx,
             ))
             .child(self.switch_option(
                 t,
-                setting(t, query, tr().near_cursor, Some(tr().near_cursor_hint)),
-                Preference::NearCursor,
-                ("near-cursor", s.near_cursor),
-                Settings::toggle_near_cursor,
+                query,
+                (
+                    tr().near_cursor,
+                    tr().near_cursor_hint,
+                    Preference::NearCursor,
+                    "near-cursor",
+                    s.near_cursor,
+                    Settings::toggle_near_cursor,
+                ),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().tile_input, Some(tr().tile_input_hint)),
+                query,
+                (tr().tile_input, Some(tr().tile_input_hint)),
                 Preference::TileInput,
                 self.dropdown(t, tile_input, window, cx),
                 cx,
             ))
             .child(self.option(
                 t,
-                setting(t, query, tr().tile_output, Some(tr().tile_output_hint)),
+                query,
+                (tr().tile_output, Some(tr().tile_output_hint)),
                 Preference::TileOutput,
                 self.dropdown(t, tile_output, window, cx),
                 cx,
             ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().autostart, Some(tr().autostart_hint)),
-                Preference::Autostart,
-                ("autostart", s.autostart),
-                |s| s.autostart = !s.autostart,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().tray_icon, Some(tr().tray_icon_hint)),
-                Preference::TrayIcon,
-                ("tray-icon", s.tray_icon),
-                |s| s.tray_icon = !s.tray_icon,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().context_menu, Some(tr().context_menu_hint)),
-                Preference::ContextMenu,
-                ("context-menu", s.context_menu),
-                |s| s.context_menu = !s.context_menu,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().double_click_preview, Some(tr().double_click_preview_hint)),
-                Preference::DoubleClickPreview,
-                ("double-click-preview", s.double_click_preview),
-                |s| s.double_click_preview = !s.double_click_preview,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().separate_notes, Some(tr().separate_notes_hint)),
-                Preference::SeparateNotes,
-                ("separate-notes", s.separate_notes),
-                |s| s.separate_notes = !s.separate_notes,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().recycle, Some(tr().recycle_hint)),
-                Preference::Recycle,
-                ("recycle", s.recycle),
-                |s| s.recycle = !s.recycle,
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                setting(t, query, tr().update_auto, Some(tr().update_auto_hint)),
-                Preference::CheckUpdates,
-                ("check-updates-auto", s.check_updates),
-                |s| s.check_updates = !s.check_updates,
-                cx,
-            ))
+            .children(tail.into_iter().map(|row| self.switch_option(t, query, row, cx)))
     }
 
     pub(super) fn settings_page(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -756,31 +739,21 @@ impl Shelf {
                 ),
             )
             .child(
-                section(t, tr().section_reset)
-                    .child(self.reset_row(
-                        t,
-                        setting(t, query, tr().position, Some(tr().position_hint)),
-                        "reset-position",
-                        Look::Plain,
-                        Self::reset_position,
-                        cx,
-                    ))
-                    .child(self.reset_row(
-                        t,
-                        setting(t, query, tr().size, Some(tr().size_hint)),
-                        "reset-size",
-                        Look::Plain,
-                        Self::reset_size,
-                        cx,
-                    ))
-                    .child(self.reset_row(
-                        t,
-                        setting(t, query, tr().reset_all, Some(tr().reset_all_hint)),
-                        "reset-all",
-                        Look::Danger,
-                        Self::ask_reset,
-                        cx,
-                    )),
+                section(t, tr().section_reset).children(
+                    [
+                        (
+                            tr().position,
+                            tr().position_hint,
+                            "reset-position",
+                            Look::Plain,
+                            Self::reset_position as ResetFn,
+                        ),
+                        (tr().size, tr().size_hint, "reset-size", Look::Plain, Self::reset_size),
+                        (tr().reset_all, tr().reset_all_hint, "reset-all", Look::Danger, Self::ask_reset),
+                    ]
+                    .into_iter()
+                    .map(|row| self.reset_row(t, query, row, cx)),
+                ),
             )
             .child(self.version_footer(t, cx))
     }
@@ -813,3 +786,7 @@ impl Shelf {
             .marked("version")
     }
 }
+
+type SwitchRow = (&'static str, &'static str, Preference, &'static str, bool, fn(&mut Settings));
+type ResetFn = fn(&mut Shelf, &mut Context<Shelf>);
+type ResetRow = (&'static str, &'static str, &'static str, Look, ResetFn);

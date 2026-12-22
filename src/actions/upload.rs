@@ -63,12 +63,11 @@ pub(super) fn publish(
     if links.is_empty() {
         return Err(failure.unwrap_or_else(|| anyhow!(accepts.wrong)));
     }
-    let mut message =
-        if destination.output().clipboard() { tr().link_copied } else { tr().result_on_shelf }.to_string();
-    if skipped > 0 {
-        message = format!("{message} · {}", fill(tr().skipped, skipped));
-    }
-    Ok(Outcome { message, created: Vec::new(), clipboard: Some(links.join("\r\n")), ..Outcome::default() })
+    let message = super::with_skipped(
+        if destination.output().clipboard() { tr().link_copied } else { tr().result_on_shelf }.to_string(),
+        skipped,
+    );
+    Ok(Outcome { message, clipboard: Some(links.join("\r\n")), ..Outcome::default() })
 }
 
 pub fn curl_failure(code: Option<i32>, stderr: &[u8]) -> String {

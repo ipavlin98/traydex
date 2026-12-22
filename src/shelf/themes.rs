@@ -1,4 +1,5 @@
 use super::Shelf;
+use super::settings::{Popup, Trigger};
 use crate::input::TextInput;
 use crate::theme::{Catalog, Entry, Hex, Hsv, ThemeChoice, ThemeColors};
 use gpui::*;
@@ -18,14 +19,12 @@ pub struct Picking {
 
 pub struct Themes {
     catalog: Catalog,
-    picking: Option<Picking>,
-    dismissed: Option<Paint>,
     hex: Entity<TextInput>,
 }
 
 impl Themes {
     pub(super) fn new(hex: Entity<TextInput>) -> Self {
-        Self { catalog: Catalog::default(), picking: None, dismissed: None, hex }
+        Self { catalog: Catalog::default(), hex }
     }
 
     pub fn hex(&self) -> &Entity<TextInput> {
@@ -34,14 +33,6 @@ impl Themes {
 
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
-    }
-
-    pub fn picking(&self) -> Option<Picking> {
-        self.picking
-    }
-
-    pub(super) fn close(&mut self) -> bool {
-        self.picking.take().is_some()
     }
 }
 
@@ -75,7 +66,6 @@ impl Shelf {
 
     pub fn set_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
         self.menu.close();
-        self.themes.close();
         self.update_settings(|settings| settings.theme = choice, cx);
     }
 
@@ -98,26 +88,25 @@ impl Shelf {
     }
 
     pub fn set_paint(&mut self, paint: Paint, color: Option<Hex>, cx: &mut Context<Self>) {
-        self.themes.close();
+        self.menu.close();
         self.paint_color(paint, color, cx);
     }
 
     pub fn toggle_picker(&mut self, paint: Paint, cx: &mut Context<Self>) {
-        if self.themes.dismissed.take() == Some(paint) {
+        if self.menu.dismissed.take() == Some(Trigger::Color(paint)) {
             return;
         }
-        if self.themes.picking.is_some_and(|picking| picking.paint == paint) {
+        if self.menu.picking().is_some_and(|picking| picking.paint == paint) {
             self.close_picker(cx);
             return;
         }
-        self.menu.close();
         let theme = self.theme();
         let color = match paint {
             Paint::Accent => theme.accent,
             Paint::Background => theme.bg,
             Paint::Text => theme.text,
         };
-        self.themes.picking = Some(Picking { paint, hsv: Hsv::of(color) });
+        self.menu.popup = Some(Popup::Color(Picking { paint, hsv: Hsv::of(color) }));
         match paint {
             Paint::Accent | Paint::Background => self.pick_shade(Hsv::of(color), cx),
             Paint::Text => self.show_hex(cx),
@@ -125,18 +114,9 @@ impl Shelf {
     }
 
     pub fn close_picker(&mut self, cx: &mut Context<Self>) {
-        if self.themes.close() {
+        if self.menu.picking().is_some() && self.menu.close() {
             cx.notify();
         }
-    }
-
-    pub fn dismiss_picker(&mut self, cx: &mut Context<Self>) {
-        self.themes.dismissed = self.themes.picking.map(|picking| picking.paint);
-        self.close_picker(cx);
-    }
-
-    pub(super) fn forget_dismissed_picker(&mut self) {
-        self.themes.dismissed = None;
     }
 
     pub fn pick_shade(&mut self, hsv: Hsv, cx: &mut Context<Self>) {
@@ -147,25 +127,25 @@ impl Shelf {
     pub(super) fn hex_typed(&mut self, cx: &mut Context<Self>) {
         let typed = self.themes.hex.read(cx).text().trim().trim_start_matches('#').to_owned();
         let Some(color) = Hex::parse(&format!("#{typed}")) else { return };
-        let Some(picking) = self.themes.picking else { return };
+        let Some(picking) = self.menu.picking() else { return };
         if Hex::of(picking.hsv.color()) != color {
             self.apply_shade(Hsv::of(color.color()), cx);
         }
     }
 
     pub(super) fn hex_focused(&self, window: &Window, cx: &App) -> bool {
-        self.themes.picking.is_some() && self.themes.hex.read(cx).focused(window)
+        self.menu.picking().is_some() && self.themes.hex.read(cx).focused(window)
     }
 
     fn show_hex(&mut self, cx: &mut Context<Self>) {
-        let Some(picking) = self.themes.picking else { return };
+        let Some(picking) = self.menu.picking() else { return };
         let text = String::from(Hex::of(picking.hsv.color())).to_uppercase();
         self.themes.hex.update(cx, |input, cx| input.set_text(text, cx));
         cx.notify();
     }
 
     fn apply_shade(&mut self, hsv: Hsv, cx: &mut Context<Self>) {
-        let Some(picking) = self.themes.picking.as_mut() else { return };
+        let Some(picking) = self.menu.picking_mut() else { return };
         picking.hsv = hsv;
         let paint = picking.paint;
         self.paint_color(paint, Some(Hex::of(hsv.color())), cx);

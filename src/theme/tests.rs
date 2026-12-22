@@ -19,28 +19,19 @@ fn hex(text: &str) -> Hex {
 }
 
 #[test]
-fn explicit_themes_ignore_system_appearance() {
+fn theme_choice_resolves_explicit_system_and_missing_names() {
     let catalog = Catalog::default();
+    let empty = BTreeMap::new();
     for appearance in APPEARANCES {
-        assert_eq!(catalog.resolve(&named("Dark"), appearance, &BTreeMap::new()).bg, rgb(0x000000));
-        assert_eq!(catalog.resolve(&named("Light"), appearance, &BTreeMap::new()).bg, rgb(0xffffff));
+        assert_eq!(catalog.resolve(&named("Dark"), appearance, &empty).bg, rgb(0x000000));
+        assert_eq!(catalog.resolve(&named("Light"), appearance, &empty).bg, rgb(0xffffff));
     }
-}
-
-#[test]
-fn system_choice_follows_appearance() {
-    let catalog = Catalog::default();
-    let bg = |appearance| catalog.resolve(&ThemeChoice::System, appearance, &BTreeMap::new()).bg;
-    assert_eq!(bg(WindowAppearance::Dark), rgb(0x000000));
-    assert_eq!(bg(WindowAppearance::VibrantDark), rgb(0x000000));
-    assert_eq!(bg(WindowAppearance::Light), rgb(0xffffff));
-    assert_eq!(bg(WindowAppearance::VibrantLight), rgb(0xffffff));
-}
-
-#[test]
-fn a_missing_theme_falls_back_to_the_system_one() {
-    let catalog = Catalog::default();
-    assert_eq!(catalog.resolve(&named("deleted"), WindowAppearance::Dark, &BTreeMap::new()).bg, rgb(0x000000));
+    let dark = |a| matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark);
+    for appearance in APPEARANCES {
+        let expected = if dark(appearance) { rgb(0x000000) } else { rgb(0xffffff) };
+        assert_eq!(catalog.resolve(&ThemeChoice::System, appearance, &empty).bg, expected);
+    }
+    assert_eq!(catalog.resolve(&named("deleted"), WindowAppearance::Dark, &empty).bg, rgb(0x000000));
 }
 
 #[test]

@@ -156,12 +156,12 @@ pub fn video_info(title: &str) -> String {
     .to_string()
 }
 
-pub fn status(code: u32) -> ExitStatus {
-    ExitStatus::from_raw(code)
-}
-
 pub fn output(code: u32, stdout: &str, stderr: &str) -> Output {
-    Output { status: status(code), stdout: stdout.as_bytes().to_vec(), stderr: stderr.as_bytes().to_vec() }
+    Output {
+        status: ExitStatus::from_raw(code),
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: stderr.as_bytes().to_vec(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -353,6 +353,12 @@ impl Fake {
         self.state().calls.push(call);
     }
 
+    fn record_result(&self, call: Call, error: impl FnOnce(&State) -> &Option<String>) -> Result<()> {
+        let mut state = self.state();
+        state.calls.push(call);
+        Self::failure(error(&state))
+    }
+
     fn failure(message: &Option<String>) -> Result<()> {
         match message {
             Some(message) => Err(anyhow!(message.clone())),
@@ -489,15 +495,11 @@ impl Desktop for Fake {
     }
 
     fn set_autostart(&self, enabled: bool) -> Result<()> {
-        let mut state = self.state();
-        state.calls.push(Call::Autostart(enabled));
-        Self::failure(&state.autostart_error)
+        self.record_result(Call::Autostart(enabled), |s| &s.autostart_error)
     }
 
     fn set_context_menu(&self, enabled: bool, label: &str) -> Result<()> {
-        let mut state = self.state();
-        state.calls.push(Call::ContextMenu(enabled, label.into()));
-        Self::failure(&state.menu_error)
+        self.record_result(Call::ContextMenu(enabled, label.into()), |s| &s.menu_error)
     }
 
     fn open(&self, item: &Item) {
@@ -509,9 +511,7 @@ impl Desktop for Fake {
     }
 
     fn copy(&self, items: Vec<Item>) -> Result<()> {
-        let mut state = self.state();
-        state.calls.push(Call::Copy(items.into_iter().map(|item| item.id).collect()));
-        Self::failure(&state.copy_error)
+        self.record_result(Call::Copy(items.into_iter().map(|item| item.id).collect()), |s| &s.copy_error)
     }
 
     fn paste(&self, _: &Storage) -> Result<Payload> {
@@ -521,9 +521,7 @@ impl Desktop for Fake {
     }
 
     fn drag(&self, items: Vec<Item>) -> Result<()> {
-        let mut state = self.state();
-        state.calls.push(Call::Drag(items.into_iter().map(|item| item.id).collect()));
-        Self::failure(&state.drag_error)
+        self.record_result(Call::Drag(items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)
     }
 
     fn flush_clipboard(&self) {
@@ -531,9 +529,7 @@ impl Desktop for Fake {
     }
 
     fn embed(&self, _: Handler, path: &Path, _: Frame, _: u32, _: u32) -> Result<Box<dyn Embedded>> {
-        let mut state = self.state();
-        state.calls.push(Call::Embed(path.into()));
-        Self::failure(&state.embed_error)?;
+        self.record_result(Call::Embed(path.into()), |s| &s.embed_error)?;
         Ok(Box::new(Pane))
     }
 
@@ -574,9 +570,7 @@ impl Services for Fake {
     }
 
     fn transfer(&self, files: &[PathBuf], folder: &Path, copy: bool) -> Result<()> {
-        let mut state = self.state();
-        state.calls.push(Call::Transfer(files.to_vec(), folder.into(), copy));
-        Self::failure(&state.transfer_error)
+        self.record_result(Call::Transfer(files.to_vec(), folder.into(), copy), |s| &s.transfer_error)
     }
 
     fn recycle(&self, paths: &[PathBuf]) -> Result<()> {
@@ -695,9 +689,7 @@ impl Services for Fake {
     }
 
     fn serve(&self, files: Vec<PathBuf>) -> Result<Server> {
-        let mut state = self.state();
-        state.calls.push(Call::Serve(files.clone()));
-        Self::failure(&state.serve_error)?;
+        self.record_result(Call::Serve(files.clone()), |s| &s.serve_error)?;
         Ok(Server::detached(format!("http://192.0.2.10:8000/{}", files.len()), files))
     }
 

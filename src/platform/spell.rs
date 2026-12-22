@@ -8,10 +8,11 @@ use windows::Win32::Globalization::{
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    IEnumString,
 };
 use windows::Win32::System::SystemServices::LOCALE_NAME_MAX_LENGTH;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_LANGUAGES: usize = 6;
@@ -25,38 +26,32 @@ enum Request {
 
 static WORKER: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
 
+fn ask<T: Default>(build: impl FnOnce(mpsc::Sender<T>) -> Request) -> T {
+    let sender = WORKER.get_or_init(start);
+    let (reply, rx) = mpsc::channel();
+    if sender.send(build(reply)).is_err() {
+        return T::default();
+    }
+    rx.recv().unwrap_or_default()
+}
+
 pub fn check(text: &str) -> Vec<Range<usize>> {
     if text.len() > MAX_BYTES || text.trim().is_empty() {
         return Vec::new();
     }
-    let sender = WORKER.get_or_init(start);
-    let (reply, rx) = mpsc::channel();
-    if sender.send(Request::Check { text: text.to_owned(), reply }).is_err() {
-        return Vec::new();
-    }
-    rx.recv().unwrap_or_default()
+    ask(|reply| Request::Check { text: text.to_owned(), reply })
 }
 
 pub fn suggest(word: &str) -> Vec<String> {
     if word.trim().is_empty() || word.len() > 256 {
         return Vec::new();
     }
-    let sender = WORKER.get_or_init(start);
-    let (reply, rx) = mpsc::channel();
-    if sender.send(Request::Suggest { word: word.to_owned(), reply }).is_err() {
-        return Vec::new();
-    }
-    rx.recv().unwrap_or_default()
+    ask(|reply| Request::Suggest { word: word.to_owned(), reply })
 }
 
 pub fn add(word: &str) {
-    if word.trim().is_empty() || word.len() > 256 {
-        return;
-    }
-    let sender = WORKER.get_or_init(start);
-    let (reply, rx) = mpsc::channel();
-    if sender.send(Request::Add { word: word.to_owned(), reply }).is_ok() {
-        let _ = rx.recv();
+    if !word.trim().is_empty() && word.len() <= 256 {
+        ask(|reply| Request::Add { word: word.to_owned(), reply });
     }
 }
 
@@ -70,32 +65,26 @@ fn start() -> mpsc::Sender<Request> {
 
 fn run(rx: mpsc::Receiver<Request>) {
     let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let factory: Option<ISpellCheckerFactory> =
-        unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok();
-    let mut cache = Cache::default();
-    while let Ok(request) = rx.recv() {
-        if let Some(factory) = &factory {
-            cache.sync(factory);
-        }
-        match request {
-            Request::Check { text, reply } => {
-                let ranges = if factory.is_some() { cache.check(&text) } else { Vec::new() };
-                let _ = reply.send(ranges);
-            }
-            Request::Suggest { word, reply } => {
-                let suggestions = if factory.is_some() { cache.suggest(&word) } else { Vec::new() };
-                let _ = reply.send(suggestions);
-            }
-            Request::Add { word, reply } => {
-                if factory.is_some() {
-                    cache.add(&word);
+    if let Ok(factory) =
+        unsafe { CoCreateInstance::<_, ISpellCheckerFactory>(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }
+    {
+        let mut cache = Cache::default();
+        while let Ok(request) = rx.recv() {
+            cache.sync(&factory);
+            match request {
+                Request::Check { text, reply } => {
+                    let _ = reply.send(cache.check(&text));
                 }
-                let _ = reply.send(());
+                Request::Suggest { word, reply } => {
+                    let _ = reply.send(cache.suggest(&word));
+                }
+                Request::Add { word, reply } => {
+                    cache.add(&word);
+                    let _ = reply.send(());
+                }
             }
         }
     }
-    drop(cache);
-    drop(factory);
     if initialized {
         unsafe { CoUninitialize() };
     }
@@ -124,8 +113,7 @@ impl Cache {
         self.checkers = tags
             .into_iter()
             .filter_map(|tag| {
-                let wide: Vec<u16> = tag.encode_utf16().chain(std::iter::once(0)).collect();
-                let spell = unsafe { factory.CreateSpellChecker(PCWSTR::from_raw(wide.as_ptr())) }.ok()?;
+                let spell = unsafe { factory.CreateSpellChecker(&HSTRING::from(&tag)) }.ok()?;
                 let scripts = locale_scripts(&tag);
                 Some(Checker { spell, scripts })
             })
@@ -145,39 +133,27 @@ impl Cache {
         merge_errors(text, &results)
     }
 
-    fn suggest(&self, word: &str) -> Vec<String> {
+    fn for_script(&self, word: &str) -> impl Iterator<Item = &ISpellChecker> {
         let script = word_script(word);
-        let wide: Vec<u16> = word.encode_utf16().chain(std::iter::once(0)).collect();
+        self.checkers
+            .iter()
+            .filter(move |checker| script.is_none_or(|s| checker.scripts.contains(&s)))
+            .map(|checker| &checker.spell)
+    }
+
+    fn suggest(&self, word: &str) -> Vec<String> {
+        let wide = HSTRING::from(word);
         let mut found = Vec::new();
-        for checker in &self.checkers {
-            if let Some(script) = script
-                && !checker.scripts.contains(&script)
-            {
-                continue;
-            }
-            let Ok(list) = (unsafe { checker.spell.Suggest(PCWSTR::from_raw(wide.as_ptr())) }) else {
+        for spell in self.for_script(word) {
+            let Ok(list) = (unsafe { spell.Suggest(&wide) }) else {
                 continue;
             };
-            let mut slots = [PWSTR::null(); 8];
-            loop {
-                let mut fetched = 0u32;
-                let hr = unsafe { list.Next(&mut slots, Some(&mut fetched)) };
-                let count = (fetched as usize).min(slots.len());
-                for ptr in slots.iter_mut().take(count) {
-                    if !ptr.is_null() {
-                        if let Ok(text) = unsafe { ptr.to_string() }
-                            && !text.is_empty()
-                            && !found.iter().any(|seen: &String| seen == &text)
-                            && found.len() < MAX_SUGGESTIONS
-                        {
-                            found.push(text);
-                        }
-                        unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
-                        *ptr = PWSTR::null();
+            for text in enum_strings(&list) {
+                if !text.is_empty() && !found.contains(&text) {
+                    found.push(text);
+                    if found.len() >= MAX_SUGGESTIONS {
+                        return found;
                     }
-                }
-                if hr != S_OK || count == 0 || found.len() >= MAX_SUGGESTIONS {
-                    break;
                 }
             }
         }
@@ -185,15 +161,9 @@ impl Cache {
     }
 
     fn add(&self, word: &str) {
-        let script = word_script(word);
-        let wide: Vec<u16> = word.encode_utf16().chain(std::iter::once(0)).collect();
-        for checker in &self.checkers {
-            if let Some(script) = script
-                && !checker.scripts.contains(&script)
-            {
-                continue;
-            }
-            let _ = unsafe { checker.spell.Add(PCWSTR::from_raw(wide.as_ptr())) };
+        let wide = HSTRING::from(word);
+        for spell in self.for_script(word) {
+            let _ = unsafe { spell.Add(&wide) };
         }
     }
 }
@@ -274,10 +244,7 @@ fn ui_languages() -> Vec<String> {
     buf.split(|&unit| unit == 0).take_while(|slice| !slice.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
-fn supported_languages(factory: &ISpellCheckerFactory) -> Vec<String> {
-    let Ok(list) = (unsafe { factory.SupportedLanguages() }) else {
-        return Vec::new();
-    };
+fn enum_strings(list: &IEnumString) -> Vec<String> {
     let mut found = Vec::new();
     let mut slots = [PWSTR::null(); 16];
     loop {
@@ -286,8 +253,8 @@ fn supported_languages(factory: &ISpellCheckerFactory) -> Vec<String> {
         let count = (fetched as usize).min(slots.len());
         for ptr in slots.iter_mut().take(count) {
             if !ptr.is_null() {
-                if let Ok(tag) = unsafe { ptr.to_string() } {
-                    found.push(tag);
+                if let Ok(text) = unsafe { ptr.to_string() } {
+                    found.push(text);
                 }
                 unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
                 *ptr = PWSTR::null();
@@ -300,10 +267,13 @@ fn supported_languages(factory: &ISpellCheckerFactory) -> Vec<String> {
     found
 }
 
+fn supported_languages(factory: &ISpellCheckerFactory) -> Vec<String> {
+    unsafe { factory.SupportedLanguages() }.map(|list| enum_strings(&list)).unwrap_or_default()
+}
+
 fn locale_scripts(tag: &str) -> Vec<Script> {
-    let wide: Vec<u16> = tag.encode_utf16().chain(std::iter::once(0)).collect();
     let mut buf = [0u16; 64];
-    let len = unsafe { GetLocaleInfoEx(PCWSTR::from_raw(wide.as_ptr()), LOCALE_SSCRIPTS, Some(&mut buf)) };
+    let len = unsafe { GetLocaleInfoEx(&HSTRING::from(tag), LOCALE_SSCRIPTS, Some(&mut buf)) };
     if len <= 1 {
         return Vec::new();
     }

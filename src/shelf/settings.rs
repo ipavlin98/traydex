@@ -1,4 +1,4 @@
-use super::{Page, Screen, Shelf, WorkspacePanel};
+use super::{Page, Paint, Picking, Screen, Shelf, WorkspacePanel};
 use crate::i18n::{self, Language, fill, tr};
 use crate::keys::{Command, Scope, Shortcut};
 use crate::store::{self, Preference, Settings};
@@ -23,12 +23,14 @@ pub enum Dropdown {
 pub(super) enum Popup {
     Options(Dropdown),
     Workspaces(WorkspacePanel),
+    Color(Picking),
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Trigger {
     Options(Dropdown),
     Workspaces,
+    Color(Paint),
 }
 
 #[derive(Default)]
@@ -42,7 +44,21 @@ impl Menu {
     pub fn open(&self) -> Option<Dropdown> {
         match self.popup {
             Some(Popup::Options(menu)) => Some(menu),
-            Some(Popup::Workspaces(_)) | None => None,
+            Some(Popup::Workspaces(_) | Popup::Color(_)) | None => None,
+        }
+    }
+
+    pub fn picking(&self) -> Option<Picking> {
+        match self.popup {
+            Some(Popup::Color(picking)) => Some(picking),
+            Some(Popup::Options(_) | Popup::Workspaces(_)) | None => None,
+        }
+    }
+
+    pub(super) fn picking_mut(&mut self) -> Option<&mut Picking> {
+        match &mut self.popup {
+            Some(Popup::Color(picking)) => Some(picking),
+            Some(Popup::Options(_) | Popup::Workspaces(_)) | None => None,
         }
     }
 
@@ -81,7 +97,9 @@ impl Shelf {
     }
 
     pub(crate) fn update_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
-        self.menu.close();
+        if !matches!(self.menu.popup, Some(Popup::Color(_))) {
+            self.menu.close();
+        }
         let old = self.store.settings().clone();
         change(self.store.settings_mut());
         self.sync_settings(Some(&old), cx);
@@ -149,11 +167,8 @@ impl Shelf {
         log::info!("Resetting all settings");
         self.confirming = None;
         self.menu.close();
-        self.themes.close();
         self.stop_recording(cx);
-        if self.page() == Page::Edit {
-            self.navigate(Screen::Actions, cx);
-        }
+        self.leave_editor(cx);
         self.store.reset_settings();
         i18n::set(Language::system());
         self.translate(cx);
@@ -186,7 +201,6 @@ impl Shelf {
     pub fn restore_setting(&mut self, preference: Preference, cx: &mut Context<Self>) {
         self.menu.close();
         if preference == Preference::Theme {
-            self.themes.close();
             return self.recolor(|colors| *colors = ThemeColors::default(), cx);
         }
         self.update_settings(|settings| settings.restore(preference), cx);
@@ -281,6 +295,7 @@ impl Shelf {
         self.menu.dismissed = self.menu.popup.as_ref().map(|popup| match popup {
             Popup::Options(menu) => Trigger::Options(*menu),
             Popup::Workspaces(_) => Trigger::Workspaces,
+            Popup::Color(picking) => Trigger::Color(picking.paint),
         });
         if self.menu.close() {
             cx.notify();
@@ -289,7 +304,6 @@ impl Shelf {
 
     pub fn pointer_pressed(&mut self, cx: &mut Context<Self>) {
         self.menu.dismissed = None;
-        self.forget_dismissed_picker();
         self.reclaim_focus(cx);
     }
 
@@ -368,7 +382,6 @@ impl Shelf {
             self.load_themes(cx);
         }
         self.menu.close();
-        self.themes.close();
         self.show(screen, cx);
     }
 }

@@ -236,10 +236,6 @@ fn step(
     ((!released).then_some(press), signal)
 }
 
-fn cancels(press: Option<Press>, exporting: bool) -> bool {
-    exporting || press.is_some_and(|press| press.source.is_some())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RightPress {
     Pass,
@@ -256,7 +252,7 @@ fn right_press(dragging: bool, shown: bool, left_held: bool) -> RightPress {
 }
 
 fn right_down(data: &MSLLHOOKSTRUCT) -> bool {
-    let dragging = cancels(PRESS.get(), exporting());
+    let dragging = exporting() || PRESS.get().is_some_and(|press| press.source.is_some());
     let left_held = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as _) } < 0;
     match right_press(dragging, window::visible(), left_held) {
         RightPress::Pass => {

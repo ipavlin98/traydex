@@ -127,13 +127,7 @@ pub(super) fn hashes(
         [_] => fill(tr().hash_copied, algorithm.label()),
         digests => fill(tr().hashes_copied, digests.len()),
     };
-    Ok(Outcome {
-        message,
-        created: Vec::new(),
-        clipboard: Some(clipboard),
-        show: Some(Show::Hashes(digests, lookup)),
-        ..Outcome::default()
-    })
+    Ok(Outcome { message, clipboard: Some(clipboard), show: Some(Show::Hashes(digests, lookup)), ..Outcome::default() })
 }
 
 fn digest(file: &Path, mut read: impl FnMut(u64) -> bool) -> Result<(String, String)> {

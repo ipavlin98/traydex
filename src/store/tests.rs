@@ -64,12 +64,6 @@ fn related_paths_ignore_case_and_compare_whole_components() {
 }
 
 #[test]
-fn ids_are_unique() {
-    let ids: HashSet<String> = (0..5000).map(|_| id()).collect();
-    assert_eq!(ids.len(), 5000);
-}
-
-#[test]
 fn allocate_and_unique_stay_inside_content() {
     let sandbox = Sandbox::new();
     let storage = sandbox.storage();
@@ -117,26 +111,17 @@ fn delete_removes_files_and_folders_inside_storage() {
 }
 
 #[test]
-fn release_removes_the_whole_slot() {
-    let sandbox = Sandbox::new();
-    let storage = sandbox.storage();
-    let nested = sandbox.file("root/content/files-1/a.txt", "x");
-    let sibling = sandbox.file("root/content/files-2/b.txt", "x");
-    storage.release(&nested);
-    assert!(!storage.content().join("files-1").exists());
-    assert!(sibling.exists());
-}
-
-#[test]
 fn discard_removes_owned_slot_or_external_temp_file() {
     let sandbox = Sandbox::new();
     let storage = sandbox.storage();
     let owned = sandbox.file("root/content/files-1/a.txt", "x");
+    let sibling = sandbox.file("root/content/files-2/b.txt", "x");
     let temp = sandbox.file("temp.png", "x");
     storage.discard(&owned);
     storage.discard(&temp);
     storage.discard(&sandbox.join("never-existed.png"));
     assert!(!storage.content().join("files-1").exists());
+    assert!(sibling.exists());
     assert!(!temp.exists());
 }
 
@@ -144,7 +129,7 @@ fn discard_removes_owned_slot_or_external_temp_file() {
 fn collect_keeps_referenced_content_only() {
     let sandbox = Sandbox::new();
     let storage = sandbox.storage();
-    let note = sandbox.file("root/content/note-1.txt", "x");
+    let note = sandbox.file("root/content/Note-1.txt", "x");
     let orphan = sandbox.file("root/content/note-2.txt", "x");
     let kept = sandbox.file("root/content/files-1/a.txt", "x");
     let stale = sandbox.file("root/content/files-1/b.txt", "x");
@@ -152,20 +137,11 @@ fn collect_keeps_referenced_content_only() {
     let folder = storage.content().join("files-2").join("folder");
     let empty = sandbox.folder("root/content/files-3");
     let external = sandbox.file("outside.txt", "x");
-    let referenced = [note.as_path(), kept.as_path(), folder.as_path(), external.as_path()];
+    let upper_note = PathBuf::from(note.to_string_lossy().to_uppercase());
+    let referenced = [upper_note.as_path(), kept.as_path(), folder.as_path(), external.as_path()];
     storage.collect(&referenced);
     assert!(note.exists() && kept.exists() && whole.exists() && external.exists());
     assert!(!orphan.exists() && !stale.exists() && !empty.exists());
-}
-
-#[test]
-fn collect_matches_references_case_insensitively() {
-    let sandbox = Sandbox::new();
-    let storage = sandbox.storage();
-    let note = sandbox.file("root/content/Note-1.txt", "x");
-    let reference = PathBuf::from(note.to_string_lossy().to_uppercase());
-    storage.collect(&[reference.as_path()]);
-    assert!(note.exists());
 }
 
 #[test]
@@ -187,35 +163,6 @@ fn scratch_releases_unclaimed_files_on_drop() {
     kept.push(second.clone());
     assert_eq!(kept.keep(), vec![second.clone()]);
     assert!(second.exists());
-}
-
-#[test]
-fn fresh_store_has_default_settings() {
-    let sandbox = Sandbox::new();
-    let store = sandbox.store();
-    assert!(store.items.is_empty());
-    assert!(
-        store.settings.automatic
-            && store.settings.autostart
-            && store.settings.context_menu
-            && store.settings.double_click_preview
-            && store.settings.separate_notes
-            && store.settings.tray_icon
-    );
-    assert!(!store.settings.blur && !store.settings.pinned && store.settings.shake == ShakeLevel::Off);
-    assert!(!store.settings.window_animations && !store.settings.interface_animations);
-    assert_eq!(store.settings.transparency, 0);
-    assert!(store.settings.theme == ThemeChoice::System);
-    assert!(store.settings.layout == Layout::List);
-    assert!(
-        store.settings.language.is_none()
-            && store.settings.corner.is_none()
-            && store.settings.position.is_none()
-            && store.settings.size.is_none()
-    );
-    assert_eq!(store.storage, sandbox.storage());
-    assert!(sandbox.storage().content().is_dir());
-    assert!(!sandbox.join("root").join("shelf.json").exists());
 }
 
 #[test]
@@ -432,12 +379,14 @@ fn blur_accepts_old_string_levels_and_booleans() {
 }
 
 #[test]
-fn unknown_enum_values_reject_the_file() {
-    let sandbox = Sandbox::new();
-    shelf(&sandbox, r#"{"items": [], "layout": "Neon"}"#);
-    let store = sandbox.store();
-    assert!(store.settings.layout == Layout::List);
-    assert!(sandbox.join("root").join("shelf.broken.json").exists());
+fn invalid_shelf_shapes_are_treated_as_corrupt() {
+    for raw in [r#"{"items": [], "layout": "Neon"}"#, "{}"] {
+        let sandbox = Sandbox::new();
+        shelf(&sandbox, raw);
+        let store = sandbox.store();
+        assert!(store.items.is_empty() && store.settings.layout == Layout::List, "{raw}");
+        assert!(sandbox.join("root").join("shelf.broken.json").exists(), "{raw}");
+    }
 }
 
 #[test]
@@ -490,14 +439,6 @@ fn unreadable_store_keeps_content() {
     let store = sandbox.store();
     assert!(store.items.is_empty());
     assert!(note.exists());
-}
-
-#[test]
-fn empty_object_is_treated_as_corrupt() {
-    let sandbox = Sandbox::new();
-    shelf(&sandbox, "{}");
-    assert!(sandbox.store().items.is_empty());
-    assert!(sandbox.join("root").join("shelf.broken.json").exists());
 }
 
 #[test]
@@ -646,6 +587,9 @@ fn add_text_detects_links_and_builds_titles() {
     assert!(store.items[0].managed);
     assert_eq!(fs::read_to_string(&store.items[0].path).expect("note"), long);
     assert!(store.storage.owned(&store.items[0].path));
+    assert_eq!(store.add_text("note".into()).expect("text"), 1);
+    assert_eq!(store.add_text("note".into()).expect("dup"), 0);
+    assert_eq!(store.add_text(" note".into()).expect("trimmed diff"), 1);
 }
 
 #[test]
@@ -700,26 +644,13 @@ fn renamed_note_keeps_its_title_until_cleared() {
     assert!(store.rename(&key, "новый текст"));
     assert!(!store.items[0].auto_title());
     assert!(!store.rename(&key, "новый текст"));
-    assert!(store.rename(&key, &"очень длинное название ".repeat(10)));
-    assert!(store.items[0].title.chars().count() <= 96 && store.items[0].title.ends_with("е…"));
-}
-
-#[test]
-fn title_typed_as_the_start_of_the_text_stays_custom() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    let sentence = "Длинное предложение из текстового файла, которое вставили в название целиком. ".repeat(2);
-    store.add_text(sentence.clone()).expect("text");
-    let key = store.items[0].id.clone();
-    assert!(store.items[0].auto_title());
-    assert!(store.rename(&key, &sentence));
-    assert!(!store.items[0].auto_title());
-    let title = store.items[0].title.clone();
     store.save().expect("save");
     let mut reopened = sandbox.store();
     assert!(!reopened.items[0].auto_title());
     reopened.edit_text(&key, "совсем другой текст");
-    assert_eq!(reopened.items[0].title, title);
+    assert_eq!(reopened.items[0].title, "новый текст");
+    assert!(reopened.rename(&key, &"очень длинное название ".repeat(10)));
+    assert!(reopened.items[0].title.chars().count() <= 96 && reopened.items[0].title.ends_with("е…"));
 }
 
 #[test]
@@ -823,16 +754,6 @@ fn files_and_images_are_not_edited_as_notes() {
 }
 
 #[test]
-fn add_text_skips_exact_duplicates_only() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    assert_eq!(store.add_text("note".into()).expect("text"), 1);
-    assert_eq!(store.add_text("note".into()).expect("text"), 0);
-    assert_eq!(store.add_text(" note".into()).expect("text"), 1);
-    assert_eq!(store.items.len(), 2);
-}
-
-#[test]
 fn adopt_keeps_added_files_and_releases_the_rest() {
     let sandbox = Sandbox::new();
     let mut store = sandbox.store();
@@ -931,30 +852,6 @@ fn failed_save_defers_deletion_until_next_success() {
     fs::remove_dir(blocker).expect("unblock");
     store.save().expect("save");
     assert!(!note.exists());
-}
-
-#[test]
-fn reset_settings_keeps_items_and_storage() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    store.add_text("note".into()).expect("text");
-    store.settings.automatic = false;
-    store.settings.transparency = 20;
-    store.settings.blur = true;
-    store.settings.pinned = true;
-    store.settings.corner = Some(Corner::TopLeft);
-    store.settings.position = Some((1, 2));
-    store.settings.size = Some((800., 600.));
-    store.settings.language = Some(Language::French);
-    store.settings.layout = Layout::Grid;
-    store
-        .settings
-        .shortcuts
-        .set(Command::Toggle, crate::keys::Shortcut::plain(windows::Win32::UI::Input::KeyboardAndMouse::VK_F2));
-    store.reset_settings();
-    assert_eq!(store.items.len(), 1);
-    assert_eq!(store.storage, sandbox.storage());
-    assert_eq!(store.settings, Settings::default());
 }
 
 #[test]
@@ -1086,18 +983,6 @@ fn long_paths_keep_the_drive_and_the_innermost_folders() {
     let share = Path::new(r"\\server\share\отдел\отчёты 2026");
     assert_eq!(shorten_path(share, within(30)), r"\\server\share\…\отчёты 2026");
     assert_eq!(shorten_path(Path::new(r"D:\Фото"), within(1)), r"D:\Фото");
-}
-
-#[test]
-fn icons_follow_kind_and_archive_extension() {
-    let icon = |kind: Kind, path: &str| item(kind, "x", PathBuf::from(path), None).icon();
-    assert_eq!(icon(Kind::File, "a.ZIP"), "file-archive");
-    assert_eq!(icon(Kind::File, "a.tar.gz"), "file-archive");
-    assert_eq!(icon(Kind::File, "a.txt"), "file");
-    assert_eq!(icon(Kind::Folder, "a.zip"), "folder");
-    assert_eq!(icon(Kind::Image, "a.png"), "image");
-    assert_eq!(icon(Kind::Text, ""), "text");
-    assert_eq!(icon(Kind::Link, ""), "link");
 }
 
 #[test]

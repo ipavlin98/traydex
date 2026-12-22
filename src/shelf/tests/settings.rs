@@ -344,7 +344,7 @@ fn chosen_colors_stay_with_their_theme_and_a_new_background_resets_the_text(cx: 
     h.act(|shelf, _, cx| shelf.set_paint(Paint::Background, Some(hex("#ffffff")), cx));
     let colors = h.saved().settings().theme_colors("dracula");
     assert_eq!((colors.background, colors.text), (Some(hex("#ffffff")), None), "the text follows the new background");
-    assert!(h.read(|shelf| shelf.themes().picking()).is_none(), "picking a preset closes the picker");
+    assert!(h.read(|shelf| shelf.menu().picking()).is_none(), "picking a preset closes the picker");
     h.act(|shelf, _, cx| shelf.set_theme(ThemeChoice::Named("Light".into()), cx));
     assert_eq!(h.read(|shelf| shelf.theme().accent), crate::theme::Theme::system(gpui::WindowAppearance::Light).accent);
     h.act(|shelf, _, cx| {

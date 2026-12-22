@@ -1,4 +1,6 @@
-use super::{Item, ItemId, Kind, Scratch, Store, Unsaved, WorkspaceId, is_image, kind_of, now_secs, storage, title_of};
+use super::{
+    Item, ItemId, Kind, Scratch, Storage, Store, Unsaved, WorkspaceId, is_image, kind_of, now_secs, storage, title_of,
+};
 use anyhow::Result;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -24,19 +26,7 @@ impl Store {
             };
             let title = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
             let managed = self.storage.owned(&path);
-            let item = Item {
-                id: ItemId::new(),
-                workspace,
-                kind,
-                title,
-                managed,
-                path,
-                text: None,
-                named: false,
-                pinned: false,
-                updated: None,
-                ephemeral: false,
-            };
+            let item = Item { managed, ..Item::new(workspace, kind, title, path) };
             self.items.insert(front + count, item);
             count += 1;
         }
@@ -62,23 +52,14 @@ impl Store {
     }
 
     pub fn add_note(&mut self) -> ItemId {
-        let key = ItemId::new();
-        self.items.insert(
-            self.front(self.workspace(), false),
-            Item {
-                id: key.clone(),
-                workspace: self.workspace(),
-                kind: Kind::Note,
-                title: String::new(),
-                path: self.storage.note(),
-                text: Some(String::new()),
-                managed: true,
-                named: false,
-                pinned: false,
-                updated: Some(now_secs()),
-                ephemeral: false,
-            },
-        );
+        let item = Item {
+            text: Some(String::new()),
+            managed: true,
+            updated: Some(now_secs()),
+            ..Item::new(self.workspace(), Kind::Note, String::new(), self.storage.note())
+        };
+        let key = item.id.clone();
+        self.items.insert(self.front(self.workspace(), false), item);
         self.touch(Unsaved::Now);
         key
     }
@@ -103,9 +84,7 @@ impl Store {
                 bump = Some((item.workspace, item.pinned));
             }
             item.text = Some(text.to_owned());
-            if self.storage.owned(&item.path) && !self.edited.contains(key) {
-                self.edited.push(key.clone());
-            }
+            mark_edited(&self.storage, &mut self.edited, key, &item.path);
         }
         if let Some((workspace, pinned)) = bump {
             let target = self.front(workspace, pinned);
@@ -129,27 +108,15 @@ impl Store {
         }
         item.title = title;
         item.named = named;
-        if named && self.storage.owned(&item.path) && !self.edited.contains(key) {
-            self.edited.push(key.clone());
+        if named {
+            mark_edited(&self.storage, &mut self.edited, key, &item.path);
         }
         self.touch(Unsaved::Soon);
         true
     }
 
     pub fn add_image(&mut self, workspace: WorkspaceId, path: PathBuf, title: String) -> usize {
-        let item = Item {
-            id: ItemId::new(),
-            workspace,
-            kind: Kind::Image,
-            title,
-            path,
-            text: None,
-            managed: true,
-            named: false,
-            pinned: false,
-            updated: None,
-            ephemeral: false,
-        };
+        let item = Item { managed: true, ..Item::new(workspace, Kind::Image, title, path) };
         self.items.insert(self.front(workspace, false), item);
         self.touch(Unsaved::Now);
         1
@@ -243,8 +210,8 @@ impl Store {
             self.binned.retain(|path| *path != item.path);
             self.doomed.retain(|path| !storage::related(&item.path, path));
             item.managed = self.storage.owned(&item.path);
-            if item.text.is_some() && item.managed && !self.edited.contains(&item.id) {
-                self.edited.push(item.id.clone());
+            if item.text.is_some() {
+                mark_edited(&self.storage, &mut self.edited, &item.id, &item.path);
             }
             let start = self.front(item.workspace, item.pinned);
             let end = self.group_end(item.workspace, item.pinned);
@@ -277,5 +244,11 @@ impl Store {
                 self.doomed.push(item.path);
             }
         }
+    }
+}
+
+pub(super) fn mark_edited(storage: &Storage, edited: &mut Vec<ItemId>, id: &ItemId, path: &Path) {
+    if storage.owned(path) && !edited.contains(id) {
+        edited.push(id.clone());
     }
 }

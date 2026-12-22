@@ -180,7 +180,7 @@ impl Shelf {
                     .on_click(cx.safe_listener(|shelf, _, _, _| shelf.open_storage())),
             )
             .child(
-                icon_button(t, "clear", "trash", Tip::keys(tr().clear_hint, &self.keys(Command::Clear)), false)
+                icon_button(t, "clear", "trash", Tip::keys(tr().key_clear, &self.keys(Command::Clear)), false)
                     .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.ask_clear(cx))),
             )
     }

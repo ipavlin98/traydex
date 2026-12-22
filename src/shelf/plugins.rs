@@ -1,7 +1,7 @@
 use super::{Confirm, Screen, Shelf};
 use crate::actions::{self, Action, Custom, Input, Kind, Plugin, TileId};
 use crate::i18n::{fill, tr};
-use crate::input::{Changed, Submitted, TextInput};
+use crate::input::TextInput;
 use crate::system::PathPicker;
 use gpui::*;
 use serde_json::Value;
@@ -123,8 +123,8 @@ impl Shelf {
                         shelf.leave_editor(cx);
                     }
                     shelf.save_tiles_in(crate::store::WorkspaceId::MAIN, cx);
-                    if shelf.store.workspaces().len() > 1 {
-                        shelf.save_workspace_tiles(cx);
+                    if let Some(other) = shelf.store.workspaces().iter().find(|s| !s.id().is_main()) {
+                        shelf.save_tiles_in(other.id(), cx);
                     }
                     shelf.fit(cx);
                 }
@@ -161,26 +161,29 @@ impl Shelf {
             return (inputs, subscriptions);
         };
         for setting in plugin.settings().iter().filter(|setting| setting.input != Input::Toggle) {
-            let (key, value) = (setting.key.clone(), custom.text(setting));
-            let secret = setting.input == Input::Secret;
-            let input = cx.new(|cx| TextInput::new(value, setting.placeholder.clone(), secret, cx));
+            let key = setting.key.clone();
             let changed = key.clone();
-            subscriptions.push(cx.subscribe(&input, move |shelf, input, _: &Changed, cx| {
-                let text = input.read(cx).text().to_string();
-                shelf.set_value(tile, &changed, Value::String(text), cx);
-            }));
-            subscriptions.push(cx.subscribe(&input, |shelf, _, _: &Submitted, cx| shelf.leave_editor(cx)));
+            let input = self.editor_input(
+                custom.text(setting),
+                setting.placeholder.clone(),
+                setting.input == Input::Secret,
+                &mut subscriptions,
+                cx,
+                move |shelf, text, cx| shelf.set_value(tile, &changed, Value::String(text), cx),
+            );
             inputs.push((key, input));
         }
         (inputs, subscriptions)
     }
 
     pub fn set_value(&mut self, tile: TileId, key: &str, value: Value, cx: &mut Context<Self>) {
-        let Some(Kind::Custom(custom)) = self.tiles.get_mut(tile).map(|action| &mut action.kind) else {
-            return;
-        };
-        custom.set(key, value);
-        self.save_tiles(cx);
+        self.edit_tile(tile, cx, |action| {
+            let Kind::Custom(custom) = &mut action.kind else {
+                return false;
+            };
+            custom.set(key, value);
+            true
+        });
     }
 
     pub fn pick_value(&mut self, tile: TileId, key: String, folders: bool, cx: &mut Context<Self>) {
@@ -191,12 +194,7 @@ impl Shelf {
             move || services.pick(title, if folders { PathPicker::Folder } else { PathPicker::File }),
             move |shelf, path, cx| {
                 let text = path.display().to_string();
-                let input = shelf
-                    .editor()
-                    .filter(|editor| editor.tile == tile)
-                    .and_then(|editor| editor.settings.iter().find(|(known, _)| *known == key))
-                    .map(|(_, input)| input.clone());
-                if let Some(input) = input {
+                if let Some(input) = shelf.editor().filter(|editor| editor.tile == tile).and_then(|e| e.setting(&key)) {
                     input.update(cx, |input, cx| input.set_text(text.clone(), cx));
                 }
                 shelf.set_value(tile, &key, Value::String(text), cx);

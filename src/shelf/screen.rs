@@ -144,6 +144,16 @@ pub struct Editor {
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
+impl Editor {
+    pub(super) fn input(&self, field: Field) -> Option<Entity<TextInput>> {
+        self.inputs.iter().find(|(known, _)| *known == field).map(|(_, input)| input.clone())
+    }
+
+    pub(super) fn setting(&self, key: &str) -> Option<Entity<TextInput>> {
+        self.settings.iter().find(|(known, _)| known == key).map(|(_, input)| input.clone())
+    }
+}
+
 impl Shelf {
     pub fn page(&self) -> Page {
         self.screen.page()

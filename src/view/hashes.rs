@@ -138,37 +138,32 @@ impl Shelf {
             .line_height(rem(LINE));
         let room = units(window.viewport_size().width, window)
             - (space::PAGE * 2. + CARD_PADDING * 2. + CARD_BORDER * 2. + TITLE_ICON + ROW_GAP);
-        let Some(verdict) = verdict else {
-            let text = tr().vt_off;
-            let clipped = measure(window, text, VERDICT_TEXT) > room;
-            return row.child(verdict_glyph("shield", t.faint)).child(
-                div()
-                    .id(("hash-setup", index))
-                    .text_color(t.muted)
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
-                    .child(faded(t, room, text, t.surface, false, 0.))
-                    .when(clipped, |d| d.tooltip(hint(t, text)))
-                    .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.hash_settings(window, cx))),
-            );
+        let (glyph, color, text_color, id, text, reported) = match verdict {
+            None => ("shield", t.faint, t.muted, "hash-setup", SharedString::from(tr().vt_off), false),
+            Some(verdict) => {
+                let (glyph, color, text_color) = match verdict {
+                    Verdict::Clean { .. } => ("shield", t.success, t.text),
+                    Verdict::Flagged { .. } => ("alert", t.danger, t.danger),
+                    Verdict::Checking | Verdict::Unknown | Verdict::Failed(_) => ("shield", t.faint, t.muted),
+                };
+                (glyph, color, text_color, "hash-summary", SharedString::from(verdict.summary()), verdict.reported())
+            }
         };
-        let (glyph, color, text_color) = match verdict {
-            Verdict::Clean { .. } => ("shield", t.success, t.text),
-            Verdict::Flagged { .. } => ("alert", t.danger, t.danger),
-            Verdict::Checking | Verdict::Unknown | Verdict::Failed(_) => ("shield", t.faint, t.muted),
-        };
-        let reported = verdict.reported();
         let link = measure(window, tr().vt_report, VERDICT_TEXT) + space::XS + glyph::XS + ROW_GAP;
         let room = if reported { room - link.ceil() } else { room };
-        let summary = verdict.summary();
-        let clipped = measure(window, &summary, VERDICT_TEXT) > room;
+        let clipped = measure(window, &text, VERDICT_TEXT) > room;
         row.child(verdict_glyph(glyph, color))
             .child(
                 div()
-                    .id(("hash-summary", index))
+                    .id((id, index))
                     .text_color(text_color)
-                    .child(faded(t, room, summary.clone(), t.surface, false, 0.))
-                    .when(clipped, |d| d.tooltip(hint(t, summary))),
+                    .child(faded(t, room, text.clone(), t.surface, false, 0.))
+                    .when(clipped, |d| d.tooltip(hint(t, text)))
+                    .when(verdict.is_none(), |d| {
+                        d.cursor_pointer()
+                            .hover(|s| s.underline())
+                            .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.hash_settings(window, cx)))
+                    }),
             )
             .when(reported, |d| {
                 d.child(

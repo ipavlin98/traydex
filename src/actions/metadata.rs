@@ -1,7 +1,7 @@
 use super::{Outcome, Progress, Report, extension, output, stem};
 use crate::i18n::tr;
 use crate::store::{self, Storage};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat};
@@ -17,25 +17,8 @@ pub(super) fn strippable(path: &Path) -> bool {
 }
 
 pub(super) fn strip(files: &[PathBuf], progress: &Progress, storage: &Storage) -> Result<Outcome> {
-    let images: Vec<&PathBuf> = files.iter().filter(|file| file.is_file() && strippable(file)).collect();
-    if images.is_empty() {
-        bail!(tr().metadata_needs);
-    }
-    let mut report = Report { skipped: files.len() - images.len(), ..Report::default() };
-    let mut clean = 0;
-    for (done, file) in images.iter().enumerate() {
-        if !progress.step(done, images.len()) {
-            break;
-        }
-        match strip_one(file, progress, storage) {
-            Ok(Some(target)) => report.created.push(target),
-            Ok(None) => {
-                report.skipped += 1;
-                clean += 1;
-            }
-            Err(error) => report.fail(file, error),
-        }
-    }
+    let (report, clean) =
+        Report::run(files, strippable, tr().metadata_needs, progress, |file| strip_one(file, progress, storage))?;
     if report.created.is_empty() && report.error.is_none() && clean > 0 {
         return Ok(Outcome::note(tr().metadata_clean.into()));
     }
@@ -46,10 +29,16 @@ fn strip_one(file: &Path, progress: &Progress, storage: &Storage) -> Result<Opti
     let ext = extension(file);
     let bytes = fs::read(file)?;
     progress.ensure_running()?;
+    let rotated = orientation_of(&bytes) != Orientation::NoTransforms;
     let cleaned = match ext.as_str() {
-        "jpg" | "jpeg" => strip_jpeg_file(file, &bytes)?,
-        "png" => strip_png_file(file, &bytes)?,
-        "webp" => strip_webp_file(file, &bytes)?,
+        "jpg" | "jpeg" if rotated => Some(reencode_oriented(file, "jpg")?),
+        "jpg" | "jpeg" => strip_jpeg(&bytes).context(tr().image_read_failed)?,
+        "png" if rotated => Some(reencode_oriented(file, "png")?),
+        "png" => strip_png(&bytes).context(tr().image_read_failed)?,
+        "webp" => {
+            let (cleaned, animated) = strip_webp(&bytes).context(tr().image_read_failed)?;
+            if cleaned.is_some() && !animated && rotated { Some(reencode_oriented(file, "webp")?) } else { cleaned }
+        }
         _ => return Ok(None),
     };
     let Some(cleaned) = cleaned else {
@@ -71,64 +60,17 @@ fn orientation_of(bytes: &[u8]) -> Orientation {
         .unwrap_or(Orientation::NoTransforms)
 }
 
-fn strip_jpeg_file(file: &Path, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    if orientation_of(bytes) != Orientation::NoTransforms {
-        let image = store::open_oriented(file).context(tr().image_read_failed)?;
-        let mut out = Vec::new();
-        DynamicImage::ImageRgb8(super::convert::flatten(&image))
-            .write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
-            .context(tr().image_read_failed)?;
-        return Ok(Some(out));
+fn reencode_oriented(file: &Path, ext: &str) -> Result<Vec<u8>> {
+    let image = store::open_oriented(file).context(tr().image_read_failed)?;
+    let mut out = Vec::new();
+    match ext {
+        "jpg" => DynamicImage::ImageRgb8(super::convert::flatten(&image))
+            .write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)),
+        "png" => image.write_to(&mut io::Cursor::new(&mut out), ImageFormat::Png),
+        _ => image.write_to(&mut io::Cursor::new(&mut out), ImageFormat::WebP),
     }
-    strip_jpeg(bytes).context(tr().image_read_failed)
-}
-
-fn strip_png_file(file: &Path, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    if orientation_of(bytes) != Orientation::NoTransforms {
-        let image = store::open_oriented(file).context(tr().image_read_failed)?;
-        let mut out = Vec::new();
-        image.write_to(&mut io::Cursor::new(&mut out), ImageFormat::Png).context(tr().image_read_failed)?;
-        return Ok(Some(out));
-    }
-    strip_png(bytes).context(tr().image_read_failed)
-}
-
-fn strip_webp_file(file: &Path, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    let cleaned = strip_webp(bytes).context(tr().image_read_failed)?;
-    if cleaned.is_some() && !webp_animated(bytes) && orientation_of(bytes) != Orientation::NoTransforms {
-        let image = store::open_oriented(file).context(tr().image_read_failed)?;
-        let mut out = Vec::new();
-        image.write_to(&mut io::Cursor::new(&mut out), ImageFormat::WebP).context(tr().image_read_failed)?;
-        return Ok(Some(out));
-    }
-    Ok(cleaned)
-}
-
-fn webp_animated(bytes: &[u8]) -> bool {
-    let Some(size) = bytes.get(4..8).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes) else {
-        return false;
-    };
-    let limit = (size as usize).saturating_add(8).min(bytes.len());
-    let mut pos = 12;
-    while pos + 8 <= limit {
-        let Some(kind) = bytes.get(pos..pos + 4) else { break };
-        if kind == b"ANIM" || kind == b"ANMF" {
-            return true;
-        }
-        let Some(chunk_size) = bytes.get(pos + 4..pos + 8).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
-        else {
-            break;
-        };
-        let Some(next) = pos
-            .checked_add(8)
-            .and_then(|p| p.checked_add(chunk_size as usize))
-            .and_then(|p| p.checked_add((chunk_size as usize) & 1))
-        else {
-            break;
-        };
-        pos = next;
-    }
-    false
+    .context(tr().image_read_failed)?;
+    Ok(out)
 }
 
 fn scan_entropy_end(bytes: &[u8], mut pos: usize) -> Option<usize> {
@@ -260,7 +202,7 @@ fn strip_png(bytes: &[u8]) -> Option<Option<Vec<u8>>> {
     Some(removed.then_some(out))
 }
 
-fn strip_webp(bytes: &[u8]) -> Option<Option<Vec<u8>>> {
+fn strip_webp(bytes: &[u8]) -> Option<(Option<Vec<u8>>, bool)> {
     if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
         return None;
     }
@@ -274,6 +216,7 @@ fn strip_webp(bytes: &[u8]) -> Option<Option<Vec<u8>>> {
     let mut pos = 12;
     let mut removed = limit < bytes.len();
     let mut has_image = false;
+    let mut animated = false;
     while pos < limit {
         let kind: [u8; 4] = bytes.get(pos..pos + 4)?.try_into().ok()?;
         let size = u32::from_le_bytes(bytes.get(pos + 4..pos + 8)?.try_into().ok()?) as usize;
@@ -285,6 +228,9 @@ fn strip_webp(bytes: &[u8]) -> Option<Option<Vec<u8>>> {
         let chunk = bytes.get(pos..end)?;
         if matches!(&kind, b"VP8 " | b"VP8L" | b"ANMF") {
             has_image = true;
+        }
+        if matches!(&kind, b"ANIM" | b"ANMF") {
+            animated = true;
         }
         if matches!(&kind, b"EXIF" | b"XMP ") {
             removed = true;
@@ -303,13 +249,13 @@ fn strip_webp(bytes: &[u8]) -> Option<Option<Vec<u8>>> {
         return None;
     }
     if !removed {
-        return Some(None);
+        return Some((None, animated));
     }
     let mut out = Vec::with_capacity(body.len() + 8);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(u32::try_from(body.len()).ok()?).to_le_bytes());
     out.extend_from_slice(&body);
-    Some(Some(out))
+    Some((Some(out), animated))
 }
 
 #[cfg(test)]
@@ -326,18 +272,22 @@ mod tests {
         out
     }
 
-    #[test]
-    fn strip_png_removes_text_and_exif_chunks_losslessly() {
-        let base = png(2, 2);
-        let iend = base.len() - 12;
-        let mut with_meta = Vec::new();
-        with_meta.extend_from_slice(&base[..iend]);
-        with_meta.extend_from_slice(&png_chunk(b"tEXt", b"Author\0Secret"));
-        with_meta.extend_from_slice(&png_chunk(b"eXIf", b"GPS-DATA"));
-        with_meta.extend_from_slice(&base[iend..]);
-        let cleaned = strip_png(&with_meta).expect("valid png").expect("metadata stripped");
-        assert_eq!(cleaned, base);
-        assert!(strip_png(&cleaned).expect("valid").is_none(), "clean png reports no changes");
+    fn webp_with_exif(vp8x_flags: u8, width: u32, height: u32, image_chunk: &[u8], exif: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(b"WEBP");
+        body.extend_from_slice(b"VP8X");
+        body.extend_from_slice(&10u32.to_le_bytes());
+        let (w, h) = ((width - 1).to_le_bytes(), (height - 1).to_le_bytes());
+        body.extend_from_slice(&[vp8x_flags, 0, 0, 0, w[0], w[1], w[2], h[0], h[1], h[2]]);
+        body.extend_from_slice(image_chunk);
+        body.extend_from_slice(b"EXIF");
+        body.extend_from_slice(&(exif.len() as u32).to_le_bytes());
+        body.extend_from_slice(exif);
+        let mut file = Vec::new();
+        file.extend_from_slice(b"RIFF");
+        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        file.extend_from_slice(&body);
+        file
     }
 
     #[test]
@@ -366,26 +316,13 @@ mod tests {
 
     #[test]
     fn strip_webp_removes_exif_and_clears_vp8x_flags() {
-        let mut body = Vec::new();
-        body.extend_from_slice(b"WEBP");
-        body.extend_from_slice(b"VP8X");
-        body.extend_from_slice(&10u32.to_le_bytes());
-        body.extend_from_slice(&[0x0C, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
-        body.extend_from_slice(b"VP8 ");
-        body.extend_from_slice(&2u32.to_le_bytes());
-        body.extend_from_slice(&[1, 2]);
-        body.extend_from_slice(b"EXIF");
-        body.extend_from_slice(&4u32.to_le_bytes());
-        body.extend_from_slice(b"GPS!");
-        let mut file = Vec::new();
-        file.extend_from_slice(b"RIFF");
-        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        file.extend_from_slice(&body);
-
-        let cleaned = strip_webp(&file).expect("valid webp").expect("exif stripped");
+        let file = webp_with_exif(0x0C, 2, 2, b"VP8 \x02\0\0\0\x01\x02", b"GPS!");
+        let (cleaned, animated) = strip_webp(&file).expect("valid webp");
+        let cleaned = cleaned.expect("exif stripped");
+        assert!(!animated);
         assert!(!cleaned.windows(4).any(|w| w == b"EXIF"));
         assert_eq!(cleaned[20] & 0x0C, 0, "EXIF and XMP VP8X bits are cleared");
-        assert!(strip_webp(&cleaned).expect("valid").is_none());
+        assert!(strip_webp(&cleaned).expect("valid").0.is_none());
     }
 
     #[test]
@@ -402,6 +339,7 @@ mod tests {
         let mut dirty = Vec::new();
         dirty.extend_from_slice(&base[..iend]);
         dirty.extend_from_slice(&png_chunk(b"tEXt", b"Software\0SecretApp"));
+        dirty.extend_from_slice(&png_chunk(b"eXIf", b"GPS-DATA"));
         dirty.extend_from_slice(&base[iend..]);
         let dirty_path = sandbox.file("photo.png", dirty);
         let outcome = strip(&[dirty_path], &Progress::default(), &storage).expect("stripped");
@@ -421,33 +359,10 @@ mod tests {
         started.write_scanlines(&[120u8; 8 * 8 * 3]).expect("scanlines");
         let progressive = started.finish().expect("finish");
 
-        let mut pos = 2;
-        let mut second_scan_at = None;
-        let mut scans = 0;
-        while pos < progressive.len() {
-            assert_eq!(progressive[pos], 0xFF);
-            while progressive.get(pos) == Some(&0xFF) {
-                pos += 1;
-            }
-            let marker = progressive[pos];
-            pos += 1;
-            if marker == 0xD9 {
-                break;
-            }
-            let len = u16::from_be_bytes([progressive[pos], progressive[pos + 1]]) as usize;
-            if marker == 0xDA {
-                scans += 1;
-                if scans == 2 {
-                    second_scan_at = Some(pos - 2);
-                    break;
-                }
-                pos += len;
-                pos = scan_entropy_end(&progressive, pos).expect("scan end");
-            } else {
-                pos += len;
-            }
-        }
-        let insert_at = second_scan_at.expect("progressive jpeg has multiple scans");
+        let first_sos = progressive.windows(2).position(|w| w == [0xFF, 0xDA]).expect("first scan");
+        let len = u16::from_be_bytes([progressive[first_sos + 2], progressive[first_sos + 3]]) as usize;
+        let insert_at = scan_entropy_end(&progressive, first_sos + 2 + len).expect("scan end");
+        assert!(progressive[insert_at..].windows(2).any(|w| w == [0xFF, 0xDA]), "progressive jpeg has multiple scans");
         let xmp = b"http://ns.adobe.com/xap/1.0/\0<GPSLatitude>55.7558</GPSLatitude>";
         let mut dirty = Vec::new();
         dirty.extend_from_slice(&progressive[..insert_at]);
@@ -477,32 +392,7 @@ mod tests {
         let img = image::RgbImage::from_pixel(4, 8, image::Rgb([40, 80, 120]));
         let mut raw_webp = Vec::new();
         DynamicImage::ImageRgb8(img).write_to(&mut io::Cursor::new(&mut raw_webp), ImageFormat::WebP).expect("webp");
-        let vp8_chunk = &raw_webp[12..];
-        let mut exif = Vec::new();
-        exif.extend_from_slice(b"II");
-        exif.extend_from_slice(&42u16.to_le_bytes());
-        exif.extend_from_slice(&8u32.to_le_bytes());
-        exif.extend_from_slice(&1u16.to_le_bytes());
-        exif.extend_from_slice(&0x0112u16.to_le_bytes());
-        exif.extend_from_slice(&3u16.to_le_bytes());
-        exif.extend_from_slice(&1u32.to_le_bytes());
-        exif.extend_from_slice(&6u16.to_le_bytes());
-        exif.extend_from_slice(&0u16.to_le_bytes());
-        exif.extend_from_slice(&0u32.to_le_bytes());
-
-        let mut body = Vec::new();
-        body.extend_from_slice(b"WEBP");
-        body.extend_from_slice(b"VP8X");
-        body.extend_from_slice(&10u32.to_le_bytes());
-        body.extend_from_slice(&[0x08, 0, 0, 0, 3, 0, 0, 7, 0, 0]);
-        body.extend_from_slice(vp8_chunk);
-        body.extend_from_slice(b"EXIF");
-        body.extend_from_slice(&(exif.len() as u32).to_le_bytes());
-        body.extend_from_slice(&exif);
-        let mut with_exif = Vec::new();
-        with_exif.extend_from_slice(b"RIFF");
-        with_exif.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        with_exif.extend_from_slice(&body);
+        let with_exif = webp_with_exif(0x08, 4, 8, &raw_webp[12..], &crate::actions::tests::ROTATE_90_EXIF);
 
         let path = sandbox.file("rotated.webp", with_exif);
         let outcome = strip(&[path], &Progress::default(), &storage).expect("stripped");

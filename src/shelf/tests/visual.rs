@@ -80,7 +80,6 @@ enum Scene {
     Search,
     Preview,
     Note,
-    Alert,
     Job,
     Confirm,
     Settings,
@@ -106,7 +105,6 @@ enum Scene {
     MediaPending,
     Password,
     Toast,
-    ToastBar,
     AlertBar,
     HashEditor,
     OcrEditor,
@@ -359,7 +357,6 @@ fn prepare(h: &mut Harness, scene: Scene) {
             h.cx.simulate_input(&format!("{LONG_NAME} {LONG_NAME}"));
             h.act(|shelf, window, cx| shelf.focus_title(window, cx));
         }
-        Scene::Alert => h.act(|shelf, _, cx| shelf.fail("visible alert", cx)),
         Scene::Job => {
             h.act(|shelf, _, cx| shelf.fail("visible alert", cx));
             h.pending(|shelf, _, cx| shelf.install(Tool::Ffmpeg, Slot::Single(Single::Gif), cx));
@@ -449,15 +446,8 @@ fn prepare(h: &mut Harness, scene: Scene) {
             h.pending(|shelf, _, cx| shelf.install(Tool::Ffmpeg, Slot::Single(Single::Ytdlp), cx));
         }
         Scene::Toast => {
-            let file = h.sandbox.file(&format!("{LONG_NAME}.txt"), "x");
-            let zip = h.tile(0);
-            h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![file]), cx));
             h.act(|shelf, _, cx| shelf.show_toast(format!("{} {LONG_NAME}", tr().zipped), cx));
         }
-        Scene::ToastBar => h.act(|shelf, _, cx| {
-            shelf.toggle_page(Page::Settings, cx);
-            shelf.show_toast(format!("{} {LONG_NAME}", tr().zipped), cx);
-        }),
         Scene::AlertBar => h.act(|shelf, _, cx| {
             shelf.toggle_page(Page::Settings, cx);
             shelf.show_toast(tr().zipped.to_string(), cx);
@@ -617,7 +607,6 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
         | Scene::Grid
         | Scene::GridSelection
         | Scene::Selection
-        | Scene::Alert
         | Scene::Job
         | Scene::Confirm
         | Scene::Notes
@@ -709,10 +698,8 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             if matches!(scene, Scene::Confirm) {
                 check.group_inside("status-bar", &["confirm-question", "cancel-clear", "confirm-action"], true);
             }
-            if matches!(scene, Scene::Alert | Scene::Job) {
-                check.inside("alert", "title-buttons", true);
-            }
             if matches!(scene, Scene::Job) {
+                check.inside("alert", "title-buttons", true);
                 check.inside("jobs", "title-buttons", true);
                 check.inside("jobs-stop", "title-buttons", true);
             }
@@ -899,7 +886,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.fail("the notice bar covers the bottom bars".into());
             }
         }
-        Scene::ToastBar | Scene::AlertBar => {
+        Scene::AlertBar => {
             check.in_window("notice", true);
             check.right_above("notice", "status-bar");
             check.apart(&["title-bar", "notice", "status-bar"]);
@@ -1018,7 +1005,7 @@ fn workspace_controls_fit_the_title_bar_and_popup(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn status_states_keep_elements_inside_and_apart(cx: &mut TestAppContext) {
-    run(cx, &[Scene::Alert, Scene::Job, Scene::Confirm, Scene::Preview, Scene::Note]);
+    run(cx, &[Scene::Job, Scene::Confirm, Scene::Preview, Scene::Note]);
 }
 
 #[gpui::test]
@@ -1070,7 +1057,6 @@ fn result_pages_keep_elements_inside_and_apart(cx: &mut TestAppContext) {
             Scene::MediaPending,
             Scene::Password,
             Scene::Toast,
-            Scene::ToastBar,
             Scene::AlertBar,
             Scene::HashEditor,
             Scene::OcrEditor,

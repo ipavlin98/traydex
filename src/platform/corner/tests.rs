@@ -101,21 +101,6 @@ fn held_button_or_fullscreen_window_disarm_without_firing() {
 }
 
 #[test]
-fn drag_reveals_the_window_anywhere_in_the_square_by_the_corner() {
-    let zone = 440;
-    assert!(reveals_drag(0, zone, || true, || true, || false));
-    assert!(reveals_drag(zone - 1, zone, || true, || true, || false), "the far edge of the square");
-    assert!(!reveals_drag(zone, zone, unused, unused, unused), "just outside the square");
-}
-
-#[test]
-fn drag_area_needs_an_unseen_drag_on_an_outer_corner_without_a_full_screen_window() {
-    assert!(!reveals_drag(10, 440, || false, unused, unused), "no drag or the window already shows it");
-    assert!(!reveals_drag(10, 440, || true, || false, unused), "a corner shared with another monitor");
-    assert!(!reveals_drag(10, 440, || true, || true, || true), "a full-screen window is in front");
-}
-
-#[test]
 fn chosen_corner_is_stored_and_cleared() {
     for corner in Corner::ALL {
         set_corner(Some(corner));

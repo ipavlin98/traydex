@@ -128,6 +128,8 @@ fn typos_are_ignored_unless_enabled() {
     assert!(!ranges.is_empty());
     assert_on_boundaries("hello", &ranges);
     assert_eq!(ranges[0].start, 0);
+    assert_eq!(Query::parse("report").expect("query").find("report", Some("report"), Grade::Typo), Some(vec![0..6]));
+    assert_eq!(Query::parse("report zzzz").expect("query").find("report", Some("body"), Grade::Typo), None);
 }
 
 #[test]
@@ -166,12 +168,6 @@ fn fuzzy_ranges_stay_on_character_boundaries() {
     let ranges = fuzzy("документацыя", title).expect("match");
     assert_on_boundaries(title, &ranges);
     assert_eq!(ranges[0].start, 0);
-}
-
-#[test]
-fn fuzzy_title_match_and_mixed_terms() {
-    assert_eq!(Query::parse("report").expect("query").find("report", Some("report"), Grade::Typo), Some(vec![0..6]));
-    assert_eq!(Query::parse("report zzzz").expect("query").find("report", Some("body"), Grade::Typo), None);
 }
 
 #[test]

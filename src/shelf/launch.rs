@@ -1,4 +1,4 @@
-use super::{Filter, Screen, Shelf, Target};
+use super::{Filter, Shelf, Target};
 use crate::actions::TileId;
 use crate::i18n::tr;
 use crate::store::{ItemId, Payload, TileInput};
@@ -41,15 +41,9 @@ impl Shelf {
         let target = if on_menu {
             None
         } else {
-            match self.dropped_target() {
+            match self.session.pointer().and_then(|p| self.regions.drop_target(p, moving)) {
                 Some(Target::Tile(tile)) if !self.refuses(tile) => Some(Target::Tile(tile)),
                 Some(Target::Shelf) if moving => Some(Target::Shelf),
-                None if moving
-                    && self.regions.zone().is_none()
-                    && self.session.pointer_position().is_some_and(|p| self.regions.in_drop_area(p)) =>
-                {
-                    Some(Target::Shelf)
-                }
                 Some(Target::Cancel) => {
                     log::debug!("Shelf drag dropped onto the cancel tile");
                     None
@@ -74,13 +68,9 @@ impl Shelf {
                 let keys: HashSet<ItemId> = grab.items.into_iter().map(|item| item.id).collect();
                 let workspace = self.store.workspace();
                 if self.store.move_items_to(&keys, workspace) {
-                    self.clear_search(cx);
                     let filter =
                         if only_notes && self.store.settings().separate_notes { Filter::Notes } else { Filter::All };
-                    self.tabs.pick(filter);
-                    self.reveal_tab();
-                    self.navigate(Screen::Shelf, cx);
-                    self.items_changed(cx);
+                    self.show_added(filter, cx);
                 }
             }
             Some(Target::Cancel) | None => {}

@@ -65,10 +65,9 @@ impl Shelf {
         self.saving.clear_waiters();
         self.hover.clear();
         self.session.release();
-        self.session.clear_workspace_dwell();
+        self.session.dwell_mut().clear();
         self.confirming = None;
         self.menu = Default::default();
-        self.themes.close();
         self.animations.update(cx, |animations, cx| animations.clear(cx));
         self.stop_recording(cx);
         self.schedule_scans(cx);

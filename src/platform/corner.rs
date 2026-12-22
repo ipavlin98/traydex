@@ -116,16 +116,6 @@ fn decide(
     true
 }
 
-fn reveals_drag(
-    distance: i32,
-    zone: i32,
-    dragging: impl FnOnce() -> bool,
-    outer: impl FnOnce() -> bool,
-    covered: impl FnOnce() -> bool,
-) -> bool {
-    distance < zone && dragging() && outer() && !covered()
-}
-
 fn off_desktop(point: POINT) -> bool {
     unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONULL) }.is_invalid()
 }
@@ -168,7 +158,10 @@ pub(super) fn feed(point: POINT) {
     let dpi = unsafe { GetDpiForSystem() }.max(96) as i32;
     let covered = || !window::visible() && fullscreen(monitor, screen);
     if DRAG_REVEAL.load(Ordering::Relaxed)
-        && reveals_drag(distance(point, tip), DRAG_ZONE * dpi / 96, drag::unseen, || outer(tip, outward), covered)
+        && distance(point, tip) < DRAG_ZONE * dpi / 96
+        && drag::unseen()
+        && outer(tip, outward)
+        && !covered()
     {
         log::debug!("A drag entered the hot corner area");
         drag::mark_seen();

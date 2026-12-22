@@ -45,7 +45,7 @@ impl Shelf {
     }
 
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.menu.close() || self.themes.close() || self.confirming.take().is_some() {
+        if self.menu.close() || self.confirming.take().is_some() {
             return cx.notify();
         }
         match self.page() {
@@ -132,9 +132,7 @@ impl Shelf {
         }
         if self.note_find_focused(window, cx) {
             if find {
-                if let Some(input) = self.note().and_then(|note| note.find.as_ref()).map(|f| f.input.clone()) {
-                    input.update(cx, |input, cx| input.select_all(cx));
-                }
+                self.open_note_find(window, cx);
                 cx.stop_propagation();
             } else if key == "escape" {
                 self.close_note_find(window, cx);

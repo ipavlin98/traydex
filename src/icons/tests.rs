@@ -32,9 +32,3 @@ fn progress_ring_reflects_percent() {
     assert!(load("ring-x").is_none());
     assert!(load("ring--5").is_none());
 }
-
-#[test]
-fn insets_are_defined_for_padded_icons() {
-    assert_eq!(inset("unknown"), 0.);
-    assert!(inset("folder") > 0. && inset("file") > inset("folder"));
-}

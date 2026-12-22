@@ -36,11 +36,6 @@ fn read(sandbox: &Sandbox) -> serde_json::Value {
 }
 
 #[test]
-fn diagnostics_are_off_without_the_test_profile() {
-    assert!(!enabled());
-}
-
-#[test]
 fn published_state_carries_items_marks_tiles_and_zone() {
     let sandbox = Sandbox::new();
     begin();

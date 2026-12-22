@@ -59,41 +59,50 @@ unsafe fn take(text: PWSTR) -> Option<String> {
     value
 }
 
-pub fn pick(title: &str, picker: PathPicker) -> anyhow::Result<Option<PathBuf>> {
+unsafe fn open_dialog(
+    title: &str,
+    options: FILEOPENDIALOGOPTIONS,
+    setup: impl FnOnce(&IFileOpenDialog) -> windows::core::Result<()>,
+) -> anyhow::Result<Option<IFileOpenDialog>> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        let mut options = FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
-        match picker {
-            PathPicker::Folder => options |= FOS_PICKFOLDERS,
-            PathPicker::File => options |= FOS_FILEMUSTEXIST,
-            PathPicker::Program => {
+        setup(&dialog)?;
+        dialog.SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | options)?;
+        dialog.SetTitle(&HSTRING::from(title))?;
+        Ok(dialog.Show(Some(panel())).is_ok().then_some(dialog))
+    }
+}
+
+pub fn pick(title: &str, picker: PathPicker) -> anyhow::Result<Option<PathBuf>> {
+    let options = match picker {
+        PathPicker::Folder => FOS_PICKFOLDERS,
+        PathPicker::File => FOS_FILEMUSTEXIST,
+        PathPicker::Program => FILEOPENDIALOGOPTIONS(0),
+    };
+    let Some(dialog) = (unsafe {
+        open_dialog(title, options, |dialog| {
+            if picker == PathPicker::Program {
                 let name = HSTRING::from(tr().programs_filter);
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
                     pszName: PCWSTR(name.as_ptr()),
                     pszSpec: w!("*.exe;*.bat;*.cmd;*.ps1"),
                 }])?;
             }
-        }
-        dialog.SetOptions(options)?;
-        dialog.SetTitle(&HSTRING::from(title))?;
-        if dialog.Show(Some(panel())).is_err() {
-            return Ok(None);
-        }
-        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        Ok(take(name).map(PathBuf::from))
-    }
+            Ok(())
+        })
+    })?
+    else {
+        return Ok(None);
+    };
+    let name = unsafe { dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)? };
+    Ok(unsafe { take(name) }.map(PathBuf::from))
 }
 
 pub fn pick_files(title: &str) -> anyhow::Result<Vec<PathBuf>> {
+    let Some(dialog) = (unsafe { open_dialog(title, FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT, |_| Ok(())) })? else {
+        return Ok(Vec::new());
+    };
     unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetOptions(
-            FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR | FOS_ALLOWMULTISELECT,
-        )?;
-        dialog.SetTitle(&HSTRING::from(title))?;
-        if dialog.Show(Some(panel())).is_err() {
-            return Ok(Vec::new());
-        }
         let results = dialog.GetResults()?;
         let mut paths = Vec::new();
         for index in 0..results.GetCount()? {
@@ -213,45 +222,43 @@ fn restore_recycled(data_path: &Path, info_path: &Path, original: &Path) -> std:
     Ok(())
 }
 
-pub fn unrecycle(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
-    let fold = |path: &Path| path.to_string_lossy().to_lowercase();
-    let wanted: HashMap<String, &PathBuf> = paths.iter().map(|path| (fold(path), path)).collect();
-    if wanted.is_empty() {
-        return Ok(Vec::new());
-    }
+type RecycledEntry = (u64, PathBuf, PathBuf, PathBuf, IShellItem);
+
+fn scan_recycle_bin(
+    wanted: &std::collections::HashSet<String>,
+    fold: impl Fn(&Path) -> String,
+) -> anyhow::Result<HashMap<String, RecycledEntry>> {
     let bin: IShellItem = unsafe { SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) }?;
     let entries: IEnumShellItems = unsafe { bin.BindToHandler(None, &BHID_EnumItems) }?;
-    let mut matches: HashMap<String, (u64, PathBuf, PathBuf, PathBuf, IShellItem)> = HashMap::new();
+    let mut matches: HashMap<String, RecycledEntry> = HashMap::new();
     loop {
         let mut batch: [Option<IShellItem>; 1] = [None];
         let mut fetched = 0u32;
         if unsafe { entries.Next(&mut batch, Some(&mut fetched)) }.is_err() || fetched == 0 {
             break;
         }
-        let [Some(item)] = batch else {
-            continue;
-        };
-        let Ok(raw_path) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else {
-            continue;
-        };
-        let Some(data_path) = (unsafe { take(raw_path) }).map(PathBuf::from) else {
-            continue;
-        };
-        let Some(info_path) = recycle_info_path(&data_path) else {
-            continue;
-        };
+        let [Some(item)] = batch else { continue };
+        let Ok(raw_path) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else { continue };
+        let Some(data_path) = (unsafe { take(raw_path) }).map(PathBuf::from) else { continue };
+        let Some(info_path) = recycle_info_path(&data_path) else { continue };
         let Some((deleted, original)) = fs::read(&info_path).ok().and_then(|b| parse_recycle_info(&b)) else {
             continue;
         };
         let key = fold(&original);
-        if !wanted.contains_key(&key) {
-            continue;
-        }
-        let replace = matches.get(&key).is_none_or(|(prev, ..)| deleted >= *prev);
-        if replace {
+        if wanted.contains(&key) && matches.get(&key).is_none_or(|(prev, ..)| deleted >= *prev) {
             matches.insert(key, (deleted, data_path, info_path, original, item));
         }
     }
+    Ok(matches)
+}
+
+pub fn unrecycle(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
+    let fold = |path: &Path| path.to_string_lossy().to_lowercase();
+    let wanted: std::collections::HashSet<String> = paths.iter().map(|path| fold(path)).collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut matches = scan_recycle_bin(&wanted, fold)?;
     let mut restored = Vec::new();
     let mut last_error: Option<anyhow::Error> = None;
     for path in paths {
@@ -264,13 +271,6 @@ pub fn unrecycle(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
         };
         if path.exists() {
             log::warn!("Cannot restore {} from the Recycle Bin: destination already exists", path.display());
-            continue;
-        }
-        if let Some(parent) = original.parent()
-            && let Err(error) = fs::create_dir_all(parent)
-        {
-            log::warn!("Couldn't recreate folder for {}: {error}", original.display());
-            last_error = Some(error.into());
             continue;
         }
         match restore_recycled(&data_path, &info_path, &original) {
