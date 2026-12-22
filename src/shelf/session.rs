@@ -1,6 +1,7 @@
 use super::{Screen, Shelf, Target};
 use crate::actions::TileId;
 use crate::design;
+use crate::letter::Letter;
 use crate::store::{Item, WorkspaceId};
 use crate::system::{Caption, Offer};
 use gpui::*;
@@ -66,6 +67,7 @@ impl WorkspaceDwell {
 pub(super) struct Grab {
     pub(super) items: Vec<Item>,
     pub(super) export: Vec<Item>,
+    pub(super) letter: Option<Letter>,
 }
 
 #[derive(Default)]
@@ -116,11 +118,11 @@ impl Session {
     }
 
     pub(super) fn press(&mut self, items: Vec<Item>, at: Point<Pixels>) {
-        self.pressed = Some((Grab { export: items.clone(), items }, at));
+        self.pressed = Some((Grab { export: items.clone(), items, letter: None }, at));
     }
 
-    pub(super) fn press_with_export(&mut self, items: Vec<Item>, export: Vec<Item>, at: Point<Pixels>) {
-        self.pressed = Some((Grab { items, export }, at));
+    pub(super) fn press_grab(&mut self, grab: Grab, at: Point<Pixels>) {
+        self.pressed = Some((grab, at));
     }
 
     pub(super) fn release(&mut self) {

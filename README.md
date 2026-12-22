@@ -112,7 +112,7 @@ Only tiles with custom settings or saved credentials appear in the recovery list
 
 <img src="docs/media/dragout.webp" alt="Dragging several cards out of Traydex into a folder" width="100%">
 
-Select several cards and drag them into a folder or an app. *Drag everything* moves the whole shelf at once.<br><br>
+Select several cards and drag them into a folder or an app. *Drag everything* moves the whole shelf at once. Hold `Ctrl` while dropping to take the cards off the shelf, or make that the default in Settings.<br><br>
 
 </td>
 <td width="50%" valign="top">
@@ -134,7 +134,7 @@ moves it.<br><br>
 
 <img src="docs/media/notes.webp" alt="Creating a note and finding it with search" width="100%">
 
-`Ctrl+N` creates a note that saves as you type, supports lists, clickable `[ ]` checkboxes, `Ctrl+click` URLs, `Ctrl+F` search, and right-click Windows spellcheck suggestions. Attach files with the paperclip button, drag-and-drop, `Ctrl+V`, or `\` (`@`): hover a link to peek, click to open it, or drag all attachments out at once from the bottom strip; cards linked in notes stay safe when clearing the shelf. `/` or `Ctrl+F` searches the shelf, tolerating typos and text typed in the wrong keyboard
+`Ctrl+N` creates a note that saves as you type, supports lists, clickable `[ ]` checkboxes, `Ctrl+click` URLs, `Ctrl+F` search, and right-click Windows spellcheck suggestions. Attach files with the paperclip button, drag-and-drop, `Ctrl+V`, or `\` (`@`): hover a link to peek, click to open it, or drag all attachments out at once from the bottom strip; cards linked in notes stay safe when clearing the shelf. Copy a note or drag it into an app, and its text and files arrive together; a setting keeps files added to notes off the shelf. `/` or `Ctrl+F` searches the shelf, tolerating typos and text typed in the wrong keyboard
 layout.<br><br>
 
 </td>
@@ -218,6 +218,7 @@ remove yourself doesn't come back.
 | Pin to the top | `P` |
 | List / grid | `Ctrl+G` |
 | Hide the shelf and keep dragging | Right-click while dragging |
+| Take a card off the shelf as you drop it into an app | Hold `Ctrl` while dropping |
 | Hide | `Esc` |
 
 Explorer's context menu also gets a *Send to Traydex shelf* item (on Windows 11, under *Show more options*).

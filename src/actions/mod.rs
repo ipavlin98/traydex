@@ -29,7 +29,7 @@ pub use rename::{Batch, Rule, apply as rename_all};
 pub use tiles::{MAX_TILES, Tile, TileId, Tiles};
 pub use tools::{Presence, Tool};
 pub use unpack::{Unlocked, unlock};
-pub use upload::{curl_exe, curl_failure};
+pub use upload::{base64, curl_exe, curl_failure, mime};
 pub use ytdlp::{Extra, Fetch, HEIGHTS, Media, Mode, Quality, download_media};
 
 use self::compress::compress;

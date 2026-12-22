@@ -11,6 +11,7 @@ mod workspaces;
 
 pub use files::{is_archive, is_image, restore_note, save_virtual, set_aside, vacant};
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
+pub use items::Origin;
 pub use settings::{
     Brand, Corner, DEFAULT_SIZE, Lock, MIN_SIZE, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput,
     TileOutput,
@@ -86,6 +87,8 @@ pub struct Item {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<u64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) attached: bool,
     #[serde(skip)]
     pub(crate) ephemeral: bool,
 }
@@ -106,13 +109,27 @@ struct StoredItem {
     pinned: bool,
     #[serde(default)]
     updated: Option<u64>,
+    #[serde(default)]
+    attached: bool,
 }
 
 impl From<StoredItem> for Item {
     fn from(stored: StoredItem) -> Self {
-        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned, updated } = stored;
-        let mut item =
-            Item { id, workspace, kind, title, path, text, managed, named: false, pinned, updated, ephemeral: false };
+        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned, updated, attached } = stored;
+        let mut item = Item {
+            id,
+            workspace,
+            kind,
+            title,
+            path,
+            text,
+            managed,
+            named: false,
+            pinned,
+            updated,
+            attached,
+            ephemeral: false,
+        };
         if item.editable() {
             let text = item.text.as_deref().unwrap_or_default();
             let auto = title_of(text);
@@ -203,6 +220,7 @@ impl Item {
             named: false,
             pinned: false,
             updated: None,
+            attached: false,
             ephemeral: false,
         }
     }

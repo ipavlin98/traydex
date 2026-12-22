@@ -115,7 +115,13 @@ check failed; automatic checks only write failures to the log. The version itsel
   right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
   and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
-  has attached files carries both the note and its attached files together. Files from disk open read-only.
+  has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
+  attached files without the `.txt`, and a moment later Traydex pastes the note's text into it with `Ctrl+V`, into
+  the field that has the focus there. The clipboard is only borrowed for that: everything on it is saved first and put
+  back once the app has read the text, the text stays out of the clipboard history (`Win+V`), and anything you copy
+  meanwhile wins. The text isn't pasted when the clipboard can't be saved in full (files copied from a mail app or a
+  remote desktop), when another window comes to the front, when a key stays held, or into Explorer, file dialogs and
+  consoles, where pasted lines could run as commands. Files from disk open read-only.
 - Mentions in notes: `\` (the key above `Enter`, unshifted in both English and Russian layouts) or `@` at the start of
   a word (not inside an address like `ivan@mail.ru` or a path like `C:\Users`) opens a list under it of every file,
   picture, folder, link and text on the shelf (notes aren't offered), newest first, then filtered by what you type
@@ -124,8 +130,10 @@ check failed; automatic checks only write failures to the log. The version itsel
   click inserts, `Esc` closes the list and keeps the text; the same trigger doesn't ask again. A mention is a chip
   with the card's icon and current title (renaming the card renames the chip) that moves and selects as one character;
   `Backspace` right after it turns it back into `\` and opens the list again, a second `Backspace` removes the `\`,
-  and `Ctrl+Z` brings the chip back. Hovering it for a moment shows a card: the picture, a file's thumbnail or the
-  start of a note, with its size and place. A click opens the card's preview with a back arrow in the header; `Esc` or
+  and `Ctrl+Z` brings the chip back. Hovering it for a moment shows a card: a
+  picture; the first items of a folder or archive (an archive's only folder is opened); the first lines of a text or
+  text file; a file's thumbnail when Windows has one. The line under it gives the type and size, or the number of
+  items, and the full name when the chip cuts it. A short text the chip already shows in full gets no card. A click opens the card's preview with a back arrow in the header; `Esc` or
   the arrow returns to the note with the caret where it was, the cross goes to the shelf. `Ctrl`+click closes the note
   and shows the card on the shelf, selected. Dragging a chip out works like dragging its card. `Ctrl+V` of files or a
   screenshot and dropping files on an open note put them on the shelf and mentions to them at the caret; text is
@@ -137,8 +145,18 @@ check failed; automatic checks only write failures to the log. The version itsel
   Bin brings it back. The preview of a card mentioned in notes shows the newest such note at the right of its bottom
   bar (the tooltip lists all of them); with several notes the wheel over it switches to the next or previous one at
   once, with its position next to it, and a click opens the note shown at the mention. In the stored text a mention is
-  `@[title](traydex:id)`; the title, search, copying and dragging a note out show it as `@title`, and copying inside
-  notes keeps mentions.
+  `@[title](traydex:id)`; the title, search and the `.txt` file dragged into Explorer show it as `@title`. Copying a note, or a part of it,
+  gives clean text: a screenshot leaves no trace, a file, a folder or a picture with a file name of its own reads as
+  that name, a link or a text card is replaced by its content. Editors with formatting (mail, documents) get the
+  pictures too, right where they stand in the text. Copying a note, or a part of it, that consists of attachments alone
+  copies the files themselves. Pasting into another note keeps the mentions.
+- *Keep attachments in notes* (Settings, off by default): files, folders and pictures added straight to a note (dropped,
+  pasted, attached with the button or dropped on the *To note* tile) don't appear on the shelf, in its tabs, search,
+  counts or *Drag everything*, and aren't offered to other notes. A card that was on the shelf before a note mentioned it
+  stays there with its note icon, and adding a hidden file to the shelf puts it there as usual. Such attachments belong
+  to their notes: removing the last note that mentions one removes it too (`Ctrl+Z` brings both back), and one erased
+  from the text goes when the note is closed. The setting also covers attachments added while it was off; turning it off
+  shows them all on the shelf.
 - The *Send to Traydex shelf* item in the Explorer context menu for files and folders puts the selection straight
   on the shelf. On by default, can be turned off in Settings. On Windows 11 it's under *Show more options*.
 - Watched folders: *Add* in the *Folders* section at the top of the *Actions* page picks a folder, and everything at
@@ -212,6 +230,7 @@ while keeping pins and note links.
 | Flip through previews | `←`/`→`, the buttons in the preview header, or `↑`/`↓` on non-scrollable previews; `↑`/`↓`, `PageUp`/`PageDown`, `Home` and `End` scroll text, folder and archive previews |
 | Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown |
 | Drag a card out | Hold the left button and move the mouse |
+| Drag a card out and take it off the shelf | Hold `Ctrl` while releasing the button over another app. With *Remove cards dragged out* (Settings, off by default) cards leave without `Ctrl`, and `Ctrl` keeps them. Pinned cards, notes and cards mentioned in notes always stay, and so does everything dropped on Traydex itself or refused by the other app. `Ctrl+Z` brings the cards back. Files kept only in Traydex are deleted (or go to the Recycle Bin) ten minutes later or on quitting, so the other app has time to read them |
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
 | Create a note | The plus button, `Ctrl+N`, or the *Ctrl N new note* button on an empty shelf and an empty *Notes* tab |
 | Rename a note or a link | Click the title in the preview or press `F2` and edit; `Enter`, `Esc` or `Tab` go back to the text. An empty title brings back the automatic one |

@@ -5,16 +5,38 @@ use anyhow::Result;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Shelf,
+    Note,
+}
+
 impl Store {
     pub fn add_paths(&mut self, paths: Vec<PathBuf>) -> usize {
         self.add_paths_to(self.workspace(), paths)
     }
 
     pub fn add_paths_to(&mut self, workspace: WorkspaceId, paths: Vec<PathBuf>) -> usize {
+        self.insert_paths(workspace, paths, Origin::Shelf)
+    }
+
+    pub fn attach_paths(&mut self, paths: Vec<PathBuf>) -> usize {
+        self.insert_paths(self.workspace(), paths, Origin::Note)
+    }
+
+    fn insert_paths(&mut self, workspace: WorkspaceId, paths: Vec<PathBuf>, origin: Origin) -> usize {
         let front = self.front(workspace, false);
         let mut count = 0;
         for path in paths {
-            if !path.exists() || self.items_in(workspace).iter().any(|i| i.path == path) {
+            if !path.exists() {
+                continue;
+            }
+            if let Some(at) = self.items.iter().position(|item| item.workspace == workspace && item.path == path) {
+                if origin == Origin::Shelf && self.items.get(at).is_some_and(|item| item.attached) {
+                    let item = Item { attached: false, ..self.items.remove(at) };
+                    self.items.insert(front + count, item);
+                    count += 1;
+                }
                 continue;
             }
             let kind = if path.is_dir() {
@@ -26,7 +48,8 @@ impl Store {
             };
             let title = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
             let managed = self.storage.owned(&path);
-            let item = Item { managed, ..Item::new(workspace, kind, title, path) };
+            let attached = origin == Origin::Note;
+            let item = Item { managed, attached, ..Item::new(workspace, kind, title, path) };
             self.items.insert(front + count, item);
             count += 1;
         }
@@ -115,8 +138,9 @@ impl Store {
         true
     }
 
-    pub fn add_image(&mut self, workspace: WorkspaceId, path: PathBuf, title: String) -> usize {
-        let item = Item { managed: true, ..Item::new(workspace, Kind::Image, title, path) };
+    pub fn add_image(&mut self, workspace: WorkspaceId, path: PathBuf, title: String, origin: Origin) -> usize {
+        let attached = origin == Origin::Note;
+        let item = Item { managed: true, attached, ..Item::new(workspace, Kind::Image, title, path) };
         self.items.insert(self.front(workspace, false), item);
         self.touch(Unsaved::Now);
         1
@@ -133,6 +157,7 @@ impl Store {
         }
         for item in &mut moved {
             item.pinned = pinned;
+            item.attached = false;
         }
         let at = self.front(workspace, pinned);
         self.items.splice(at..at, moved);
@@ -157,16 +182,48 @@ impl Store {
         self.touch(Unsaved::Now);
     }
 
-    pub fn adopt(&mut self, scratch: Scratch) -> usize {
+    pub fn adopt(&mut self, scratch: Scratch, origin: Origin) -> usize {
         let paths = scratch.keep();
-        let count = self.add_paths(paths.clone());
+        let count = self.insert_paths(self.workspace(), paths.clone(), origin);
         for path in paths.iter().filter(|path| !self.items.iter().any(|i| i.path == **path)) {
             self.storage.release(path);
         }
         count
     }
 
+    pub fn holds(&self, id: &ItemId) -> bool {
+        self.items.iter().any(|item| item.id == *id)
+    }
+
+    pub fn loose_attachments(&self, without: &HashSet<ItemId>) -> HashSet<ItemId> {
+        let cited: HashSet<ItemId> = self
+            .items
+            .iter()
+            .filter(|item| item.note() && !without.contains(&item.id))
+            .flat_map(Item::attachment_ids)
+            .collect();
+        let loose = self.items.iter().filter(|item| item.attached && !cited.contains(&item.id));
+        loose.map(|item| item.id.clone()).collect()
+    }
+
+    pub fn put_on_shelf(&mut self, keys: &HashSet<ItemId>) {
+        let mut changed = false;
+        for item in self.items.iter_mut().filter(|item| item.attached && keys.contains(&item.id)) {
+            item.attached = false;
+            changed = true;
+        }
+        if changed {
+            self.touch(Unsaved::Now);
+        }
+    }
+
     pub fn remove(&mut self, keys: &HashSet<ItemId>) -> Vec<(usize, Item)> {
+        let gone = self.take(keys);
+        self.forget(gone.iter().map(|(_, item)| item.clone()).collect());
+        gone
+    }
+
+    pub fn take(&mut self, keys: &HashSet<ItemId>) -> Vec<(usize, Item)> {
         let mut gone = Vec::new();
         let mut kept = Vec::with_capacity(self.items.len());
         let mut group = None;
@@ -188,13 +245,12 @@ impl Store {
         if !gone.is_empty() {
             self.touch(Unsaved::Now);
         }
-        self.forget(gone.iter().map(|(_, item)| item.clone()).collect());
         gone
     }
 
     pub fn restore_items(&mut self, mut entries: Vec<(usize, Item)>) -> usize {
         entries.sort_by_key(|(slot, item)| (item.workspace, !item.pinned, *slot));
-        let mut count = 0;
+        let mut restored = HashSet::new();
         for (slot, mut item) in entries {
             if !self.workspaces().iter().any(|workspace| workspace.id() == item.workspace) {
                 continue;
@@ -216,16 +272,21 @@ impl Store {
             let start = self.front(item.workspace, item.pinned);
             let end = self.group_end(item.workspace, item.pinned);
             let at = (start + slot).min(end);
+            restored.insert(item.id.clone());
             self.items.insert(at, item);
-            count += 1;
         }
-        if count > 0 {
+        if !restored.is_empty() {
+            let loose = self.loose_attachments(&HashSet::new());
+            self.put_on_shelf(&restored.intersection(&loose).cloned().collect());
             self.touch(Unsaved::Now);
         }
-        count
+        restored.len()
     }
 
-    fn forget(&mut self, gone: Vec<Item>) {
+    pub fn forget(&mut self, gone: Vec<Item>) {
+        if gone.iter().any(|item| item.managed) {
+            self.touch(Unsaved::Now);
+        }
         for item in gone.into_iter().filter(|item| item.managed) {
             let Some(slot) = self.storage.slot(&item.path) else {
                 continue;

@@ -4,8 +4,10 @@ use crate::store::{Item, ItemId, WorkspaceId};
 use gpui::*;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
+use std::time::Duration;
 
 const UNDO_LIMIT: usize = 20;
+const HAND_OVER_TIME: Duration = Duration::from_secs(600);
 
 struct RemovedBatch {
     workspace: WorkspaceId,
@@ -17,6 +19,7 @@ pub(super) struct Deleted {
     batches: Vec<RemovedBatch>,
     pending: VecDeque<RemovedBatch>,
     restoring: bool,
+    handed_over: Vec<Item>,
 }
 
 impl Deleted {
@@ -50,6 +53,14 @@ impl Deleted {
         self.batches.clear();
         self.pending.clear();
         self.restoring = false;
+        self.handed_over.clear();
+    }
+
+    fn drop_entries(&mut self, keys: &HashSet<ItemId>) {
+        for batch in &mut self.batches {
+            batch.entries.retain(|(_, item)| !keys.contains(&item.id));
+        }
+        self.batches.retain(|batch| !batch.entries.is_empty());
     }
 }
 
@@ -59,6 +70,53 @@ impl Shelf {
         let restorable: Vec<_> =
             removed.into_iter().filter(|(_, item)| !item.managed || item.text.is_some() || recycle).collect();
         self.deleted.push(self.store.workspace(), restorable);
+    }
+
+    pub(super) fn movable(&self, items: &[Item]) -> HashSet<ItemId> {
+        items
+            .iter()
+            .filter(|item| !item.pinned && !item.note() && self.store.item(&item.id).is_some())
+            .filter(|item| self.catalog.citing(&item.id).is_empty())
+            .map(|item| item.id.clone())
+            .collect()
+    }
+
+    pub(super) fn hand_over(&mut self, keys: HashSet<ItemId>, cx: &mut Context<Self>) {
+        let taken = self.store.take(&keys);
+        if taken.is_empty() {
+            return;
+        }
+        log::debug!("{} card(s) left the shelf after dragging", taken.len());
+        self.deleted.handed_over.extend(taken.iter().map(|(_, item)| item.clone()).filter(|item| item.managed));
+        self.deleted.push(self.store.workspace(), taken);
+        self.selection.retain(|key| !keys.contains(key));
+        self.items_changed(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HAND_OVER_TIME).await;
+            let _ = this.update(cx, |shelf, cx| {
+                shelf.guarded(cx, |shelf, cx| {
+                    if shelf.forget_handed_over(|item| keys.contains(&item.id)) {
+                        shelf.commit(cx);
+                    }
+                })
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn forget_handed_over(&mut self, due: impl Fn(&Item) -> bool) -> bool {
+        let (due, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deleted.handed_over).into_iter().partition(due);
+        self.deleted.handed_over = kept;
+        let gone: Vec<Item> = due.into_iter().filter(|item| !self.store.holds(&item.id)).collect();
+        if gone.is_empty() {
+            return false;
+        }
+        if !self.store.settings().recycle {
+            let lost = gone.iter().filter(|item| item.text.is_none()).map(|item| item.id.clone()).collect();
+            self.deleted.drop_entries(&lost);
+        }
+        self.store.forget(gone);
+        true
     }
 
     pub fn undo_remove(&mut self, cx: &mut Context<Self>) {

@@ -1,15 +1,18 @@
-use super::notes::Picker;
+use super::notes::{NotePeek, Picker};
 use super::preview::Back;
+use super::session::Grab;
 use super::{Filter, Hovered, Screen, Shelf};
 use crate::i18n::tr;
+use crate::preview::{self, Loaded};
 use crate::search::{Grade, Query};
-use crate::store::{Item, ItemId, Payload};
-use crate::textarea::{AreaEvent, Chip, Peek};
+use crate::store::{Item, ItemId, Origin, Payload, mention};
+use crate::textarea::{AreaEvent, Chip, CopiedNote, Peek, label_fits};
 use gpui::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+const COPY_SELECTION: &str = "note-selection";
 const PEEK_DELAY: Duration = Duration::from_millis(350);
 
 impl Shelf {
@@ -22,18 +25,8 @@ impl Shelf {
             AreaEvent::Hover(peek) => self.peek(peek.clone(), cx),
             AreaEvent::Open { id, reveal } => self.open_attachment(id, *reveal, window, cx),
             AreaEvent::Press { id, position } => self.press_attachment(id, *position),
-            AreaEvent::PressSelection { text, ids, only_chips, position } => {
-                let items = if *only_chips {
-                    ids.iter().filter_map(|id| self.existing_item(id)).collect()
-                } else if !text.is_empty() {
-                    vec![Item::snippet(self.store.storage(), text.clone())]
-                } else {
-                    Vec::new()
-                };
-                if !items.is_empty() {
-                    self.session.press(items, *position);
-                }
-            }
+            AreaEvent::Copy(stored) => self.copy_letter(self.letter(stored.clone()), COPY_SELECTION, cx),
+            AreaEvent::PressSelection { stored, position } => self.press_selection(stored.clone(), *position),
             AreaEvent::Paste => {
                 let target = self.note_target();
                 self.paste_then(cx, move |shelf, payload, cx| shelf.attach_to(target, payload, cx));
@@ -67,7 +60,8 @@ impl Shelf {
 
     fn mention_hits(&self, query: &str) -> Vec<ItemId> {
         let current = self.previewed();
-        let candidates = self.store.items().iter().filter(|item| !item.note() && current.as_ref() != Some(&item.id));
+        let offered = |item: &&Item| !item.note() && !self.private(item) && current.as_ref() != Some(&item.id);
+        let candidates = self.store.items().iter().filter(offered);
         let Some(query) = Query::parse(query) else {
             return candidates.map(|item| item.id.clone()).collect();
         };
@@ -142,29 +136,50 @@ impl Shelf {
         let Some(note) = self.note_mut() else {
             return;
         };
-        note.peeking = None;
-        let Some(peek) = peek else {
-            if note.peek.take().is_some() {
-                self.sync_animations(cx);
-                cx.notify();
-            }
-            return;
+        let hidden = note.hide_peek(cx);
+        if let Some(peek) = peek {
+            note.peeking = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PEEK_DELAY).await;
+                let _ = this.update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.load_peek(peek, cx)));
+            }));
+        }
+        if hidden {
+            self.sync_animations(cx);
+            cx.notify();
+        }
+    }
+
+    fn load_peek(&mut self, peek: Peek, cx: &mut Context<Self>) {
+        let Some(item) = self.store.item(&peek.id).cloned() else {
+            return self.show_peek(peek, None, cx);
         };
-        note.peek = None;
-        note.peeking = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(PEEK_DELAY).await;
-            let _ = this.update(cx, |shelf, cx| {
-                shelf.guarded(cx, |shelf, cx| {
-                    if let Some(note) = shelf.note_mut() {
-                        note.peek = Some(peek);
-                        shelf.sync_animations(cx);
-                        cx.notify();
-                    }
-                })
-            });
-        }));
-        self.sync_animations(cx);
-        cx.notify();
+        if item.editable() && label_fits(&item.title) && item.shown_text().is_some_and(|text| text.trim() == item.title)
+        {
+            return;
+        }
+        let services = self.services.clone();
+        let loading = self.background_task(
+            cx,
+            move || Ok(preview::glance(&item, &*services)),
+            |shelf, result, cx| {
+                let loaded = result.unwrap_or_else(|error| {
+                    log::warn!("Couldn't load the mention's card: {error:#}");
+                    Loaded::failed()
+                });
+                shelf.show_peek(peek, Some(loaded), cx);
+            },
+        );
+        if let Some(note) = self.note_mut() {
+            note.peeking = Some(loading);
+        }
+    }
+
+    fn show_peek(&mut self, Peek { id, bounds }: Peek, loaded: Option<Loaded>, cx: &mut Context<Self>) {
+        if let Some(note) = self.note_mut() {
+            note.peek = Some(NotePeek { id, bounds, loaded });
+            self.sync_animations(cx);
+            cx.notify();
+        }
     }
 
     fn open_mention(&mut self, id: &ItemId, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,7 +257,7 @@ impl Shelf {
     }
 
     pub fn open_attachment(&mut self, id: &ItemId, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if reveal {
+        if reveal && !self.store.item(id).is_some_and(|item| self.private(item)) {
             self.show_on_shelf(id, cx);
         } else {
             self.open_mention(id, window, cx);
@@ -253,6 +268,16 @@ impl Shelf {
         if let Some(item) = self.existing_item(id) {
             self.session.press(vec![item], position);
         }
+    }
+
+    fn press_selection(&mut self, stored: String, position: Point<Pixels>) {
+        let letter = self.letter(stored);
+        if letter.only_files() {
+            return self.session.press(letter.files(), position);
+        }
+        let items = vec![Item::snippet(self.store.storage(), letter.text())];
+        let export = items.iter().cloned().chain(letter.files()).collect();
+        self.session.press_grab(Grab { items, export, letter: Some(letter) }, position);
     }
 
     pub fn press_all_attachments(&mut self, position: Point<Pixels>) {
@@ -310,13 +335,13 @@ impl Shelf {
             Payload::Paths(paths) => {
                 let paths = self.take_bundles(paths, cx);
                 if !paths.is_empty() {
-                    self.store.add_paths(paths.clone());
+                    self.store.attach_paths(paths.clone());
                     self.mention_paths(target, &paths, cx);
                 }
             }
             Payload::Stored(stored) => {
                 let paths = stored.paths().to_vec();
-                self.store.adopt(stored);
+                self.store.adopt(stored, Origin::Note);
                 self.mention_paths(target, &paths, cx);
             }
             Payload::Text(text) => {
@@ -325,7 +350,9 @@ impl Shelf {
                 }
             }
             Payload::Image(data) => {
-                self.save_image(data, cx, move |shelf, path, cx| shelf.mention_paths(target, &[path], cx))
+                let mention =
+                    move |shelf: &mut Self, path, cx: &mut Context<Self>| shelf.mention_paths(target, &[path], cx);
+                self.save_image(data, Origin::Note, cx, mention)
             }
         }
     }
@@ -341,11 +368,44 @@ impl Shelf {
             .filter_map(|path| self.store.items().iter().find(|item| item.path == *path && !item.note()))
             .map(|item| (item.id.clone(), item.title.clone()))
             .collect();
-        if !picks.is_empty()
-            && let Some(area) = self.live_note_area(target)
-        {
-            area.update(cx, |area, cx| area.insert(&picks, cx));
+        match self.live_note_area(target) {
+            Some(area) if !picks.is_empty() => area.update(cx, |area, cx| area.insert(&picks, cx)),
+            Some(_) => {}
+            None => {
+                let loose = self.store.loose_attachments(&HashSet::new());
+                let left = picks.into_iter().map(|(id, _)| id).filter(|id| loose.contains(id)).collect();
+                self.store.put_on_shelf(&left);
+            }
         }
         self.items_changed(cx);
+    }
+
+    pub(crate) fn private(&self, item: &Item) -> bool {
+        self.store.settings().private_attachments && item.attached
+    }
+
+    pub(super) fn with_attachments(&self, keys: &HashSet<ItemId>) -> HashSet<ItemId> {
+        if !self.store.settings().private_attachments {
+            return keys.clone();
+        }
+        let loose = self.store.loose_attachments(&HashSet::new());
+        let freed = self.store.loose_attachments(keys).into_iter().filter(|id| !loose.contains(id));
+        keys.iter().cloned().chain(freed).collect()
+    }
+
+    pub(super) fn drop_loose_attachments(&mut self, cx: &mut Context<Self>) {
+        if !self.store.settings().private_attachments {
+            return;
+        }
+        let mut loose = self.store.loose_attachments(&HashSet::new());
+        if let Some(copied) = cx.try_global::<CopiedNote>() {
+            for mention in mention::mentions(copied.stored()) {
+                loose.remove(&mention.id);
+            }
+        }
+        if !loose.is_empty() {
+            self.store.remove(&loose);
+            self.items_changed(cx);
+        }
     }
 }

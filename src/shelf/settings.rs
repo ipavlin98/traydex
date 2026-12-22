@@ -4,6 +4,7 @@ use crate::keys::{Command, Scope, Shortcut};
 use crate::store::{self, Preference, Settings};
 use crate::theme::ThemeColors;
 use gpui::*;
+use std::collections::HashSet;
 use std::time::Duration;
 
 const HOVER_TIME: Duration = Duration::from_millis(150);
@@ -132,8 +133,12 @@ impl Shelf {
         if differs(old, &new, |s| s.scale) {
             self.fit(cx);
         }
-        if differs(old, &new, |s| s.separate_notes) {
+        if differs(old, &new, |s| (s.separate_notes, s.private_attachments)) {
             self.selection.reset();
+        }
+        if differs(old, &new, |s| s.private_attachments) && new.private_attachments {
+            let loose = self.store.loose_attachments(&HashSet::new());
+            self.store.put_on_shelf(&loose);
         }
         if differs(old, &new, |s| s.interface_animations) {
             self.apply_motion(cx);

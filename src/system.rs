@@ -1,4 +1,5 @@
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
 use anyhow::Result;
 use image::RgbaImage;
@@ -146,6 +147,15 @@ pub trait Embedded {
     fn place(&self, frame: Frame);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DragEnd {
+    #[default]
+    Stayed,
+    Left {
+        ctrl: bool,
+    },
+}
+
 pub trait Desktop {
     fn layout_char(&self, key: u16) -> Option<char>;
     fn animation_effects(&self) -> bool;
@@ -180,9 +190,9 @@ pub trait Desktop {
 
     fn open(&self, item: &Item);
     fn reveal(&self, item: &Item);
-    fn copy(&self, items: Vec<Item>) -> Result<()>;
+    fn copy(&self, parcel: Parcel) -> Result<()>;
     fn paste(&self, storage: &Storage) -> Result<Payload>;
-    fn drag(&self, items: Vec<Item>) -> Result<()>;
+    fn drag(&self, parcel: Parcel) -> Result<DragEnd>;
     fn flush_clipboard(&self);
     fn embed(
         &self,
@@ -215,6 +225,7 @@ pub trait Services: Send + Sync {
     fn unrecycle(&self, paths: &[PathBuf]) -> Result<Vec<PathBuf>>;
 
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)>;
+    fn cover(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)>;
     fn preview_handler(&self, path: &Path) -> Option<Handler>;
     fn type_name(&self, path: &Path) -> Option<String>;
 

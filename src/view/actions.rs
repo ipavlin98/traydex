@@ -517,15 +517,22 @@ impl Shelf {
             .child(div().flex().flex_col().gap(rem(space::M)).children(list).child(hint))
     }
 
-    pub(super) fn actions_page(&self, t: Theme, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn actions_page(&self, t: Theme, window: &Window, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let query = self.page_query(cx);
         let content = searched(query.as_ref(), self.regions(), self.current_hit(), |finder| {
-            self.actions_content(t, width, finder, cx)
+            self.actions_content(t, window, width, finder, cx)
         });
         self.scroll_area(t, Page::Actions, "actions-page", content)
     }
 
-    fn actions_content(&self, t: Theme, width: f32, finder: Finder, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn actions_content(
+        &self,
+        t: Theme,
+        window: &Window,
+        width: f32,
+        finder: Finder,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let text_width = (width - LIST_CHROME).max(40.);
         let row_width = width - space::PAGE * 2.;
         let lift = subtitle_lift(cx);
@@ -562,7 +569,7 @@ impl Shelf {
         });
         page("actions")
             .gap(rem(space::SECTION))
-            .child(self.folders_section(t, finder, cx))
+            .child(self.folders_section(t, window, width, finder, cx))
             .child(
                 section(t, tr().section_add)
                     .children(limit)

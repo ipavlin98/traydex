@@ -10,7 +10,7 @@ use windows::Win32::{
     System::{
         DataExchange::*,
         Diagnostics::ToolHelp::*,
-        Memory::{GlobalLock, GlobalUnlock},
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
         Ole::{CF_HDROP, CF_UNICODETEXT},
         Registry::*,
         Threading::*,
@@ -285,20 +285,35 @@ pub fn clipboard_text() -> Option<String> {
 }
 
 pub fn clipboard_files() -> Option<Vec<PathBuf>> {
-    with_clipboard(|| unsafe {
-        GetClipboardData(CF_HDROP.0 as u32).ok().map(|handle| {
-            let drop = HDROP(handle.0);
-            let count = DragQueryFileW(drop, u32::MAX, None);
-            (0..count)
-                .map(|index| {
-                    let length = DragQueryFileW(drop, index, None) as usize;
-                    let mut buffer = vec![0u16; length + 1];
-                    DragQueryFileW(drop, index, Some(&mut buffer));
-                    PathBuf::from(OsString::from_wide(&buffer[..length]))
-                })
-                .collect()
+    with_clipboard(|| unsafe { GetClipboardData(CF_HDROP.0 as u32).ok().map(|handle| drop_files(HDROP(handle.0))) })
+}
+
+pub fn drop_files(drop: HDROP) -> Vec<PathBuf> {
+    let count = unsafe { DragQueryFileW(drop, u32::MAX, None) };
+    (0..count)
+        .map(|index| unsafe {
+            let length = DragQueryFileW(drop, index, None) as usize;
+            let mut buffer = vec![0u16; length + 1];
+            DragQueryFileW(drop, index, Some(&mut buffer));
+            PathBuf::from(OsString::from_wide(&buffer[..length]))
         })
+        .collect()
+}
+
+pub fn set_clipboard_text(text: &str) -> bool {
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    with_clipboard(|| unsafe {
+        EmptyClipboard().ok()?;
+        let global = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).ok()?;
+        let pointer = GlobalLock(global) as *mut u16;
+        if pointer.is_null() {
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), pointer, wide.len());
+        let _ = GlobalUnlock(global);
+        SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(global.0))).ok().map(|_| true)
     })
+    .unwrap_or(false)
 }
 
 fn image_path(pid: u32) -> Option<PathBuf> {

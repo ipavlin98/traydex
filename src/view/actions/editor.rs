@@ -330,7 +330,7 @@ impl Shelf {
     ) -> AnyElement {
         let Some((editor, action)) = self.editor().and_then(|editor| Some((editor, self.tiles().get(editor.tile)?)))
         else {
-            return self.actions_page(t, width, cx);
+            return self.actions_page(t, window, width, cx);
         };
         let tile = editor.tile;
         let mut fields: Vec<Div> = editor

@@ -1,7 +1,9 @@
+use super::preview::{MONO, entry_icon};
 use super::*;
-use crate::shelf::{NoteFind, SpellMenu};
+use crate::preview::{Content, Entry, Line, Loaded};
+use crate::shelf::{NoteFind, NotePeek, SpellMenu};
 use crate::store::ItemId;
-use crate::textarea::Peek;
+use crate::textarea::label_fits;
 
 const WIDTH: f32 = 300.;
 const SPELL_WIDTH: f32 = 200.;
@@ -12,9 +14,8 @@ const MENU_PADDING: f32 = radius::LARGE - size::HAIRLINE - radius::SMALL;
 const PICK_BADGE: f32 = glyph::XL;
 const DETAIL_WIDTH: f32 = 96.;
 const PEEK_IMAGE: f32 = 168.;
+const PEEK_ROWS: usize = 6;
 const GAP: f32 = space::XS;
-const SNIPPET_LINES: f32 = 4.;
-const SNIPPET_CHARS: usize = 400;
 const CITE_WIDTH: f32 = 160.;
 const ATTACH_MAX_WIDTH: f32 = 148.;
 
@@ -27,6 +28,64 @@ fn floating(t: Theme, width: f32) -> Div {
         .border_1()
         .border_color(t.border_strong)
         .bg(t.surface)
+}
+
+fn peek_picture(source: ImageSource, natural: Option<Size<f32>>) -> (f32, Div) {
+    let room = size(WIDTH - size::HAIRLINE * 2., PEEK_IMAGE);
+    let fitted = natural.filter(|natural| natural.width > 0. && natural.height > 0.).map_or(room, |natural| {
+        let ratio = (room.width / natural.width).min(room.height / natural.height).min(1.);
+        natural.map(|side| side * ratio)
+    });
+    let height = fitted.height.max(glyph::COVER);
+    let picture = div()
+        .marked("mention-peek-picture")
+        .w(rem(fitted.width))
+        .h(rem(fitted.height))
+        .child(img(source).size_full().object_fit(ObjectFit::Contain));
+    (height, div().h(rem(height)).flex().items_center().justify_center().child(picture))
+}
+
+fn peek_rows() -> Div {
+    div().flex().flex_col().p(rem(space::M))
+}
+
+fn peek_entries(t: Theme, entries: &[Entry]) -> (f32, Div) {
+    let rows = entries.iter().take(PEEK_ROWS).map(|entry| {
+        div()
+            .flex()
+            .items_center()
+            .gap(rem(space::S))
+            .child(icon(entry_icon(entry), t.muted, glyph::S))
+            .child(div().min_w_0().truncate().child(entry.name.clone()))
+    });
+    let count = entries.len().min(PEEK_ROWS) as f32;
+    let height = line::SMALL * count + space::M * (count - 1.) + space::M * 2.;
+    (height, peek_rows().gap(rem(space::M)).children(rows))
+}
+
+fn peek_text(t: Theme, lines: &[Line], mono: bool) -> (f32, Div) {
+    let shown: Vec<_> = lines.iter().filter(|line| !line.text.trim().is_empty()).take(PEEK_ROWS).collect();
+    let clamp = PEEK_ROWS / shown.len().max(1);
+    let text = peek_rows()
+        .text_color(t.text)
+        .when(mono, |d| d.font_family(MONO))
+        .children(shown.into_iter().map(|line| div().line_clamp(clamp).text_ellipsis().child(line.text.clone())));
+    (line::SMALL * PEEK_ROWS as f32 + space::M * 2., text)
+}
+
+fn peek_caption(t: Theme, item: &Item, loaded: &Loaded) -> Option<Div> {
+    match &loaded.content {
+        Content::Missing => return Some(div().text_color(t.danger).child(tr().missing)),
+        Content::Entries(entries) if entries.is_empty() => {
+            return Some(div().text_color(t.muted).child(tr().empty_category));
+        }
+        Content::Failed => return Some(div().text_color(t.muted).child(tr().preview_failed)),
+        _ => {}
+    }
+    let name =
+        (!item.editable() && !label_fits(&item.title)).then(|| div().text_color(t.text).child(item.title.clone()));
+    let detail = (!loaded.detail.is_empty()).then(|| div().truncate().child(loaded.detail.clone()));
+    (name.is_some() || detail.is_some()).then(|| div().text_color(t.muted).children(name).children(detail))
 }
 
 fn place(around: Bounds<Pixels>, height: f32, window: &Window) -> (Point<Pixels>, gpui::Anchor) {
@@ -164,6 +223,8 @@ impl Shelf {
                 let id = attached.id.clone();
                 let press_id = id.clone();
                 let exists = self.catalog().exists(&id);
+                let tip = Tip::plain(attached.title.clone());
+                let tip = if self.private(attached) { tip } else { tip.line(Tip::muted(tr().mention_hint)) };
                 div()
                     .id(SharedString::from(format!("note-attach-{id}")))
                     .marked(format!("note-attach:{id}"))
@@ -184,7 +245,7 @@ impl Shelf {
                     .hover(move |s| s.bg(t.hover).border_color(t.border_strong))
                     .child(icon(attached.icon(), if exists { t.accent_text } else { t.faint }, glyph::XS))
                     .child(div().min_w_0().truncate().child(attached.title.clone()))
-                    .tooltip(hint(t, Tip::plain(attached.title.clone()).line(Tip::muted(tr().mention_hint))))
+                    .tooltip(hint(t, tip))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.safe_listener(move |shelf, event: &MouseDownEvent, _, cx| {
@@ -349,78 +410,45 @@ impl Shelf {
         }
     }
 
-    fn peek_card(&self, t: Theme, peek: &Peek, window: &Window, cx: &App) -> AnyElement {
-        let card = floating(t, WIDTH).id("mention-peek").marked("mention-peek").p(rem(space::M)).gap(rem(space::M));
-        let Some(item) = self.store().item(&peek.id) else {
-            let gone = div().text_size(rem(text::SMALL)).text_color(t.faint).child(tr().mention_gone);
-            return floated(card.child(gone), place(peek.bounds, size::CONTROL, window)).into_any_element();
+    fn peek_card(&self, t: Theme, peek: &NotePeek, window: &Window, cx: &App) -> AnyElement {
+        let item = self.store().item(&peek.id);
+        let body = item.zip(peek.loaded.as_ref()).and_then(|(item, loaded)| self.peek_body(t, item, loaded, cx));
+        let height = body.as_ref().map_or(0., |(height, _)| *height) + size::CONTROL;
+        let caption = match (item, &peek.loaded) {
+            (Some(item), Some(loaded)) => peek_caption(t, item, loaded),
+            _ => Some(div().text_color(t.faint).child(tr().mention_gone)),
         };
-        let exists = self.catalog().exists(&item.id);
-        let detail = match self.catalog().meta(&item.id) {
-            Some(meta) if exists => meta.detail.clone(),
-            _ => tr().missing.to_string(),
-        };
-        let visual = self.peek_visual(t, item, exists, cx);
-        let height = if visual.is_some() { PEEK_IMAGE + space::M } else { 0. } + size::ROW_BADGE + line::SMALL * 2.;
-        let head = div()
-            .flex()
-            .items_center()
-            .gap(rem(space::L))
-            .child(self.mention_badge(t, item, size::ROW_BADGE, cx))
-            .child(
-                subtitled(
-                    subtitle_lift(cx),
-                    div().truncate().text_color(t.text).child(item.title.clone()),
-                    div().truncate().text_color(if exists { t.muted } else { t.danger }).child(detail),
-                )
-                .flex_1()
-                .min_w_0(),
-            );
-        let hint = div()
+        let divided = body.is_some();
+        let card = floating(t, WIDTH)
+            .w_auto()
+            .max_w(rem(WIDTH))
+            .id("mention-peek")
+            .marked("mention-peek")
+            .overflow_hidden()
             .text_size(rem(text::SMALL))
             .line_height(rem(line::SMALL))
-            .text_color(t.faint)
-            .child(tr().mention_hint);
-        let card =
-            card.children(visual).child(head).child(hint).enter("mention-peek-enter", Motion::Drop, self.animated());
+            .children(body.map(|(_, body)| body))
+            .children(caption.map(|caption| {
+                caption
+                    .marked("mention-peek-caption")
+                    .px(rem(space::M))
+                    .py(rem(space::S))
+                    .when(divided, |d| d.border_t_1().border_color(t.border))
+            }))
+            .enter("mention-peek-enter", Motion::Drop, self.animated());
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }
 
-    fn peek_visual(&self, t: Theme, item: &Item, exists: bool, cx: &App) -> Option<AnyElement> {
-        if !exists {
-            return None;
-        }
-        let frame = || {
-            div()
-                .w_full()
-                .h(rem(PEEK_IMAGE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(rem(radius::SMALL))
-                .bg(t.bg)
-        };
-        match item.kind {
-            Kind::Image => self
-                .image_source(&item.path, cx)
-                .map(|source| frame().child(img(source).size_full().object_fit(ObjectFit::Contain)).into_any_element()),
-            Kind::File | Kind::Folder => self
-                .catalog()
-                .thumbnail(&item.path)
-                .map(|image| frame().child(img(image).size_full().object_fit(ObjectFit::Contain)).into_any_element()),
-            Kind::Text | Kind::Note | Kind::Link => {
-                let text: String = item.shown_text().unwrap_or_default().trim().chars().take(SNIPPET_CHARS).collect();
-                (!text.is_empty()).then(|| {
-                    div()
-                        .max_h(rem(line::SMALL * SNIPPET_LINES))
-                        .overflow_hidden()
-                        .text_size(rem(text::SMALL))
-                        .line_height(rem(line::SMALL))
-                        .text_color(t.muted)
-                        .child(text)
-                        .into_any_element()
-                })
+    fn peek_body(&self, t: Theme, item: &Item, loaded: &Loaded, cx: &App) -> Option<(f32, Div)> {
+        match &loaded.content {
+            Content::Image(natural) => Some(peek_picture(self.image_source(&item.path, cx)?, *natural)),
+            Content::Thumbnail(Some(image)) => {
+                let natural = image.size(0).map(|side| side.0 as f32);
+                Some(peek_picture(ImageSource::Render(image.clone()), Some(natural)))
             }
+            Content::Entries(entries) if !entries.is_empty() => Some(peek_entries(t, entries)),
+            Content::Text { lines, mono } if !lines.is_empty() => Some(peek_text(t, lines, *mono)),
+            _ => None,
         }
     }
 

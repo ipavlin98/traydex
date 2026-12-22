@@ -56,6 +56,15 @@ fn missing_note_file_is_restored_from_text() {
 }
 
 #[test]
+fn the_text_file_of_a_note_never_shows_internal_links() {
+    let sandbox = Sandbox::new();
+    let stored = "см. @[отчёт.pdf](traydex:1)";
+    let path = sandbox.file("note.txt", stored);
+    Data::new(vec![item(Kind::Note, "note", path.clone(), Some(stored))]).expect("data");
+    assert_eq!(std::fs::read_to_string(path).expect("note"), "см. @отчёт.pdf");
+}
+
+#[test]
 fn ephemeral_snippet_file_is_only_created_when_hdrop_is_requested() {
     let sandbox = Sandbox::new();
     let storage = sandbox.store().storage().clone();
@@ -171,4 +180,57 @@ fn drop_list_layout_is_wide_and_double_terminated() {
     let expected: Vec<u16> =
         r"C:\a.txt".encode_utf16().chain([0]).chain(r"D:\Ж.txt".encode_utf16()).chain([0, 0]).collect();
     assert_eq!(words, expected);
+}
+
+fn illustrated(sandbox: &Sandbox) -> (Item, Item, Letter) {
+    let shot = item(Kind::Image, "Image 3 × 2", sandbox.file("image-1.png", png(3, 2)), None);
+    let stored = format!("до\n{}\nпосле", store::mention::token(&shot.id, &shot.title));
+    let note = item(Kind::Note, "note", sandbox.file("note.txt", "x"), Some(&stored));
+    let found = shot.clone();
+    (note, shot, Letter::new(stored, move |_| Some(found.clone())))
+}
+
+#[test]
+fn a_dragged_note_gives_explorer_its_text_file_and_other_apps_only_attachments() {
+    let sandbox = Sandbox::new();
+    let (note, shot, letter) = illustrated(&sandbox);
+    let data = Data::new(Parcel { items: vec![note.clone(), shot.clone()], letter: Some(letter) }).expect("data");
+    let paths = |shell| data.files(shell).into_iter().map(|item| item.path).collect::<Vec<_>>();
+    assert_eq!(paths(true), [note.path, shot.path.clone()]);
+    assert_eq!(paths(false), [shot.path]);
+    assert!(data.shell_asks().0, "the list Windows builds when the drag starts has to please Explorer");
+    data.landing.set(Some(Landing { window: HWND::default(), point: POINT::default(), ctrl: false }));
+    assert!(!data.shell_asks().0, "Windows asks on behalf of an app without OLE support after the drop");
+}
+
+#[test]
+fn a_dragged_note_offers_only_files_because_its_text_is_pasted_after_them() {
+    let sandbox = Sandbox::new();
+    let folder = item(Kind::Folder, "проект", sandbox.folder("проект"), None);
+    let stored = format!("глянь {}", store::mention::token(&folder.id, &folder.title));
+    let note = item(Kind::Note, "note", sandbox.file("note.txt", "x"), Some(&stored));
+    let found = folder.clone();
+    let letter = Letter::new(stored, move |_| Some(found.clone()));
+    let data = Data::new(Parcel { items: vec![note, folder.clone()], letter: Some(letter) }).expect("data");
+    assert_eq!(data.files(false).into_iter().map(|item| item.path).collect::<Vec<_>>(), [folder.path]);
+    let data: IDataObject = data.into();
+    assert_eq!(listed(&data), [CF_HDROP.0], "an app that takes both would get the text twice");
+}
+
+#[test]
+fn a_copied_note_offers_rich_and_clean_text_but_no_files() {
+    let sandbox = Sandbox::new();
+    let (_, _, letter) = illustrated(&sandbox);
+    let expected = letter.html();
+    let data: IDataObject = Data::new(letter).expect("data").into();
+    assert_eq!(listed(&data), [html_format(), CF_UNICODETEXT.0]);
+    assert!(get(&data, CF_UNICODETEXT.0).expect("text").starts_with(&utf16("до\r\nпосле")));
+    let html = String::from_utf8(get(&data, html_format()).expect("html")).expect("utf-8");
+    let offset = |name: &str| -> usize {
+        let from = html.find(name).expect("header") + name.len();
+        html[from..from + 10].parse().expect("offset")
+    };
+    assert_eq!(&html[offset("StartFragment:")..offset("EndFragment:")], expected);
+    assert!(html[offset("StartHTML:")..].starts_with("<html>"));
+    assert!(html[..offset("EndHTML:")].ends_with("</html>"));
 }

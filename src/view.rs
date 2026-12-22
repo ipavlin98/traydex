@@ -411,7 +411,7 @@ impl Shelf {
         let width = units(window.viewport_size().width, window);
         let content = match self.page() {
             Page::Shelf => self.shelf_page(t, window, cx),
-            Page::Actions => self.actions_page(t, width, cx),
+            Page::Actions => self.actions_page(t, window, width, cx),
             Page::Edit => self.editor_page(t, window, width, cx),
             Page::Settings => self.settings_page(t, window, cx),
             Page::Preview => self.preview_page(t, width, window, cx),

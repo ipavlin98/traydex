@@ -1,5 +1,6 @@
 use super::*;
 use crate::textarea::AreaEvent;
+use std::collections::HashSet;
 
 const REPORT: &str = "отчёт за май.pdf";
 
@@ -184,7 +185,8 @@ fn hovering_a_mention_shows_its_card_after_a_short_pause(cx: &mut TestAppContext
     let mut h = open_with(cx, true, files(&[REPORT]));
     let (_, report) = mention_report(&mut h);
     let bounds = gpui::Bounds::new(point(px(40.), px(60.)), size(px(80.), px(16.)));
-    let shown = |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.clone()).map(|peek| peek.id));
+    let shown =
+        |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.as_ref()).map(|peek| peek.id.clone()));
     send_area(&mut h, AreaEvent::Hover(Some(crate::textarea::Peek { id: report.clone(), bounds })));
     assert_eq!(shown(&mut h), None, "a passing cursor shows nothing");
     h.elapse(Duration::from_millis(400));
@@ -195,6 +197,31 @@ fn hovering_a_mention_shows_its_card_after_a_short_pause(cx: &mut TestAppContext
     assert!(card.top() > bounds.bottom(), "{card:?} opens below {bounds:?}");
     send_area(&mut h, AreaEvent::Hover(None));
     assert_eq!(shown(&mut h), None);
+}
+
+#[gpui::test]
+fn the_card_of_a_picture_follows_its_proportions(cx: &mut TestAppContext) {
+    let sides = [("wide.png", 800, 200), ("tall.png", 200, 800), ("tiny.png", 24, 16)];
+    let mut h = open_with(cx, true, move |sandbox, store, _| {
+        store.add_paths(sides.iter().map(|(name, width, height)| sandbox.file(name, png(*width, *height))).collect());
+    });
+    let ids = sides.map(|(name, ..)| h.id_of(name));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let bounds = gpui::Bounds::new(point(px(40.), px(60.)), size(px(80.), px(16.)));
+    for ((name, width, height), id) in sides.into_iter().zip(ids) {
+        send_area(&mut h, AreaEvent::Hover(Some(crate::textarea::Peek { id, bounds })));
+        h.elapse(Duration::from_millis(400));
+        h.settle();
+        h.cx.run_until_parked();
+        let card = h.cx.debug_bounds("mention-peek").expect("the card is shown");
+        let picture = h.cx.debug_bounds("mention-peek-picture").expect("the picture is shown");
+        let (shown, real) = (picture.size.width / picture.size.height, width as f32 / height as f32);
+        assert!((shown / real - 1.).abs() < 0.03, "{name}: {picture:?} keeps the proportions {real}");
+        assert!(picture.size.width <= px(width as f32), "{name}: {picture:?} isn't enlarged");
+        assert!(picture.left() >= card.left() && picture.right() <= card.right(), "{name}: {picture:?} in {card:?}");
+        assert!(card.size.width <= px(300.) && card.size.height <= px(210.), "{name}: {card:?} stays compact");
+        send_area(&mut h, AreaEvent::Hover(None));
+    }
 }
 
 #[gpui::test]
@@ -357,4 +384,144 @@ fn dragging_a_note_exports_its_attached_files_too(cx: &mut TestAppContext) {
     });
     h.settle();
     assert_eq!(h.count(&Call::Drag(vec![note, first, report])), 1);
+}
+
+const SHOT: &str = "Изображение 3 × 2";
+
+fn illustrated(h: &mut Harness) -> (ItemId, ItemId) {
+    let shot = h.sandbox.file("image-7.png", png(3, 2));
+    h.act(|shelf, _, cx| {
+        shelf.store.add_image(shelf.store.workspace(), shot, SHOT.into(), store::Origin::Shelf);
+        shelf.items_changed(cx);
+    });
+    let (shot, report) = (h.id_of(SHOT), h.id_of(REPORT));
+    let note = h.act(|shelf, _, _| {
+        let note = shelf.store.add_note();
+        let (shot, report) = (store::mention::token(&shot, SHOT), store::mention::token(&report, REPORT));
+        shelf.store.edit_text(&note, &format!("Кнопка {shot} съехала, см. {report}"));
+        note
+    });
+    h.act(|shelf, _, cx| shelf.items_changed(cx));
+    (note, shot)
+}
+
+const ILLUSTRATED: &str = "Кнопка съехала, см. отчёт за май.pdf";
+
+#[gpui::test]
+fn copying_a_note_gives_clean_text_together_with_its_pictures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = illustrated(&mut h);
+    h.act(|shelf, _, cx| shelf.copy(vec![shelf.store.item(&note).cloned().expect("note")], "x", cx));
+    h.settle();
+    assert_eq!(h.count(&Call::CopyLetter(ILLUSTRATED.into())), 1);
+}
+
+#[gpui::test]
+fn text_copied_inside_a_note_pastes_back_with_its_mentions(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, report) = mention_report(&mut h);
+    h.keys("ctrl-a ctrl-c");
+    h.settle();
+    assert_eq!(h.clipboard().as_deref().map(str::trim), Some("см. отчёт за май.pdf"));
+    h.keys("ctrl-end ctrl-v");
+    let area = h.note_area();
+    let text = h.cx.update(|_, cx| area.read(cx).text());
+    assert_eq!(text.matches(&store::mention::token(&report, REPORT)).count(), 2, "{text}");
+}
+
+#[gpui::test]
+fn a_note_of_pictures_alone_is_copied_as_pictures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, shot) = illustrated(&mut h);
+    h.act(|shelf, _, _| shelf.store.edit_text(&note, &store::mention::token(&shot, SHOT)));
+    h.act(|shelf, _, cx| shelf.copy(vec![shelf.store.item(&note).cloned().expect("note")], "x", cx));
+    h.settle();
+    assert_eq!(h.count(&Call::Copy(vec![shot])), 1);
+}
+
+#[gpui::test]
+fn dragging_a_note_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = illustrated(&mut h);
+    h.cx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("прежнее".into())));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let card = h.center(&format!("item:{note}"));
+    h.cx.simulate_mouse_down(card, MouseButton::Left, Modifiers::none());
+    h.act(|shelf, _, cx| {
+        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Drag(ids) if ids.first() == Some(&note))));
+    assert_eq!(h.clipboard().as_deref(), Some("прежнее"));
+    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_) | Call::CopyLetter(_) | Call::Copy(_))));
+}
+
+fn on_shelf(h: &mut Harness) -> Vec<String> {
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    h.titles()
+}
+
+fn private_note(h: &mut Harness) -> (ItemId, PathBuf) {
+    h.configure(|s| s.private_attachments = true);
+    let inside = h.sandbox.file("внутри.pdf", "x");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    let note = h.previewed().expect("note");
+    h.send(Event::Drop(Payload::Paths(vec![inside.clone(), h.sandbox.join(REPORT)])));
+    (note, inside)
+}
+
+#[gpui::test]
+fn files_added_to_a_note_stay_off_the_shelf_but_cards_already_there_remain(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, inside) = private_note(&mut h);
+    let id = h.id_of("внутри.pdf");
+    h.keys("escape");
+    assert_eq!(on_shelf(&mut h), [REPORT, "купить хлеб"]);
+    assert!(h.read(|shelf| shelf.store.item(&note).expect("note").attachment_ids().contains(&id)));
+    assert!(h.saved().item(&id).expect("saved").attached, "the shelf stays clean after a restart");
+    h.configure(|s| s.private_attachments = false);
+    assert!(on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
+    h.configure(|s| s.private_attachments = true);
+    assert!(!on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
+    h.send(Event::Drop(Payload::Paths(vec![inside])));
+    assert_eq!(on_shelf(&mut h)[0], "внутри.pdf", "dropping the same file on the shelf puts it there");
+}
+
+#[gpui::test]
+fn private_attachments_leave_and_return_with_their_note(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = private_note(&mut h);
+    let (inside, report) = (h.id_of("внутри.pdf"), h.id_of(REPORT));
+    h.keys("escape");
+    h.act(|shelf, _, cx| shelf.drop_items(&HashSet::from([note.clone()]), cx));
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_none()), "nothing invisible is left behind");
+    assert!(h.read(|shelf| shelf.store.item(&report).is_some()), "a card from the shelf survives the note");
+    h.act(|shelf, _, cx| shelf.undo_remove(cx));
+    assert!(h.read(|shelf| shelf.store.item(&note).is_some() && shelf.store.item(&inside).is_some()));
+    assert_eq!(on_shelf(&mut h), [REPORT, "купить хлеб"]);
+}
+
+#[gpui::test]
+fn an_attachment_erased_from_its_note_goes_when_the_note_is_closed(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, _) = private_note(&mut h);
+    let inside = h.id_of("внутри.pdf");
+    h.keys("ctrl-a delete");
+    h.cx.simulate_input("текст");
+    h.settle();
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_some()), "undo in the open note can bring it back");
+    h.keys("escape");
+    assert!(h.read(|shelf| shelf.store.item(&inside).is_none()));
+}
+
+#[gpui::test]
+fn turning_private_attachments_on_never_hides_cards_no_note_uses(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let inside = h.sandbox.file("внутри.pdf", "x");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.send(Event::Drop(Payload::Paths(vec![inside])));
+    h.keys("ctrl-a delete");
+    h.keys("escape");
+    h.configure(|s| s.private_attachments = true);
+    assert!(on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
 }

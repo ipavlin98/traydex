@@ -1,4 +1,6 @@
 use super::*;
+use crate::system::DragEnd;
+use std::collections::HashSet;
 
 #[gpui::test]
 fn escape_unwinds_one_layer_at_a_time(cx: &mut TestAppContext) {
@@ -1113,4 +1115,73 @@ fn clipped_item_detail_shows_tooltip_and_short_detail_does_not(cx: &mut TestAppC
     h.elapse(Duration::from_millis(600));
     h.refresh();
     assert!(h.cx.debug_bounds("hint").is_some(), "clipped storage detail in grid card shows tooltip on hover");
+}
+
+fn drag_out(h: &mut Harness, key: &ItemId, end: DragEnd) {
+    h.fake.state().drag_end = end;
+    let origin = point(px(100.), px(100.));
+    h.act(|shelf, window, cx| {
+        shelf.press(key, &mouse_down(origin, 1), window, cx);
+        shelf.track(&mouse_move(point(px(100.), px(140.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+}
+
+#[gpui::test]
+fn cards_leave_after_a_drop_elsewhere_as_the_setting_and_ctrl_say(cx: &mut TestAppContext) {
+    for (setting, end, leaves) in [
+        (false, DragEnd::Left { ctrl: false }, false),
+        (false, DragEnd::Left { ctrl: true }, true),
+        (true, DragEnd::Left { ctrl: false }, true),
+        (true, DragEnd::Left { ctrl: true }, false),
+        (true, DragEnd::Stayed, false),
+    ] {
+        let mut h = open_with(cx, true, notes(&["a", "b"]));
+        h.configure(|s| s.drag_removes = setting);
+        let ids = h.ids();
+        drag_out(&mut h, &ids[0], end);
+        assert_eq!(!h.ids().contains(&ids[0]), leaves, "{setting}, {end:?}");
+        assert!(h.ids().contains(&ids[1]));
+        if leaves {
+            h.act(|shelf, _, cx| shelf.undo_remove(cx));
+            assert_eq!(h.ids(), ids, "Ctrl+Z puts the card back in its place");
+        }
+    }
+}
+
+#[gpui::test]
+fn pinned_cards_and_notes_stay_after_dragging_out(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("a.txt", "x"), sandbox.file("b.txt", "x")]);
+        let (pinned, cited) = (store.items()[0].id.clone(), store.items()[1].id.clone());
+        store.set_pinned(&HashSet::from([pinned]), true);
+        let note = store.add_note();
+        store.edit_text(&note, &store::mention::token(&cited, "b.txt"));
+        store.settings_mut().drag_removes = true;
+    });
+    let ids = h.ids();
+    for key in &ids {
+        drag_out(&mut h, key, DragEnd::Left { ctrl: false });
+    }
+    assert_eq!(h.ids(), ids);
+}
+
+#[gpui::test]
+fn a_stored_file_outlives_its_dragged_card_for_a_while(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        let path = store.storage().unique("image", "png");
+        std::fs::create_dir_all(path.parent().expect("content")).expect("folder");
+        std::fs::write(&path, png(2, 2)).expect("picture");
+        store.add_image(store.workspace(), path, "shot".into(), store::Origin::Shelf);
+        store.settings_mut().drag_removes = true;
+        store.settings_mut().recycle = false;
+    });
+    let id = h.ids().remove(0);
+    let path = h.read(|shelf| shelf.store.item(&id).expect("card").path.clone());
+    drag_out(&mut h, &id, DragEnd::Left { ctrl: false });
+    assert!(h.ids().is_empty());
+    h.elapse(Duration::from_secs(60));
+    assert!(path.exists(), "the other app may still be reading it");
+    h.elapse(Duration::from_secs(600));
+    assert!(!path.exists(), "the storage doesn't grow");
 }

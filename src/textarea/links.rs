@@ -1,4 +1,4 @@
-use super::chips::{self, AreaEvent, Chip, Display, Peek, is_chip};
+use super::chips::{self, AreaEvent, Chip, CopiedNote, Display, Peek, is_chip};
 use super::layout::{Layout, Placed};
 use super::{Edit, TextArea};
 use crate::design::{glyph, radius, space};
@@ -250,13 +250,10 @@ impl TextArea {
         let Some(raw) = self.raw().get(selected) else {
             return;
         };
-        let plain = self.refs.plain(raw);
-        let item = if raw.chars().any(is_chip) {
-            ClipboardItem::new_string_with_metadata(plain, self.refs.decode(raw))
-        } else {
-            ClipboardItem::new_string(plain)
-        };
-        cx.write_to_clipboard(item);
+        if raw.chars().any(is_chip) {
+            return cx.emit(AreaEvent::Copy(self.refs.decode(raw)));
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(raw.to_owned()));
     }
 
     pub(super) fn paste(&mut self, selected: Range<usize>, cx: &mut Context<Self>) {
@@ -281,10 +278,10 @@ impl TextArea {
         if text.is_empty() {
             return cx.emit(AreaEvent::Paste);
         }
-        let stored = item.metadata().filter(|stored| crate::store::mention::plain(stored) == text);
+        let stored = cx.try_global::<CopiedNote>().and_then(|copied| copied.behind(&text)).map(str::to_owned);
         match stored {
             Some(stored) => {
-                let encoded = self.refs.encode(&super::clean(stored));
+                let encoded = self.refs.encode(&super::clean(&stored));
                 self.write(selected, &encoded, Edit::Other, cx);
             }
             None => self.replace(selected, &text, Edit::Other, cx),
@@ -299,18 +296,9 @@ impl TextArea {
         let Some(raw) = self.raw().get(selected) else {
             return false;
         };
-        let mut ids = Vec::new();
-        for ch in raw.chars() {
-            if let Some(id) = self.refs.id(ch)
-                && !ids.contains(id)
-            {
-                ids.push(id.clone());
-            }
-        }
-        let only_chips = !ids.is_empty() && raw.chars().all(|c| is_chip(c) || c.is_whitespace());
-        let text = self.refs.plain(raw);
+        let stored = self.refs.decode(raw);
         self.pressed_selection = Some((self.index_at(position), position));
-        cx.emit(AreaEvent::PressSelection { text, ids, only_chips, position });
+        cx.emit(AreaEvent::PressSelection { stored, position });
         true
     }
 

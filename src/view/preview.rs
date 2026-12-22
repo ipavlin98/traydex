@@ -19,7 +19,7 @@ use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-const MONO: &str = "Consolas";
+pub(super) const MONO: &str = "Consolas";
 const LINE_HEIGHT: f32 = line::BODY;
 const DIGIT_WIDTH: f32 = 7.;
 const GUTTER_GAP: f32 = space::X2L;
@@ -66,7 +66,7 @@ fn line_row(t: Theme, line: &Line, gutter: f32, mono: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn entry_icon(entry: &Entry) -> &'static str {
+pub(super) fn entry_icon(entry: &Entry) -> &'static str {
     let path = Path::new(entry.name.as_ref());
     match entry {
         Entry { folder: true, .. } => "folder",

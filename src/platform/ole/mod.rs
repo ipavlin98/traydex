@@ -1,3 +1,4 @@
+mod paste;
 mod source;
 mod target;
 
@@ -7,8 +8,9 @@ use self::source::Data;
 use self::target::{Target, read_data};
 use super::Payload;
 use crate::i18n::tr;
+use crate::letter::Parcel;
 use crate::os::ansi_string;
-use crate::store::{Item, Storage};
+use crate::store::Storage;
 use anyhow::Context;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +45,10 @@ fn rejecting() -> bool {
 
 fn registered(name: PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
+}
+
+fn html_format() -> u16 {
+    registered(w!("HTML Format"))
 }
 
 fn png_format() -> u16 {
@@ -84,7 +90,7 @@ unsafe fn global_bytes(handle: HGLOBAL) -> Option<Vec<u8>> {
     }
 }
 
-fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+fn global(bytes: &[u8]) -> windows::core::Result<HGLOBAL> {
     unsafe {
         let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1))?;
         let ptr = GlobalLock(handle);
@@ -94,12 +100,16 @@ fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as _, bytes.len());
         let _ = GlobalUnlock(handle);
-        Ok(STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: handle },
-            pUnkForRelease: std::mem::ManuallyDrop::new(None),
-        })
+        Ok(handle)
     }
+}
+
+fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+    Ok(STGMEDIUM {
+        tymed: TYMED_HGLOBAL.0 as u32,
+        u: STGMEDIUM_0 { hGlobal: global(bytes)? },
+        pUnkForRelease: std::mem::ManuallyDrop::new(None),
+    })
 }
 
 fn bytes(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
@@ -117,14 +127,15 @@ fn wide_string(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&words)
 }
 
-pub fn copy(items: Vec<Item>) -> anyhow::Result<()> {
-    let data: IDataObject = Data::new(items)?.into();
+pub fn copy(parcel: Parcel) -> anyhow::Result<()> {
+    let data: IDataObject = Data::new(parcel)?.into();
     unsafe { OleSetClipboard(&data)? };
     COPIED.set(true);
     Ok(())
 }
 
 pub fn flush_clipboard() {
+    paste::finish();
     if COPIED.get() {
         unsafe {
             let _ = OleFlushClipboard();

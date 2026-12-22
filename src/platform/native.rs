@@ -1,8 +1,11 @@
 use super::{child, corner, download, drag, media, ole, preview, registry, relay, shell, spell, window};
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
-use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
+use crate::system::{
+    AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services,
+};
 use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;
@@ -146,16 +149,16 @@ impl Desktop for Native {
         shell::reveal(item);
     }
 
-    fn copy(&self, items: Vec<Item>) -> Result<()> {
-        ole::copy(items)
+    fn copy(&self, parcel: Parcel) -> Result<()> {
+        ole::copy(parcel)
     }
 
     fn paste(&self, storage: &Storage) -> Result<Payload> {
         ole::paste(storage)
     }
 
-    fn drag(&self, items: Vec<Item>) -> Result<()> {
-        ole::drag(items)
+    fn drag(&self, parcel: Parcel) -> Result<DragEnd> {
+        ole::drag(parcel)
     }
 
     fn flush_clipboard(&self) {
@@ -217,6 +220,10 @@ impl Services for Native {
 
     fn thumbnail(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
         preview::thumbnail(path, size)
+    }
+
+    fn cover(&self, path: &Path, size: i32) -> Option<(u32, u32, Vec<u8>)> {
+        preview::cover(path, size)
     }
 
     fn preview_handler(&self, path: &Path) -> Option<Handler> {

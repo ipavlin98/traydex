@@ -1,12 +1,16 @@
 use super::EXPORTING;
-use super::{format, global_bytes, png_format};
+use super::paste;
+use super::{format, global_bytes, html_format, png_format};
 use crate::i18n::{fill, tr};
+use crate::letter::{Letter, Parcel};
 use crate::platform::drag::{class_name, process_name};
 use crate::platform::window::panel;
 use crate::platform::{Event, guarded, send};
 use crate::store::{self, Item, Kind};
+use crate::system::DragEnd;
 use anyhow::bail;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -14,11 +18,14 @@ use windows::Win32::Graphics::Gdi::{PtInRect, ScreenToClient};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::Rpc::{I_RpcBindingInqLocalClientPID, RPC_S_OK};
-use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HRESULT, Ref, implement};
+
+const CONSOLES: [&str; 5] =
+    ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "org.wezfurlong.wezterm"];
 
 fn primary_down() -> bool {
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
@@ -26,7 +33,7 @@ fn primary_down() -> bool {
     unsafe { GetAsyncKeyState(key.0 as _) < 0 }
 }
 
-fn process_of(window: HWND) -> u32 {
+pub(super) fn process_of(window: HWND) -> u32 {
     let mut process = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
     process
@@ -54,6 +61,31 @@ fn cursor_info() -> String {
         return "cursor unknown".into();
     }
     format!("cursor ({}, {}) over {}", point.x, point.y, window_info(unsafe { WindowFromPoint(point) }))
+}
+
+#[derive(Clone, Copy)]
+struct Landing {
+    window: HWND,
+    point: POINT,
+    ctrl: bool,
+}
+
+impl Landing {
+    fn elsewhere(keys: MODIFIERKEYS_FLAGS) -> Option<Self> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point) }.ok()?;
+        let window = unsafe { WindowFromPoint(point) };
+        let ctrl = keys.0 & MK_CONTROL.0 != 0;
+        (process_of(window) != std::process::id()).then_some(Self { window, point, ctrl })
+    }
+
+    fn takes_pasted_text(self) -> bool {
+        let process = process_of(self.window);
+        let root = class_name(unsafe { GetAncestor(self.window, GA_ROOT) });
+        !process_name(process).eq_ignore_ascii_case("explorer.exe")
+            && !CONSOLES.iter().any(|console| root.starts_with(console))
+            && !shell_view_at(self.point, process)
+    }
 }
 
 fn caller() -> Option<u32> {
@@ -124,6 +156,8 @@ fn file_target() -> (bool, String) {
 pub(super) struct Data {
     items: Vec<Item>,
     notes: bool,
+    letter: Option<Letter>,
+    landing: Rc<Cell<Option<Landing>>>,
     offered: Vec<u16>,
     rendered: RefCell<Vec<(u16, Vec<u8>)>>,
     stored: RefCell<Vec<(u16, Vec<u8>)>>,
@@ -131,22 +165,30 @@ pub(super) struct Data {
 }
 
 impl Data {
-    pub(super) fn new(items: Vec<Item>) -> anyhow::Result<Self> {
-        if items.is_empty() {
+    pub(super) fn new(parcel: impl Into<Parcel>) -> anyhow::Result<Self> {
+        let Parcel { items, letter } = parcel.into();
+        if items.is_empty() && letter.is_none() {
             bail!(tr().empty_contents);
         }
         for item in &items {
-            if item.ephemeral || item.path.exists() {
+            if item.ephemeral || (item.path.exists() && item.attachment_ids().is_empty()) {
                 continue;
             }
-            match &item.text {
-                Some(text) => store::restore_note(&item.path, text)?,
+            match item.shown_text() {
+                Some(text) => store::restore_note(&item.path, &text)?,
                 None => bail!(fill(tr().missing_original, &item.title)),
             }
         }
-        let mut offered = vec![CF_HDROP.0];
+        let mut offered = Vec::new();
+        let whole = items.is_empty() || letter.as_ref().is_none_or(|letter| letter.files().is_empty());
+        if whole && letter.is_some() {
+            offered.push(html_format());
+        }
+        if !items.is_empty() {
+            offered.push(CF_HDROP.0);
+        }
         let notes = items.iter().all(|i| i.text.is_some());
-        if notes {
+        if whole && letter.as_ref().map_or(notes, |letter| !letter.text().is_empty()) {
             offered.push(CF_UNICODETEXT.0);
         }
         if let [item] = items.as_slice()
@@ -158,6 +200,8 @@ impl Data {
         Ok(Self {
             items,
             notes,
+            letter,
+            landing: Rc::default(),
             offered,
             rendered: RefCell::new(Vec::new()),
             stored: RefCell::new(Vec::new()),
@@ -172,19 +216,26 @@ impl Data {
         if !self.offers(cf) {
             return None;
         }
-        if let Some((_, bytes)) = self.rendered.borrow().iter().find(|f| f.0 == cf) {
-            return Some(bytes.clone());
-        }
-        let bytes = if cf == CF_HDROP.0 {
-            for item in &self.items {
+        if cf == CF_HDROP.0 {
+            let files = self.files(self.shell_asks().0);
+            for item in &files {
                 if item.ephemeral && !item.path.exists() {
                     let text = item.text.as_deref()?;
                     store::restore_note(&item.path, text).ok()?;
                 }
             }
-            hdrop(&self.items)
+            return Some(hdrop(&files));
+        }
+        if let Some((_, bytes)) = self.rendered.borrow().iter().find(|f| f.0 == cf) {
+            return Some(bytes.clone());
+        }
+        let bytes = if cf == html_format() {
+            clipboard_html(&self.letter.as_ref()?.html())
         } else if cf == CF_UNICODETEXT.0 {
-            let text = self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n");
+            let text = match &self.letter {
+                Some(letter) => letter.text().replace('\r', "").replace('\n', "\r\n"),
+                None => self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n"),
+            };
             text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
         } else if cf == png_format() {
             store::png_bytes(&self.items.first()?.path).ok()?
@@ -201,12 +252,28 @@ impl Data {
         if !self.offered.contains(&cf) {
             return false;
         }
-        if cf != CF_HDROP.0 || !self.notes {
+        if cf != CF_HDROP.0 {
             return true;
         }
-        let (allowed, target) = file_target();
-        self.trace(format!("text file {} to {target}", if allowed { "offered" } else { "hidden" }));
-        allowed
+        let (shell, target) = self.shell_asks();
+        let offered = !self.files(shell).is_empty();
+        self.trace(format!("files {} to {target}", if offered { "offered" } else { "hidden" }));
+        offered
+    }
+
+    fn shell_asks(&self) -> (bool, String) {
+        if self.letter.is_some() && caller().is_none() && self.landing.get().is_some() {
+            return (false, "a window that takes dropped files without OLE".into());
+        }
+        if self.notes || self.letter.is_some() { file_target() } else { (true, "any app".into()) }
+    }
+
+    fn files(&self, shell: bool) -> Vec<Item> {
+        match &self.letter {
+            _ if shell => self.items.clone(),
+            Some(letter) => letter.files(),
+            None => Vec::new(),
+        }
     }
 
     fn trace(&self, line: String) {
@@ -220,6 +287,20 @@ impl Data {
     fn has(&self, cf: u16) -> bool {
         self.offers(cf) || self.stored.borrow().iter().any(|f| f.0 == cf)
     }
+}
+
+fn clipboard_html(fragment: &str) -> Vec<u8> {
+    const START: &str = "<html><body>\r\n<!--StartFragment-->";
+    const END: &str = "<!--EndFragment-->\r\n</body></html>";
+    let header = |html: usize, from: usize, to: usize, end: usize| {
+        format!(
+            "Version:0.9\r\nStartHTML:{html:010}\r\nEndHTML:{end:010}\r\nStartFragment:{from:010}\r\nEndFragment:{to:010}\r\n"
+        )
+    };
+    let html = header(0, 0, 0, 0).len();
+    let from = html + START.len();
+    let to = from + fragment.len();
+    format!("{}{START}{fragment}{END}\0", header(html, from, to, to + END.len())).into_bytes()
 }
 
 fn hdrop(items: &[Item]) -> Vec<u8> {
@@ -326,6 +407,7 @@ impl IDataObject_Impl for Data_Impl {
 #[implement(IDropSource)]
 struct Source {
     feedback: Cell<Option<DROPEFFECT>>,
+    landing: Rc<Cell<Option<Landing>>>,
 }
 
 impl IDropSource_Impl for Source_Impl {
@@ -338,6 +420,7 @@ impl IDropSource_Impl for Source_Impl {
             DRAGDROP_S_CANCEL
         } else if keys.0 & MK_LBUTTON.0 == 0 {
             log::debug!("Drag out: button released, dropping; {}", cursor_info());
+            self.landing.set(Landing::elsewhere(keys));
             DRAGDROP_S_DROP
         } else {
             S_OK
@@ -367,20 +450,23 @@ impl Drop for Exporting {
     }
 }
 
-pub fn drag(items: Vec<Item>) -> anyhow::Result<()> {
-    let result = export(items);
+pub fn drag(parcel: Parcel) -> anyhow::Result<DragEnd> {
+    let result = export(parcel);
     send(Event::ExportEnd);
     result
 }
 
-fn export(items: Vec<Item>) -> anyhow::Result<()> {
+fn export(parcel: Parcel) -> anyhow::Result<DragEnd> {
     if !primary_down() {
         log::debug!("Drag out skipped: the button was released before it started");
-        return Ok(());
+        return Ok(DragEnd::Stayed);
     }
-    let count = items.len();
-    let data: IDataObject = Data::new(items)?.into();
-    let source: IDropSource = Source { feedback: Cell::new(None) }.into();
+    let count = parcel.items.len();
+    let text = parcel.letter.as_ref().filter(|letter| !letter.files().is_empty()).map(Letter::text);
+    let data = Data::new(parcel)?;
+    let landing = data.landing.clone();
+    let data: IDataObject = data.into();
+    let source: IDropSource = Source { feedback: Cell::new(None), landing: landing.clone() }.into();
     log::debug!("Dragging {count} item(s) out of Traydex");
     let _exporting = Exporting::start();
     let result = unsafe { SHDoDragDrop(Some(panel()), &data, &source, DROPEFFECT_COPY) };
@@ -388,7 +474,15 @@ fn export(items: Vec<Item>) -> anyhow::Result<()> {
         Ok(effect) => log::debug!("Drag out finished, effect 0x{:X}", effect.0),
         Err(error) => log::debug!("Drag out ended: {error}"),
     }
-    result.map(|_| ()).map_err(Into::into)
+    let Some(landing) = landing.get().filter(|_| result.as_ref().is_ok_and(|effect| *effect != DROPEFFECT_NONE)) else {
+        return result.map(|_| DragEnd::Stayed).map_err(Into::into);
+    };
+    if let Some(text) = text.filter(|text| !text.is_empty())
+        && landing.takes_pasted_text()
+    {
+        paste::deliver(text, landing.window);
+    }
+    Ok(DragEnd::Left { ctrl: landing.ctrl })
 }
 
 #[cfg(test)]

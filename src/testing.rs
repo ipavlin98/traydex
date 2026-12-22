@@ -1,8 +1,11 @@
 use crate::i18n::{self, Language};
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::store::{Corner, Payload, ShakeLevel};
 use crate::store::{Item, ItemId, Kind, Storage, Store};
-use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
+use crate::system::{
+    AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services,
+};
 use anyhow::{Result, anyhow};
 use image::RgbaImage;
 use std::collections::VecDeque;
@@ -103,6 +106,7 @@ pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item 
         named: false,
         pinned: false,
         updated: None,
+        attached: false,
         ephemeral: false,
     }
 }
@@ -229,6 +233,7 @@ pub enum Call {
     Recycle(Vec<PathBuf>),
     Unrecycle(Vec<PathBuf>),
     Copy(Vec<ItemId>),
+    CopyLetter(String),
     Paste,
     Drag(Vec<ItemId>),
     FlushClipboard,
@@ -263,8 +268,10 @@ pub struct State {
     pub pasted: VecDeque<Result<Payload>>,
     pub copy_error: Option<String>,
     pub drag_error: Option<String>,
+    pub drag_end: DragEnd,
     pub transfer_error: Option<String>,
     pub thumbnail: Option<(u32, u32, Vec<u8>)>,
+    pub cover: Option<(u32, u32, Vec<u8>)>,
     pub handler: Option<Handler>,
     pub type_name: Option<String>,
     pub embed_error: Option<String>,
@@ -510,8 +517,12 @@ impl Desktop for Fake {
         self.record(Call::Reveal(item.id.clone()));
     }
 
-    fn copy(&self, items: Vec<Item>) -> Result<()> {
-        self.record_result(Call::Copy(items.into_iter().map(|item| item.id).collect()), |s| &s.copy_error)
+    fn copy(&self, parcel: Parcel) -> Result<()> {
+        let call = match parcel.letter {
+            Some(letter) => Call::CopyLetter(letter.text()),
+            None => Call::Copy(parcel.items.into_iter().map(|item| item.id).collect()),
+        };
+        self.record_result(call, |s| &s.copy_error)
     }
 
     fn paste(&self, _: &Storage) -> Result<Payload> {
@@ -520,8 +531,9 @@ impl Desktop for Fake {
         state.pasted.pop_front().unwrap_or_else(|| Err(anyhow!("empty clipboard")))
     }
 
-    fn drag(&self, items: Vec<Item>) -> Result<()> {
-        self.record_result(Call::Drag(items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)
+    fn drag(&self, parcel: Parcel) -> Result<DragEnd> {
+        self.record_result(Call::Drag(parcel.items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)?;
+        Ok(self.state().drag_end)
     }
 
     fn flush_clipboard(&self) {
@@ -611,6 +623,10 @@ impl Services for Fake {
 
     fn thumbnail(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
         self.state().thumbnail.clone()
+    }
+
+    fn cover(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
+        self.state().cover.clone()
     }
 
     fn preview_handler(&self, _: &Path) -> Option<Handler> {

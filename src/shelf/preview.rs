@@ -76,6 +76,7 @@ impl Shelf {
         } else {
             self.flush_typing(cx);
         }
+        self.drop_loose_attachments(cx);
     }
 
     pub fn show_preview(&mut self, key: ItemId, window: &mut Window, cx: &mut Context<Self>) {

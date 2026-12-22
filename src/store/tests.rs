@@ -762,12 +762,12 @@ fn adopt_keeps_added_files_and_releases_the_rest() {
     let mut scratch = Scratch::new(store.storage.clone());
     scratch.push(file.clone());
     scratch.push(unwritten.clone());
-    assert_eq!(store.adopt(scratch), 1);
+    assert_eq!(store.adopt(scratch, Origin::Shelf), 1);
     assert!(file.exists());
     assert!(!unwritten.parent().expect("slot").exists());
     let mut again = Scratch::new(store.storage.clone());
     again.push(file.clone());
-    assert_eq!(store.adopt(again), 0);
+    assert_eq!(store.adopt(again, Origin::Shelf), 0);
     assert!(file.exists());
 }
 

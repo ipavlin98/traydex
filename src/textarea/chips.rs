@@ -1,5 +1,5 @@
 use crate::store::{ItemId, mention};
-use gpui::{Bounds, Pixels, Point, SharedString};
+use gpui::{Bounds, Global, Pixels, Point, SharedString};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -26,6 +26,31 @@ pub struct Peek {
     pub bounds: Bounds<Pixels>,
 }
 
+pub struct CopiedNote {
+    text: String,
+    stored: String,
+}
+
+impl Global for CopiedNote {}
+
+impl CopiedNote {
+    pub fn new(text: String, stored: &str) -> Self {
+        Self { text: unix_lines(&text), stored: stored.to_owned() }
+    }
+
+    pub fn stored(&self) -> &str {
+        &self.stored
+    }
+
+    pub(super) fn behind(&self, pasted: &str) -> Option<&str> {
+        (self.text == unix_lines(pasted)).then_some(self.stored.as_str())
+    }
+}
+
+fn unix_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
 pub enum AreaEvent {
     Suggest(Option<String>),
     Anchored,
@@ -34,7 +59,8 @@ pub enum AreaEvent {
     Hover(Option<Peek>),
     Open { id: ItemId, reveal: bool },
     Press { id: ItemId, position: Point<Pixels> },
-    PressSelection { text: String, ids: Vec<ItemId>, only_chips: bool, position: Point<Pixels> },
+    PressSelection { stored: String, position: Point<Pixels> },
+    Copy(String),
     Paste,
     Url(String),
     Spell { version: usize, range: Range<usize>, word: String, bounds: Bounds<Pixels> },
@@ -99,10 +125,6 @@ impl Refs {
 
     pub(super) fn decode(&self, edit: &str) -> String {
         self.expand(edit, |r| mention::token(&r.id, &r.name))
-    }
-
-    pub(super) fn plain(&self, edit: &str) -> String {
-        self.expand(edit, |r| format!("@{}", r.name))
     }
 
     fn expand(&self, edit: &str, write: impl Fn(&Ref) -> String) -> String {
@@ -184,8 +206,16 @@ impl Display {
 
 const CHIP_LEN: usize = 3;
 
+fn squash_label(label: &str) -> String {
+    label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}").replace('-', "\u{2011}")
+}
+
+pub fn label_fits(label: &str) -> bool {
+    squash_label(label).chars().count() <= LABEL_LIMIT
+}
+
 fn chip_label(label: &str) -> String {
-    let squashed: String = label.split_whitespace().collect::<Vec<_>>().join("\u{00A0}").replace('-', "\u{2011}");
+    let squashed = squash_label(label);
     if squashed.chars().count() <= LABEL_LIMIT {
         return squashed;
     }

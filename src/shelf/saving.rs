@@ -97,6 +97,7 @@ impl Shelf {
 
     pub(super) fn quit(&mut self, cx: &mut Context<Self>) {
         log::info!("Quit");
+        self.forget_handed_over(|_| true);
         self.saving.quitting = true;
         self.save(cx);
         self.leave_when_saved(cx);
