@@ -115,7 +115,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
   and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
-  has attached files carries both the note and its attached files together. Files from disk open read-only.
+  has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
+  attached files and the note's text as text, without the `.txt`, and takes what it supports: one that accepts only
+  files leaves the text out. Files from disk open read-only.
 - Mentions in notes: `\` (the key above `Enter`, unshifted in both English and Russian layouts) or `@` at the start of
   a word (not inside an address like `ivan@mail.ru` or a path like `C:\Users`) opens a list under it of every file,
   picture, folder, link and text on the shelf (notes aren't offered), newest first, then filtered by what you type
@@ -139,8 +141,11 @@ check failed; automatic checks only write failures to the log. The version itsel
   Bin brings it back. The preview of a card mentioned in notes shows the newest such note at the right of its bottom
   bar (the tooltip lists all of them); with several notes the wheel over it switches to the next or previous one at
   once, with its position next to it, and a click opens the note shown at the mention. In the stored text a mention is
-  `@[title](traydex:id)`; the title, search, copying and dragging a note out show it as `@title`, and copying inside
-  notes keeps mentions.
+  `@[title](traydex:id)`; the title, search and the `.txt` file dragged into Explorer show it as `@title`. Copying a note, or a part of it,
+  gives clean text: a screenshot leaves no trace, a file, a folder or a picture with a file name of its own reads as
+  that name, a link or a text card is replaced by its content. Editors with formatting (mail, documents) get the
+  pictures too, right where they stand in the text. Copying a note, or a part of it, that consists of attachments alone
+  copies the files themselves. Pasting into another note keeps the mentions.
 - The *Send to Traydex shelf* item in the Explorer context menu for files and folders puts the selection straight
   on the shelf. On by default, can be turned off in Settings. On Windows 11 it's under *Show more options*.
 - Watched folders: *Add* in the *Folders* section at the top of the *Actions* page picks a folder, and everything at

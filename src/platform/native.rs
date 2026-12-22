@@ -1,5 +1,6 @@
 use super::{child, corner, download, drag, media, ole, preview, registry, relay, shell, spell, window};
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
 use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
@@ -146,16 +147,16 @@ impl Desktop for Native {
         shell::reveal(item);
     }
 
-    fn copy(&self, items: Vec<Item>) -> Result<()> {
-        ole::copy(items)
+    fn copy(&self, parcel: Parcel) -> Result<()> {
+        ole::copy(parcel)
     }
 
     fn paste(&self, storage: &Storage) -> Result<Payload> {
         ole::paste(storage)
     }
 
-    fn drag(&self, items: Vec<Item>) -> Result<()> {
-        ole::drag(items)
+    fn drag(&self, parcel: Parcel) -> Result<()> {
+        ole::drag(parcel)
     }
 
     fn flush_clipboard(&self) {

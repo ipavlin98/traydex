@@ -7,8 +7,9 @@ use self::source::Data;
 use self::target::{Target, read_data};
 use super::Payload;
 use crate::i18n::tr;
+use crate::letter::Parcel;
 use crate::os::ansi_string;
-use crate::store::{Item, Storage};
+use crate::store::Storage;
 use anyhow::Context;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +44,10 @@ fn rejecting() -> bool {
 
 fn registered(name: PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
+}
+
+fn html_format() -> u16 {
+    registered(w!("HTML Format"))
 }
 
 fn png_format() -> u16 {
@@ -117,8 +122,8 @@ fn wide_string(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&words)
 }
 
-pub fn copy(items: Vec<Item>) -> anyhow::Result<()> {
-    let data: IDataObject = Data::new(items)?.into();
+pub fn copy(parcel: Parcel) -> anyhow::Result<()> {
+    let data: IDataObject = Data::new(parcel)?.into();
     unsafe { OleSetClipboard(&data)? };
     COPIED.set(true);
     Ok(())

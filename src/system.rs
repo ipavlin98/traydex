@@ -1,4 +1,5 @@
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
 use anyhow::Result;
 use image::RgbaImage;
@@ -180,9 +181,9 @@ pub trait Desktop {
 
     fn open(&self, item: &Item);
     fn reveal(&self, item: &Item);
-    fn copy(&self, items: Vec<Item>) -> Result<()>;
+    fn copy(&self, parcel: Parcel) -> Result<()>;
     fn paste(&self, storage: &Storage) -> Result<Payload>;
-    fn drag(&self, items: Vec<Item>) -> Result<()>;
+    fn drag(&self, parcel: Parcel) -> Result<()>;
     fn flush_clipboard(&self);
     fn embed(
         &self,

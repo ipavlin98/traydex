@@ -1,6 +1,7 @@
 use super::EXPORTING;
-use super::{format, global_bytes, png_format};
+use super::{format, global_bytes, html_format, png_format};
 use crate::i18n::{fill, tr};
+use crate::letter::{Letter, Parcel};
 use crate::platform::drag::{class_name, process_name};
 use crate::platform::window::panel;
 use crate::platform::{Event, guarded, send};
@@ -124,6 +125,7 @@ fn file_target() -> (bool, String) {
 pub(super) struct Data {
     items: Vec<Item>,
     notes: bool,
+    letter: Option<Letter>,
     offered: Vec<u16>,
     rendered: RefCell<Vec<(u16, Vec<u8>)>>,
     stored: RefCell<Vec<(u16, Vec<u8>)>>,
@@ -131,22 +133,29 @@ pub(super) struct Data {
 }
 
 impl Data {
-    pub(super) fn new(items: Vec<Item>) -> anyhow::Result<Self> {
-        if items.is_empty() {
+    pub(super) fn new(parcel: impl Into<Parcel>) -> anyhow::Result<Self> {
+        let Parcel { items, letter } = parcel.into();
+        if items.is_empty() && letter.is_none() {
             bail!(tr().empty_contents);
         }
         for item in &items {
-            if item.ephemeral || item.path.exists() {
+            if item.ephemeral || (item.path.exists() && item.attachment_ids().is_empty()) {
                 continue;
             }
-            match &item.text {
-                Some(text) => store::restore_note(&item.path, text)?,
+            match item.shown_text() {
+                Some(text) => store::restore_note(&item.path, &text)?,
                 None => bail!(fill(tr().missing_original, &item.title)),
             }
         }
-        let mut offered = vec![CF_HDROP.0];
+        let mut offered = Vec::new();
+        if letter.as_ref().is_some_and(|letter| !letter.only_files()) {
+            offered.push(html_format());
+        }
+        if !items.is_empty() {
+            offered.push(CF_HDROP.0);
+        }
         let notes = items.iter().all(|i| i.text.is_some());
-        if notes {
+        if letter.as_ref().map_or(notes, |letter| !letter.text().is_empty()) {
             offered.push(CF_UNICODETEXT.0);
         }
         if let [item] = items.as_slice()
@@ -158,6 +167,7 @@ impl Data {
         Ok(Self {
             items,
             notes,
+            letter,
             offered,
             rendered: RefCell::new(Vec::new()),
             stored: RefCell::new(Vec::new()),
@@ -172,19 +182,26 @@ impl Data {
         if !self.offers(cf) {
             return None;
         }
-        if let Some((_, bytes)) = self.rendered.borrow().iter().find(|f| f.0 == cf) {
-            return Some(bytes.clone());
-        }
-        let bytes = if cf == CF_HDROP.0 {
-            for item in &self.items {
+        if cf == CF_HDROP.0 {
+            let files = self.files(self.shell_asks().0);
+            for item in &files {
                 if item.ephemeral && !item.path.exists() {
                     let text = item.text.as_deref()?;
                     store::restore_note(&item.path, text).ok()?;
                 }
             }
-            hdrop(&self.items)
+            return Some(hdrop(&files));
+        }
+        if let Some((_, bytes)) = self.rendered.borrow().iter().find(|f| f.0 == cf) {
+            return Some(bytes.clone());
+        }
+        let bytes = if cf == html_format() {
+            clipboard_html(&self.letter.as_ref()?.html())
         } else if cf == CF_UNICODETEXT.0 {
-            let text = self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n");
+            let text = match &self.letter {
+                Some(letter) => letter.text().replace('\r', "").replace('\n', "\r\n"),
+                None => self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n"),
+            };
             text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
         } else if cf == png_format() {
             store::png_bytes(&self.items.first()?.path).ok()?
@@ -201,12 +218,25 @@ impl Data {
         if !self.offered.contains(&cf) {
             return false;
         }
-        if cf != CF_HDROP.0 || !self.notes {
+        if cf != CF_HDROP.0 {
             return true;
         }
-        let (allowed, target) = file_target();
-        self.trace(format!("text file {} to {target}", if allowed { "offered" } else { "hidden" }));
-        allowed
+        let (shell, target) = self.shell_asks();
+        let offered = !self.files(shell).is_empty();
+        self.trace(format!("files {} to {target}", if offered { "offered" } else { "hidden" }));
+        offered
+    }
+
+    fn shell_asks(&self) -> (bool, String) {
+        if self.notes || self.letter.is_some() { file_target() } else { (true, "any app".into()) }
+    }
+
+    fn files(&self, shell: bool) -> Vec<Item> {
+        match &self.letter {
+            _ if shell => self.items.clone(),
+            Some(letter) => letter.files(),
+            None => Vec::new(),
+        }
     }
 
     fn trace(&self, line: String) {
@@ -220,6 +250,18 @@ impl Data {
     fn has(&self, cf: u16) -> bool {
         self.offers(cf) || self.stored.borrow().iter().any(|f| f.0 == cf)
     }
+}
+
+fn clipboard_html(fragment: &str) -> Vec<u8> {
+    const START: &str = "<html><body>\r\n<!--StartFragment-->";
+    const END: &str = "<!--EndFragment-->\r\n</body></html>";
+    let header = |html: usize, from: usize, to: usize, end: usize| {
+        format!("Version:0.9\r\nStartHTML:{html:010}\r\nEndHTML:{end:010}\r\nStartFragment:{from:010}\r\nEndFragment:{to:010}\r\n")
+    };
+    let html = header(0, 0, 0, 0).len();
+    let from = html + START.len();
+    let to = from + fragment.len();
+    format!("{}{START}{fragment}{END}\0", header(html, from, to, to + END.len())).into_bytes()
 }
 
 fn hdrop(items: &[Item]) -> Vec<u8> {
@@ -367,19 +409,19 @@ impl Drop for Exporting {
     }
 }
 
-pub fn drag(items: Vec<Item>) -> anyhow::Result<()> {
-    let result = export(items);
+pub fn drag(parcel: Parcel) -> anyhow::Result<()> {
+    let result = export(parcel);
     send(Event::ExportEnd);
     result
 }
 
-fn export(items: Vec<Item>) -> anyhow::Result<()> {
+fn export(parcel: Parcel) -> anyhow::Result<()> {
     if !primary_down() {
         log::debug!("Drag out skipped: the button was released before it started");
         return Ok(());
     }
-    let count = items.len();
-    let data: IDataObject = Data::new(items)?.into();
+    let count = parcel.items.len();
+    let data: IDataObject = Data::new(parcel)?.into();
     let source: IDropSource = Source { feedback: Cell::new(None) }.into();
     log::debug!("Dragging {count} item(s) out of Traydex");
     let _exporting = Exporting::start();

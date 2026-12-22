@@ -1,7 +1,10 @@
+use super::session::Grab;
 use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Screen, Selection, Shelf, copy_id, plugins};
 use crate::design::snap;
 use crate::i18n::{fill, tr};
+use crate::letter::{Letter, Parcel};
 use crate::store::{self, Item, ItemId, Layout, Payload, Store};
+use crate::textarea::CopiedNote;
 use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -166,19 +169,40 @@ impl Shelf {
         if items.is_empty() {
             return;
         }
-        let origin = origin.into();
-        let count = items.len();
-        let texts: Option<Vec<_>> = items.iter().map(|item| item.shown_text()).collect();
-        if let Some(texts) = texts {
-            cx.write_to_clipboard(ClipboardItem::new_string(texts.join("\r\n")));
-            log::debug!("Copied {count} item(s) as plain text");
-            return self.flash_copied(origin, cx);
+        let texts: Option<Vec<_>> = items.iter().map(|item| item.text.as_deref()).collect();
+        match texts {
+            Some(texts) => self.copy_letter(self.letter(texts.join("\r\n")), origin, cx),
+            None => self.copy_parcel(items.into(), origin, cx),
         }
+    }
+
+    pub(super) fn letter(&self, stored: String) -> Letter {
+        Letter::new(stored, |id| self.existing_item(id))
+    }
+
+    pub(super) fn copy_letter(
+        &mut self,
+        letter: Letter,
+        origin: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        if letter.only_files() {
+            return self.copy_parcel(letter.files().into(), origin, cx);
+        }
+        cx.set_global(CopiedNote::new(letter.text(), letter.stored()));
+        if letter.pictured() {
+            return self.copy_parcel(letter.into(), origin, cx);
+        }
+        self.copy_text(letter.text(), origin.into(), cx);
+    }
+
+    fn copy_parcel(&mut self, parcel: Parcel, origin: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let origin = origin.into();
         self.after_update_then(
-            move |desktop| desktop.copy(items),
+            move |desktop| desktop.copy(parcel),
             move |shelf, result, cx| match result {
                 Ok(()) => {
-                    log::debug!("Copied {count} item(s)");
+                    log::debug!("Copied from the shelf");
                     shelf.flash_copied(origin, cx);
                 }
                 Err(error) => shelf.fail(error.to_string(), cx),
@@ -425,7 +449,11 @@ impl Shelf {
 
     fn start_grab(&mut self, items: Vec<Item>, position: Point<Pixels>) {
         let export = self.expand_attachments(items.clone());
-        self.session.press_with_export(items, export, position);
+        let letter = match items.as_slice() {
+            [item] if !item.attachment_ids().is_empty() => item.text.clone().map(|text| self.letter(text)),
+            _ => None,
+        };
+        self.session.press_grab(Grab { items, export, letter }, position);
     }
 
     pub fn press(&mut self, key: &ItemId, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -509,11 +537,11 @@ impl Shelf {
         if grab.export.iter().any(Item::editable) {
             self.flush_typing(cx);
         }
-        let exported = grab.export.clone();
+        let parcel = Parcel { items: grab.export.clone(), letter: grab.letter.clone() };
         self.session.lend(grab);
         cx.notify();
         self.after_update_then(
-            move |desktop| desktop.drag(exported),
+            move |desktop| desktop.drag(parcel),
             |shelf, result, cx| {
                 if let Err(error) = result {
                     shelf.fail(error.to_string(), cx);

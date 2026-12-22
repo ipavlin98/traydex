@@ -11,6 +11,7 @@ mod i18n;
 mod icons;
 mod input;
 mod keys;
+mod letter;
 mod logging;
 mod os;
 mod platform;

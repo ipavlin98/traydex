@@ -24,7 +24,7 @@ mod rich;
 mod words;
 
 pub(crate) use buffer::EditBuffer;
-pub(crate) use chips::{AreaEvent, Chip, Peek, label_fits};
+pub(crate) use chips::{AreaEvent, Chip, CopiedNote, Peek, label_fits};
 use chips::{Display, Refs};
 pub(crate) use history::{Edit, History};
 use layout::{Layout, stack};

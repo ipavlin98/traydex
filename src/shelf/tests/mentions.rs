@@ -383,3 +383,73 @@ fn dragging_a_note_exports_its_attached_files_too(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.count(&Call::Drag(vec![note, first, report])), 1);
 }
+
+const SHOT: &str = "Изображение 3 × 2";
+
+fn illustrated(h: &mut Harness) -> (ItemId, ItemId) {
+    let shot = h.sandbox.file("image-7.png", png(3, 2));
+    h.act(|shelf, _, cx| {
+        shelf.store.add_image(shelf.store.workspace(), shot, SHOT.into());
+        shelf.items_changed(cx);
+    });
+    let (shot, report) = (h.id_of(SHOT), h.id_of(REPORT));
+    let note = h.act(|shelf, _, _| {
+        let note = shelf.store.add_note();
+        let (shot, report) = (store::mention::token(&shot, SHOT), store::mention::token(&report, REPORT));
+        shelf.store.edit_text(&note, &format!("Кнопка {shot} съехала, см. {report}"));
+        note
+    });
+    h.act(|shelf, _, cx| shelf.items_changed(cx));
+    (note, shot)
+}
+
+const ILLUSTRATED: &str = "Кнопка съехала, см. отчёт за май.pdf";
+
+#[gpui::test]
+fn copying_a_note_gives_clean_text_together_with_its_pictures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = illustrated(&mut h);
+    h.act(|shelf, _, cx| shelf.copy(vec![shelf.store.item(&note).cloned().expect("note")], "x", cx));
+    h.settle();
+    assert_eq!(h.count(&Call::CopyLetter(ILLUSTRATED.into())), 1);
+}
+
+#[gpui::test]
+fn text_copied_inside_a_note_pastes_back_with_its_mentions(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (_, report) = mention_report(&mut h);
+    h.keys("ctrl-a ctrl-c");
+    h.settle();
+    assert_eq!(h.clipboard().as_deref().map(str::trim), Some("см. отчёт за май.pdf"));
+    h.keys("ctrl-end ctrl-v");
+    let area = h.note_area();
+    let text = h.cx.update(|_, cx| area.read(cx).text());
+    assert_eq!(text.matches(&store::mention::token(&report, REPORT)).count(), 2, "{text}");
+}
+
+#[gpui::test]
+fn a_note_of_pictures_alone_is_copied_as_pictures(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, shot) = illustrated(&mut h);
+    h.act(|shelf, _, _| shelf.store.edit_text(&note, &store::mention::token(&shot, SHOT)));
+    h.act(|shelf, _, cx| shelf.copy(vec![shelf.store.item(&note).cloned().expect("note")], "x", cx));
+    h.settle();
+    assert_eq!(h.count(&Call::Copy(vec![shot])), 1);
+}
+
+#[gpui::test]
+fn dragging_a_note_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    let (note, _) = illustrated(&mut h);
+    h.cx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("прежнее".into())));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
+    let card = h.center(&format!("item:{note}"));
+    h.cx.simulate_mouse_down(card, MouseButton::Left, Modifiers::none());
+    h.act(|shelf, _, cx| {
+        shelf.track(&mouse_move(point(card.x, card.y + px(40.)), Some(MouseButton::Left)), cx);
+    });
+    h.settle();
+    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Drag(ids) if ids.first() == Some(&note))));
+    assert_eq!(h.clipboard().as_deref(), Some("прежнее"));
+    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_) | Call::CopyLetter(_) | Call::Copy(_))));
+}

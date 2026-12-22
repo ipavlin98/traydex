@@ -222,6 +222,7 @@ fn watch(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Rc<std::cell::R
                 super::AreaEvent::Url(_)
                 | super::AreaEvent::Spell { .. }
                 | super::AreaEvent::Find
+                | super::AreaEvent::Copy(_)
                 | super::AreaEvent::PressSelection { .. } => return,
             })
         })
@@ -281,17 +282,11 @@ fn escape_closes_the_list_and_keeps_what_was_typed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn copied_mentions_paste_back_as_mentions_and_read_as_names_elsewhere(cx: &mut TestAppContext) {
-    let mention = token("5", "отчёт.pdf");
-    let (area, cx) = open(cx, &format!("x {mention} y"));
-    cx.simulate_keystrokes("ctrl-a ctrl-c");
-    let copied = cx.update(|_, cx| cx.read_from_clipboard()).and_then(|item| item.text());
-    assert_eq!(copied.as_deref(), Some("x @отчёт.pdf y"));
-    cx.simulate_keystrokes("ctrl-end ctrl-v");
-    assert_eq!(text(&area, cx), format!("x {mention} yx {mention} y"));
+fn private_use_characters_from_the_clipboard_are_dropped(cx: &mut TestAppContext) {
+    let (area, cx) = open(cx, "x");
     cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\u{E000}b".into())));
-    cx.simulate_keystrokes("ctrl-v");
-    assert!(text(&area, cx).ends_with(" yab"));
+    cx.simulate_keystrokes("ctrl-end ctrl-v");
+    assert_eq!(text(&area, cx), "xab");
 }
 
 #[gpui::test]

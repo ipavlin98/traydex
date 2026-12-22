@@ -15,7 +15,6 @@ fn stored_mentions_become_single_characters_and_come_back_unchanged() {
     assert_eq!(edit.chars().filter(|c| is_chip(*c)).count(), 2);
     assert!(edit.starts_with("Отправить ") && edit.ends_with(" сегодня"));
     assert_eq!(refs.decode(&edit), stored());
-    assert_eq!(refs.plain(&edit), "Отправить @договор.pdf и @счёт сегодня");
 }
 
 #[test]

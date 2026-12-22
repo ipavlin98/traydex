@@ -115,7 +115,7 @@ fn check(status: &str, body: &str) -> Result<()> {
     }
 }
 
-pub(super) fn base64(data: &[u8]) -> String {
+pub fn base64(data: &[u8]) -> String {
     let mut text = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let bits = chunk.iter().enumerate().fold(0u32, |bits, (i, &byte)| bits | u32::from(byte) << (16 - 8 * i));
@@ -181,7 +181,7 @@ pub(super) fn ascii_name(file: &Path) -> String {
         .collect()
 }
 
-pub(super) fn mime(file: &Path) -> &'static str {
+pub fn mime(file: &Path) -> &'static str {
     match extension(file).as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",

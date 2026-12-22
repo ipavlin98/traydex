@@ -1,5 +1,6 @@
 use crate::i18n::{self, Language};
 use crate::keys::{Command, Shortcut};
+use crate::letter::Parcel;
 use crate::store::{Corner, Payload, ShakeLevel};
 use crate::store::{Item, ItemId, Kind, Storage, Store};
 use crate::system::{AppData, Caption, Desktop, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
@@ -229,6 +230,7 @@ pub enum Call {
     Recycle(Vec<PathBuf>),
     Unrecycle(Vec<PathBuf>),
     Copy(Vec<ItemId>),
+    CopyLetter(String),
     Paste,
     Drag(Vec<ItemId>),
     FlushClipboard,
@@ -511,8 +513,12 @@ impl Desktop for Fake {
         self.record(Call::Reveal(item.id.clone()));
     }
 
-    fn copy(&self, items: Vec<Item>) -> Result<()> {
-        self.record_result(Call::Copy(items.into_iter().map(|item| item.id).collect()), |s| &s.copy_error)
+    fn copy(&self, parcel: Parcel) -> Result<()> {
+        let call = match parcel.letter {
+            Some(letter) => Call::CopyLetter(letter.text()),
+            None => Call::Copy(parcel.items.into_iter().map(|item| item.id).collect()),
+        };
+        self.record_result(call, |s| &s.copy_error)
     }
 
     fn paste(&self, _: &Storage) -> Result<Payload> {
@@ -521,8 +527,8 @@ impl Desktop for Fake {
         state.pasted.pop_front().unwrap_or_else(|| Err(anyhow!("empty clipboard")))
     }
 
-    fn drag(&self, items: Vec<Item>) -> Result<()> {
-        self.record_result(Call::Drag(items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)
+    fn drag(&self, parcel: Parcel) -> Result<()> {
+        self.record_result(Call::Drag(parcel.items.into_iter().map(|item| item.id).collect()), |s| &s.drag_error)
     }
 
     fn flush_clipboard(&self) {

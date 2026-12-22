@@ -1,5 +1,6 @@
 use super::notes::{NotePeek, Picker};
 use super::preview::Back;
+use super::session::Grab;
 use super::{Filter, Hovered, Screen, Shelf};
 use crate::i18n::tr;
 use crate::preview::{self, Loaded};
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+const COPY_SELECTION: &str = "note-selection";
 const PEEK_DELAY: Duration = Duration::from_millis(350);
 
 impl Shelf {
@@ -23,18 +25,8 @@ impl Shelf {
             AreaEvent::Hover(peek) => self.peek(peek.clone(), cx),
             AreaEvent::Open { id, reveal } => self.open_attachment(id, *reveal, window, cx),
             AreaEvent::Press { id, position } => self.press_attachment(id, *position),
-            AreaEvent::PressSelection { text, ids, only_chips, position } => {
-                let items = if *only_chips {
-                    ids.iter().filter_map(|id| self.existing_item(id)).collect()
-                } else if !text.is_empty() {
-                    vec![Item::snippet(self.store.storage(), text.clone())]
-                } else {
-                    Vec::new()
-                };
-                if !items.is_empty() {
-                    self.session.press(items, *position);
-                }
-            }
+            AreaEvent::Copy(stored) => self.copy_letter(self.letter(stored.clone()), COPY_SELECTION, cx),
+            AreaEvent::PressSelection { stored, position } => self.press_selection(stored.clone(), *position),
             AreaEvent::Paste => {
                 let target = self.note_target();
                 self.paste_then(cx, move |shelf, payload, cx| shelf.attach_to(target, payload, cx));
@@ -275,6 +267,16 @@ impl Shelf {
         if let Some(item) = self.existing_item(id) {
             self.session.press(vec![item], position);
         }
+    }
+
+    fn press_selection(&mut self, stored: String, position: Point<Pixels>) {
+        let letter = self.letter(stored);
+        if letter.only_files() {
+            return self.session.press(letter.files(), position);
+        }
+        let items = vec![Item::snippet(self.store.storage(), letter.text())];
+        let export = items.iter().cloned().chain(letter.files()).collect();
+        self.session.press_grab(Grab { items, export, letter: Some(letter) }, position);
     }
 
     pub fn press_all_attachments(&mut self, position: Point<Pixels>) {
