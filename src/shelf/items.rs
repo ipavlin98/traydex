@@ -182,12 +182,7 @@ impl Shelf {
         Letter::new(stored, |id| self.existing_item(id))
     }
 
-    pub(super) fn copy_letter(
-        &mut self,
-        letter: Letter,
-        origin: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn copy_letter(&mut self, letter: Letter, origin: impl Into<SharedString>, cx: &mut Context<Self>) {
         cx.set_global(CopiedNote::new(letter.text(), letter.stored()));
         if letter.only_files() {
             return self.copy_parcel(letter.files().into(), origin, cx);

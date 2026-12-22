@@ -198,6 +198,9 @@ fn a_dragged_note_gives_explorer_its_text_file_and_other_apps_only_attachments()
     let paths = |shell| data.files(shell).into_iter().map(|item| item.path).collect::<Vec<_>>();
     assert_eq!(paths(true), [note.path, shot.path.clone()]);
     assert_eq!(paths(false), [shot.path]);
+    assert!(data.shell_asks().0, "the list Windows builds when the drag starts has to please Explorer");
+    data.landing.set(Some(Landing { window: HWND::default(), point: POINT::default(), ctrl: false }));
+    assert!(!data.shell_asks().0, "Windows asks on behalf of an app without OLE support after the drop");
 }
 
 #[test]

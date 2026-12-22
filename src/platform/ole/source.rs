@@ -24,7 +24,8 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HRESULT, Ref, implement};
 
-const CONSOLES: [&str; 5] = ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "org.wezfurlong.wezterm"];
+const CONSOLES: [&str; 5] =
+    ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "org.wezfurlong.wezterm"];
 
 fn primary_down() -> bool {
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
@@ -156,6 +157,7 @@ pub(super) struct Data {
     items: Vec<Item>,
     notes: bool,
     letter: Option<Letter>,
+    landing: Rc<Cell<Option<Landing>>>,
     offered: Vec<u16>,
     rendered: RefCell<Vec<(u16, Vec<u8>)>>,
     stored: RefCell<Vec<(u16, Vec<u8>)>>,
@@ -199,6 +201,7 @@ impl Data {
             items,
             notes,
             letter,
+            landing: Rc::default(),
             offered,
             rendered: RefCell::new(Vec::new()),
             stored: RefCell::new(Vec::new()),
@@ -259,6 +262,9 @@ impl Data {
     }
 
     fn shell_asks(&self) -> (bool, String) {
+        if self.letter.is_some() && caller().is_none() && self.landing.get().is_some() {
+            return (false, "a window that takes dropped files without OLE".into());
+        }
         if self.notes || self.letter.is_some() { file_target() } else { (true, "any app".into()) }
     }
 
@@ -287,7 +293,9 @@ fn clipboard_html(fragment: &str) -> Vec<u8> {
     const START: &str = "<html><body>\r\n<!--StartFragment-->";
     const END: &str = "<!--EndFragment-->\r\n</body></html>";
     let header = |html: usize, from: usize, to: usize, end: usize| {
-        format!("Version:0.9\r\nStartHTML:{html:010}\r\nEndHTML:{end:010}\r\nStartFragment:{from:010}\r\nEndFragment:{to:010}\r\n")
+        format!(
+            "Version:0.9\r\nStartHTML:{html:010}\r\nEndHTML:{end:010}\r\nStartFragment:{from:010}\r\nEndFragment:{to:010}\r\n"
+        )
     };
     let html = header(0, 0, 0, 0).len();
     let from = html + START.len();
@@ -455,8 +463,9 @@ fn export(parcel: Parcel) -> anyhow::Result<DragEnd> {
     }
     let count = parcel.items.len();
     let text = parcel.letter.as_ref().filter(|letter| !letter.files().is_empty()).map(Letter::text);
-    let data: IDataObject = Data::new(parcel)?.into();
-    let landing = Rc::new(Cell::new(None::<Landing>));
+    let data = Data::new(parcel)?;
+    let landing = data.landing.clone();
+    let data: IDataObject = data.into();
     let source: IDropSource = Source { feedback: Cell::new(None), landing: landing.clone() }.into();
     log::debug!("Dragging {count} item(s) out of Traydex");
     let _exporting = Exporting::start();

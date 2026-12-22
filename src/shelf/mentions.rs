@@ -350,7 +350,8 @@ impl Shelf {
                 }
             }
             Payload::Image(data) => {
-                let mention = move |shelf: &mut Self, path, cx: &mut Context<Self>| shelf.mention_paths(target, &[path], cx);
+                let mention =
+                    move |shelf: &mut Self, path, cx: &mut Context<Self>| shelf.mention_paths(target, &[path], cx);
                 self.save_image(data, Origin::Note, cx, mention)
             }
         }

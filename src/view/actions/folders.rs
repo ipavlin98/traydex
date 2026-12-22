@@ -74,14 +74,7 @@ impl Shelf {
         section(t, tr().section_folders).child(div().flex().flex_col().gap(rem(space::M)).child(header).children(list))
     }
 
-    fn watched_row(
-        &self,
-        t: Theme,
-        index: usize,
-        folder: &Path,
-        row: &Row,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    fn watched_row(&self, t: Theme, index: usize, folder: &Path, row: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
         let full = folder.display().to_string();
         let open = full.clone();
         let target = folder.to_path_buf();

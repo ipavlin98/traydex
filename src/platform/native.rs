@@ -3,7 +3,9 @@ use crate::keys::{Command, Shortcut};
 use crate::letter::Parcel;
 use crate::os;
 use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
-use crate::system::{AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
+use crate::system::{
+    AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services,
+};
 use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;

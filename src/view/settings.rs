@@ -638,14 +638,9 @@ impl Shelf {
                 s.private_attachments,
                 |s| s.private_attachments = !s.private_attachments,
             ),
-            (
-                tr().drag_removes,
-                tr().drag_removes_hint,
-                Preference::DragRemoves,
-                "drag-removes",
-                s.drag_removes,
-                |s| s.drag_removes = !s.drag_removes,
-            ),
+            (tr().drag_removes, tr().drag_removes_hint, Preference::DragRemoves, "drag-removes", s.drag_removes, |s| {
+                s.drag_removes = !s.drag_removes
+            }),
             (tr().recycle, tr().recycle_hint, Preference::Recycle, "recycle", s.recycle, |s| s.recycle = !s.recycle),
             (
                 tr().update_auto,

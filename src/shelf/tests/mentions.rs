@@ -185,7 +185,8 @@ fn hovering_a_mention_shows_its_card_after_a_short_pause(cx: &mut TestAppContext
     let mut h = open_with(cx, true, files(&[REPORT]));
     let (_, report) = mention_report(&mut h);
     let bounds = gpui::Bounds::new(point(px(40.), px(60.)), size(px(80.), px(16.)));
-    let shown = |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.as_ref()).map(|peek| peek.id.clone()));
+    let shown =
+        |h: &mut Harness| h.read(|shelf| shelf.note().and_then(|note| note.peek.as_ref()).map(|peek| peek.id.clone()));
     send_area(&mut h, AreaEvent::Hover(Some(crate::textarea::Peek { id: report.clone(), bounds })));
     assert_eq!(shown(&mut h), None, "a passing cursor shows nothing");
     h.elapse(Duration::from_millis(400));

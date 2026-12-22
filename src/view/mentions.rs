@@ -82,8 +82,8 @@ fn peek_caption(t: Theme, item: &Item, loaded: &Loaded) -> Option<Div> {
         Content::Failed => return Some(div().text_color(t.muted).child(tr().preview_failed)),
         _ => {}
     }
-    let name = (!item.editable() && !label_fits(&item.title))
-        .then(|| div().text_color(t.text).child(item.title.clone()));
+    let name =
+        (!item.editable() && !label_fits(&item.title)).then(|| div().text_color(t.text).child(item.title.clone()));
     let detail = (!loaded.detail.is_empty()).then(|| div().truncate().child(loaded.detail.clone()));
     (name.is_some() || detail.is_some()).then(|| div().text_color(t.muted).children(name).children(detail))
 }

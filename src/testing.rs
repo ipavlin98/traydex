@@ -3,7 +3,9 @@ use crate::keys::{Command, Shortcut};
 use crate::letter::Parcel;
 use crate::store::{Corner, Payload, ShakeLevel};
 use crate::store::{Item, ItemId, Kind, Storage, Store};
-use crate::system::{AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services};
+use crate::system::{
+    AppData, Caption, Desktop, DragEnd, Embedded, Frame, Handler, PathPicker, Progress, Server, Services,
+};
 use anyhow::{Result, anyhow};
 use image::RgbaImage;
 use std::collections::VecDeque;

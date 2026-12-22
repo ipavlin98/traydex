@@ -116,7 +116,7 @@ check failed; automatic checks only write failures to the log. The version itsel
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
   and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
   has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
-  attached files without the `.txt`, and half a second later Traydex pastes the note's text into it with `Ctrl+V`, into
+  attached files without the `.txt`, and a moment later Traydex pastes the note's text into it with `Ctrl+V`, into
   the field that has the focus there. The clipboard is only borrowed for that: everything on it is saved first and put
   back once the app has read the text, the text stays out of the clipboard history (`Win+V`), and anything you copy
   meanwhile wins. The text isn't pasted when the clipboard can't be saved in full (files copied from a mail app or a

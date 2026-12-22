@@ -17,7 +17,7 @@ use windows::core::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("TraydexPaste");
 const POLL: Duration = Duration::from_millis(10);
-const SETTLE: Duration = Duration::from_millis(500);
+const SETTLE: Duration = Duration::from_millis(350);
 const RELEASE_LIMIT: Duration = Duration::from_secs(3);
 const QUIET: Duration = Duration::from_millis(50);
 const READ_LIMIT: Duration = Duration::from_secs(5);
@@ -94,31 +94,33 @@ pub fn finish() {
 }
 
 fn paste(text: &str, target: HWND) -> Result<()> {
+    let dropped = Instant::now();
     let process = process_of(target);
     let in_front = || process_of(unsafe { GetForegroundWindow() }) == process;
     if !in_front() {
         let _ = unsafe { SetForegroundWindow(GetAncestor(target, GA_ROOT)) };
     }
-    std::thread::sleep(SETTLE);
     ensure!(wait(RELEASE_LIMIT, || !held()), "keys are still held");
-    let answered = unsafe {
-        SendMessageTimeoutW(target, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ANSWER_LIMIT, None)
-    };
-    ensure!(answered.0 != 0, "the app doesn't respond");
     let board = Board::new()?;
     let kept = board.keep()?;
-    ensure!(in_front(), "another window came to the front");
     let pasted = board.offer(text, process).and_then(|()| {
-        board.pump(QUIET, || false);
+        board.pump(SETTLE.saturating_sub(dropped.elapsed()).max(QUIET), || false);
+        ensure!(answers(target), "the app doesn't respond");
         ensure!(in_front() && !held(), "another window came to the front or a key is held");
         OFFER.with_borrow_mut(|offer| offer.iter_mut().for_each(|offer| offer.pressed = true));
         press()?;
+        log::debug!("Pasting the note's text {} ms after the drop", dropped.elapsed().as_millis());
         ensure!(board.pump(READ_LIMIT, read), "the app didn't read the text");
         board.pump(READ_MARGIN, || false);
         Ok(())
     });
     board.restore(&kept).context("couldn't put the clipboard back")?;
     pasted
+}
+
+fn answers(window: HWND) -> bool {
+    let limit = ANSWER_LIMIT;
+    unsafe { SendMessageTimeoutW(window, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, limit, None) }.0 != 0
 }
 
 fn read() -> bool {
