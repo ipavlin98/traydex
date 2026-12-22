@@ -1,4 +1,5 @@
 use super::EXPORTING;
+use super::paste;
 use super::{format, global_bytes, html_format, png_format};
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
@@ -23,13 +24,15 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HRESULT, Ref, implement};
 
+const CONSOLES: [&str; 5] = ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "org.wezfurlong.wezterm"];
+
 fn primary_down() -> bool {
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
     let key = if swapped { VK_RBUTTON } else { VK_LBUTTON };
     unsafe { GetAsyncKeyState(key.0 as _) < 0 }
 }
 
-fn process_of(window: HWND) -> u32 {
+pub(super) fn process_of(window: HWND) -> u32 {
     let mut process = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
     process
@@ -59,10 +62,29 @@ fn cursor_info() -> String {
     format!("cursor ({}, {}) over {}", point.x, point.y, window_info(unsafe { WindowFromPoint(point) }))
 }
 
-fn over_own_window() -> bool {
-    let mut point = POINT::default();
-    unsafe { GetCursorPos(&mut point) }.is_err()
-        || process_of(unsafe { WindowFromPoint(point) }) == std::process::id()
+#[derive(Clone, Copy)]
+struct Landing {
+    window: HWND,
+    point: POINT,
+    ctrl: bool,
+}
+
+impl Landing {
+    fn elsewhere(keys: MODIFIERKEYS_FLAGS) -> Option<Self> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point) }.ok()?;
+        let window = unsafe { WindowFromPoint(point) };
+        let ctrl = keys.0 & MK_CONTROL.0 != 0;
+        (process_of(window) != std::process::id()).then_some(Self { window, point, ctrl })
+    }
+
+    fn takes_pasted_text(self) -> bool {
+        let process = process_of(self.window);
+        let root = class_name(unsafe { GetAncestor(self.window, GA_ROOT) });
+        !process_name(process).eq_ignore_ascii_case("explorer.exe")
+            && !CONSOLES.iter().any(|console| root.starts_with(console))
+            && !shell_view_at(self.point, process)
+    }
 }
 
 fn caller() -> Option<u32> {
@@ -156,14 +178,15 @@ impl Data {
             }
         }
         let mut offered = Vec::new();
-        if letter.as_ref().is_some_and(|letter| !letter.only_files()) {
+        let whole = items.is_empty() || letter.as_ref().is_none_or(|letter| letter.files().is_empty());
+        if whole && letter.is_some() {
             offered.push(html_format());
         }
         if !items.is_empty() {
             offered.push(CF_HDROP.0);
         }
         let notes = items.iter().all(|i| i.text.is_some());
-        if letter.as_ref().map_or(notes, |letter| !letter.text().is_empty()) {
+        if whole && letter.as_ref().map_or(notes, |letter| !letter.text().is_empty()) {
             offered.push(CF_UNICODETEXT.0);
         }
         if let [item] = items.as_slice()
@@ -376,7 +399,7 @@ impl IDataObject_Impl for Data_Impl {
 #[implement(IDropSource)]
 struct Source {
     feedback: Cell<Option<DROPEFFECT>>,
-    end: Rc<Cell<DragEnd>>,
+    landing: Rc<Cell<Option<Landing>>>,
 }
 
 impl IDropSource_Impl for Source_Impl {
@@ -389,9 +412,7 @@ impl IDropSource_Impl for Source_Impl {
             DRAGDROP_S_CANCEL
         } else if keys.0 & MK_LBUTTON.0 == 0 {
             log::debug!("Drag out: button released, dropping; {}", cursor_info());
-            if !over_own_window() {
-                self.end.set(DragEnd::Left { ctrl: keys.0 & MK_CONTROL.0 != 0 });
-            }
+            self.landing.set(Landing::elsewhere(keys));
             DRAGDROP_S_DROP
         } else {
             S_OK
@@ -433,9 +454,10 @@ fn export(parcel: Parcel) -> anyhow::Result<DragEnd> {
         return Ok(DragEnd::Stayed);
     }
     let count = parcel.items.len();
+    let text = parcel.letter.as_ref().filter(|letter| !letter.files().is_empty()).map(Letter::text);
     let data: IDataObject = Data::new(parcel)?.into();
-    let end = Rc::new(Cell::new(DragEnd::Stayed));
-    let source: IDropSource = Source { feedback: Cell::new(None), end: end.clone() }.into();
+    let landing = Rc::new(Cell::new(None::<Landing>));
+    let source: IDropSource = Source { feedback: Cell::new(None), landing: landing.clone() }.into();
     log::debug!("Dragging {count} item(s) out of Traydex");
     let _exporting = Exporting::start();
     let result = unsafe { SHDoDragDrop(Some(panel()), &data, &source, DROPEFFECT_COPY) };
@@ -443,7 +465,15 @@ fn export(parcel: Parcel) -> anyhow::Result<DragEnd> {
         Ok(effect) => log::debug!("Drag out finished, effect 0x{:X}", effect.0),
         Err(error) => log::debug!("Drag out ended: {error}"),
     }
-    Ok(if result? == DROPEFFECT_NONE { DragEnd::Stayed } else { end.get() })
+    let Some(landing) = landing.get().filter(|_| result.as_ref().is_ok_and(|effect| *effect != DROPEFFECT_NONE)) else {
+        return result.map(|_| DragEnd::Stayed).map_err(Into::into);
+    };
+    if let Some(text) = text.filter(|text| !text.is_empty())
+        && landing.takes_pasted_text()
+    {
+        paste::deliver(text, landing.window);
+    }
+    Ok(DragEnd::Left { ctrl: landing.ctrl })
 }
 
 #[cfg(test)]

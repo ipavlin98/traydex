@@ -201,7 +201,7 @@ fn a_dragged_note_gives_explorer_its_text_file_and_other_apps_only_attachments()
 }
 
 #[test]
-fn a_note_with_a_folder_is_offered_with_the_same_formats_as_one_with_a_picture() {
+fn a_dragged_note_offers_only_files_because_its_text_is_pasted_after_them() {
     let sandbox = Sandbox::new();
     let folder = item(Kind::Folder, "проект", sandbox.folder("проект"), None);
     let stored = format!("глянь {}", store::mention::token(&folder.id, &folder.title));
@@ -211,8 +211,7 @@ fn a_note_with_a_folder_is_offered_with_the_same_formats_as_one_with_a_picture()
     let data = Data::new(Parcel { items: vec![note, folder.clone()], letter: Some(letter) }).expect("data");
     assert_eq!(data.files(false).into_iter().map(|item| item.path).collect::<Vec<_>>(), [folder.path]);
     let data: IDataObject = data.into();
-    assert_eq!(listed(&data), [html_format(), CF_HDROP.0, CF_UNICODETEXT.0]);
-    assert!(get(&data, CF_UNICODETEXT.0).expect("text").starts_with(&utf16("глянь проект")));
+    assert_eq!(listed(&data), [CF_HDROP.0], "an app that takes both would get the text twice");
 }
 
 #[test]

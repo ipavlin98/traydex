@@ -1,3 +1,4 @@
+mod paste;
 mod source;
 mod target;
 
@@ -89,7 +90,7 @@ unsafe fn global_bytes(handle: HGLOBAL) -> Option<Vec<u8>> {
     }
 }
 
-fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+fn global(bytes: &[u8]) -> windows::core::Result<HGLOBAL> {
     unsafe {
         let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len().max(1))?;
         let ptr = GlobalLock(handle);
@@ -99,12 +100,16 @@ fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as _, bytes.len());
         let _ = GlobalUnlock(handle);
-        Ok(STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: handle },
-            pUnkForRelease: std::mem::ManuallyDrop::new(None),
-        })
+        Ok(handle)
     }
+}
+
+fn medium_from_bytes(bytes: &[u8]) -> windows::core::Result<STGMEDIUM> {
+    Ok(STGMEDIUM {
+        tymed: TYMED_HGLOBAL.0 as u32,
+        u: STGMEDIUM_0 { hGlobal: global(bytes)? },
+        pUnkForRelease: std::mem::ManuallyDrop::new(None),
+    })
 }
 
 fn bytes(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
@@ -130,6 +135,7 @@ pub fn copy(parcel: Parcel) -> anyhow::Result<()> {
 }
 
 pub fn flush_clipboard() {
+    paste::finish();
     if COPIED.get() {
         unsafe {
             let _ = OleFlushClipboard();
