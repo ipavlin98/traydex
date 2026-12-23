@@ -9,10 +9,12 @@ use windows::Win32::UI::WindowsAndMessaging::{ENDSESSION_CLOSEAPP, WM_ENDSESSION
 
 pub const SUITE: Suite = Suite { id: "lifecycle", title: "Lifecycle", specs, run };
 
+const IDLE_SPAN: Duration = Duration::from_secs(2);
+
 fn specs() -> Vec<Spec> {
     vec![
         spec("normal-start", "A normal start shows the panel", false),
-        spec("hidden-start", "A start with --autostart stays hidden", false),
+        spec("hidden-start", "A start with --autostart stays hidden and leaves the CPU idle", false),
         spec("second-launch", "A second launch shows the window and passes paths via WM_COPYDATA", false),
         spec("exit", "Quit: the process exits, data is saved, temp files are removed", false),
         spec("system-close", "Windows closed from outside, as during a package update: quit with saving", false),
@@ -83,6 +85,13 @@ fn run(s: &mut Session) {
             pause(100)?;
         }
         expect_eq("the test instance mutex exists", true, win::mutex_exists(MUTEX))?;
+        let busy = || win::cpu_time(app.pid).context("the CPU time of the test instance is unavailable");
+        let before = busy()?;
+        pause(IDLE_SPAN.as_millis() as u64)?;
+        let spent = busy()?.saturating_sub(before);
+        if spent > IDLE_SPAN / 4 {
+            return Err(mismatch("CPU time used while hidden", "almost none", format!("{spent:?} in {IDLE_SPAN:?}")));
+        }
         Ok(())
     });
 

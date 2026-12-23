@@ -364,6 +364,18 @@ pub fn alive(pid: u32) -> bool {
     }
 }
 
+pub fn cpu_time(pid: u32) -> Option<Duration> {
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let read = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(handle);
+        read.ok()?;
+    }
+    let ticks = |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    Some(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+}
+
 pub fn terminate(pid: u32) {
     unsafe {
         if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) {

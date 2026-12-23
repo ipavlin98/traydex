@@ -645,6 +645,11 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
 18. **Non-Latin keystroke lowercasing.** `get_key_from_vkey` (`vendor/gpui_windows/src/keyboard.rs`) uses Unicode
     `to_lowercase()` instead of `to_ascii_lowercase()`, so non-Latin characters returned by `MapVirtualKeyW` (such as
     uppercase Cyrillic letters) arrive lowercase and match layout-aware shortcuts.
+19. **Paint messages of a hidden window.** `ValidateRect` does nothing for a window that has never been shown, so after
+    a start in the tray Windows sent `WM_PAINT` without end and kept a CPU core busy until the panel was opened once.
+    `handle_paint_msg` (`vendor/gpui_windows/src/events.rs`) now leaves `WM_PAINT` of a hidden window to
+    `DefWindowProcW`, whose `BeginPaint` and `EndPaint` clear the update region. Headless tests don't use the Windows
+    backend, so the E2E scenario `lifecycle/hidden-start` covers it.
 
 The vendored crates leave out upstream's examples and test fonts, so their `Cargo.toml` lists no examples;
 `vendor/gpui` adds the `unicode-linebreak` dependency.
