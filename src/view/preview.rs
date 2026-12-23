@@ -264,8 +264,6 @@ impl Shelf {
                 .marked("note")
                 .relative()
                 .size_full()
-                .when(note_drop, |d| d.bg(t.accent_tint))
-                .child(note.area.clone())
                 .when(note_drop, |d| {
                     d.child(
                         div()
@@ -274,9 +272,11 @@ impl Shelf {
                             .rounded(rem(radius::CONTROL))
                             .border_1()
                             .border_dashed()
-                            .border_color(t.accent),
+                            .border_color(t.accent)
+                            .bg(t.accent_tint),
                     )
                 })
+                .child(note.area.clone())
                 .children(self.note_overlays(t, window, cx))
                 .into_any_element(),
             None => self.preview_content(t, item, preview, width, window, cx),
