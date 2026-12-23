@@ -152,7 +152,8 @@ fn corrupt_or_missing_animation_returns_error() {
 fn a_frame_shrunk_for_a_card_covers_it_and_keeps_colors_next_to_transparency() {
     let sandbox = Sandbox::new();
     let path = sandbox.join("wide.gif");
-    let stripes: Vec<u8> = (0..400 * 200).flat_map(|at| if at % 2 == 0 { [200, 100, 50, 255] } else { [0; 4] }).collect();
+    let stripes: Vec<u8> =
+        (0..400 * 200).flat_map(|at| if at % 2 == 0 { [200, 100, 50, 255] } else { [0; 4] }).collect();
     let frames = [1, 2].map(|_| GifFrame::from_rgba_speed(400, 200, &mut stripes.clone(), 1));
     write_gif(&path, 400, 200, &frames);
     let Opened::Animated { mut stream, .. } = open(&path).expect("open") else {
