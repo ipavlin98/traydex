@@ -2,6 +2,23 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0-alpha] — 2026-12-23
+
+### New
+
+- Hovering an attachment in the strip under a note now shows its picture or icon, type, size and where it's kept.
+- Dragging a note into another app now adds its text as soon as the app is ready, and fills plain text fields directly,
+  without using the clipboard.
+- Action tiles now fill the whole row on every row while you drag something, not only when there is a single row.
+- The divider in the preview of a mention now has small margins, like in the other menus.
+
+### Fixes
+
+- Fixed high CPU and power usage while Traydex sat hidden in the tray after starting with Windows, before its window was
+  opened for the first time.
+- Animated GIF and WebP cards now use far less CPU while they play, and cards scrolled out of view rest.
+- While you drag something into a note, the highlight now stays inside the dashed frame.
+
 ## [1.1.0-alpha] — 2026-12-23
 
 - Hovering a mention in a note now shows a cleaner preview that fits what it is: the picture itself, the first items of a
@@ -248,6 +265,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.2.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.2.0-alpha
 [1.1.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.1.0-alpha
 [1.0.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.0.0-alpha
 [0.9.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v0.9.1-alpha
