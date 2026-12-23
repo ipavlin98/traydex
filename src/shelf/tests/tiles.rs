@@ -533,7 +533,11 @@ fn a_wheel_past_the_edge_of_a_row_hides_nothing_on_the_other_side() {
 fn a_short_last_row_of_drop_tiles_spans_the_whole_width(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.clear_tiles();
-    h.act(|shelf, _, cx| (0..5).for_each(|index| drop(shelf.add_action(search(index), cx))));
+    h.act(|shelf, _, cx| {
+        for index in 0..5 {
+            shelf.add_action(search(index), cx).expect("below the limit");
+        }
+    });
     h.send(Event::Hover(true));
     h.refresh();
     let [all, first, last] =
