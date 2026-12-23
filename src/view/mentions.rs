@@ -1,4 +1,3 @@
-use super::items::full_detail;
 use super::preview::{MONO, entry_icon};
 use super::widgets::ItemHint;
 use super::*;
@@ -208,16 +207,12 @@ impl Shelf {
     }
 
     fn attachment_hint(&self, t: Theme, item: &Item, cx: &App) -> ItemHint {
-        let title = Tip::plain(item.title.clone());
-        let detail = self.catalog().meta(&item.id).map(full_detail).filter(|detail| !detail.is_empty());
         ItemHint {
             theme: t,
             picture: self.item_picture(item, cx),
             icon: item.icon(),
-            about: match detail {
-                Some(detail) => title.line(Tip::muted(detail)),
-                None => title,
-            },
+            title: Tip::plain(item.title.clone()),
+            meta: self.catalog().meta(&item.id).cloned(),
             keys: (!self.private(item)).then(|| Tip::muted(tr().mention_hint)),
         }
     }

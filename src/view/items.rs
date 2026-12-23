@@ -416,7 +416,7 @@ fn placed(meta: &Meta, place: &str) -> String {
     format!("{} · {place}", meta.detail)
 }
 
-pub(super) fn full_detail(meta: &Meta) -> String {
+fn full_detail(meta: &Meta) -> String {
     match &meta.location {
         _ if !meta.exists => tr().missing.to_string(),
         None => meta.detail.clone(),
@@ -425,24 +425,20 @@ pub(super) fn full_detail(meta: &Meta) -> String {
     }
 }
 
-fn detail(meta: &Meta, visible: f32, window: &Window) -> (SharedString, Option<SharedString>) {
-    let clear = (visible - FADE).max(0.);
-    let fade_edge = (visible - FADE * 0.5).max(0.);
+pub(super) fn fitted_detail(meta: &Meta, size: f32, room: f32, window: &Window) -> String {
     match &meta.location {
-        None | Some(Location::Storage) => {
-            let full = full_detail(meta);
-            let clipped = measure(window, &full, text::CAPTION) > fade_edge;
-            let text: SharedString = full.into();
-            (text.clone(), clipped.then_some(text))
+        Some(Location::Folder(folder)) if meta.exists => {
+            placed(meta, &shorten_path(folder, |place| measure(window, &placed(meta, place), size) <= room))
         }
-        Some(Location::Folder(folder)) => {
-            let full_path = folder.display().to_string();
-            let shortened = shorten_path(folder, |place| measure(window, &placed(meta, place), text::CAPTION) <= clear);
-            let shown = placed(meta, &shortened);
-            let clipped = shortened != full_path || measure(window, &shown, text::CAPTION) > fade_edge;
-            (shown.into(), clipped.then(|| full_detail(meta).into()))
-        }
+        _ => full_detail(meta),
     }
+}
+
+fn detail(meta: &Meta, visible: f32, window: &Window) -> (SharedString, Option<SharedString>) {
+    let full = full_detail(meta);
+    let shown = fitted_detail(meta, text::CAPTION, (visible - FADE).max(0.), window);
+    let clipped = shown != full || measure(window, &shown, text::CAPTION) > (visible - FADE * 0.5).max(0.);
+    (shown.into(), clipped.then(|| full.into()))
 }
 
 fn overlay<E: Styled>(t: Theme, element: E) -> E {

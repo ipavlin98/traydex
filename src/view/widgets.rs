@@ -19,7 +19,6 @@ const HINT_WIDTH: f32 = 320.;
 const HINT_TEXT: f32 = text::SMALL;
 const HINT_PADDING: f32 = space::M;
 const HINT_FRAME: f32 = 2. * (HINT_PADDING + size::HAIRLINE);
-const HINT_BADGE: f32 = size::ROW_BADGE;
 const SKELETON_HEIGHT: f32 = 8.;
 const TITLE_TYPE: (f32, f32) = (text::BODY, line::BODY);
 const SUBTITLE_TYPE: (f32, f32) = (text::CAPTION, line::CAPTION);
@@ -338,12 +337,12 @@ fn hint_lines(t: Theme, tip: &Tip, first: usize, room: f32, window: &Window) -> 
     (widest, column)
 }
 
-fn hint_frame(t: Theme, widest: f32, window: &Window) -> Div {
+fn hint_frame(t: Theme, widest: f32, limit: f32, window: &Window) -> Div {
     div()
         .marked("hint")
         .font(ui_font(i18n::current()))
         .text_size(rem(HINT_TEXT))
-        .w(rem(snap(widest + HINT_FRAME, scale(window)).min(HINT_WIDTH)))
+        .w(rem(snap(widest + HINT_FRAME, scale(window)).min(limit)))
         .px(rem(HINT_PADDING))
         .py(rem(space::XS))
         .rounded(rem(radius::SMALL))
@@ -357,39 +356,7 @@ fn hint_frame(t: Theme, widest: f32, window: &Window) -> Div {
 
 pub(super) fn hint_card(t: Theme, tip: &Tip, window: &Window) -> Div {
     let (widest, lines) = hint_lines(t, tip, 0, HINT_WIDTH - HINT_FRAME, window);
-    hint_frame(t, widest, window).child(lines)
-}
-
-#[derive(Clone)]
-pub(super) struct ItemHint {
-    pub theme: Theme,
-    pub picture: Option<ImageSource>,
-    pub icon: &'static str,
-    pub about: Tip,
-    pub keys: Option<Tip>,
-}
-
-impl Render for ItemHint {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme;
-        let room = HINT_WIDTH - HINT_FRAME;
-        let lead = HINT_BADGE + space::M;
-        let (about_width, about) = hint_lines(t, &self.about, 0, room - lead, window);
-        let keys = self.keys.as_ref().map(|keys| hint_lines(t, keys, self.about.lines().count(), room, window));
-        let widest = keys.as_ref().map_or(0., |(width, _)| *width).max(lead + about_width);
-        hint_frame(t, widest, window)
-            .py(rem(HINT_PADDING))
-            .gap(rem(space::S))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(space::M))
-                    .child(picture_badge(t, self.picture.clone(), self.icon, HINT_BADGE).marked("hint-badge"))
-                    .child(about),
-            )
-            .children(keys.map(|(_, lines)| lines))
-    }
+    hint_frame(t, widest, HINT_WIDTH, window).child(lines)
 }
 
 pub(super) fn hint(t: Theme, tip: impl Into<Tip>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -656,11 +623,14 @@ pub(super) trait Marked: InteractiveElement + ParentElement + Sized {
 impl<E: InteractiveElement + ParentElement> Marked for E {}
 
 mod controls;
+mod item_hint;
 
 pub(super) use controls::{
     Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, heading, heading_width,
     icon_button, page, picked, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
 };
+
+pub(super) use item_hint::ItemHint;
 
 #[cfg(test)]
 mod tests;
