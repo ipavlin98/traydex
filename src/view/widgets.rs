@@ -176,12 +176,16 @@ pub(super) fn picture_badge(t: Theme, picture: Option<ImageSource>, icon: &'stat
 }
 
 pub(super) fn subtitle_lift(cx: &App) -> f32 {
+    pair_lift(TITLE_TYPE, SUBTITLE_TYPE, cx)
+}
+
+fn pair_lift(title: (f32, f32), subtitle: (f32, f32), cx: &App) -> f32 {
     let text = cx.text_system();
     let font = text.resolve_font(&ui_font(i18n::current()));
     let baseline = |(size, line): (f32, f32)| f32::from(text.baseline_offset(font, px(size), px(line)));
-    let cap_top = baseline(TITLE_TYPE) - f32::from(text.cap_height(font, px(TITLE_TYPE.0)));
-    let last_baseline = TITLE_TYPE.1 + space::SUBTITLE + baseline(SUBTITLE_TYPE);
-    optical_lift(cap_top, last_baseline, TITLE_TYPE.1 + space::SUBTITLE + SUBTITLE_TYPE.1)
+    let cap_top = baseline(title) - f32::from(text.cap_height(font, px(title.0)));
+    let last_baseline = title.1 + space::SUBTITLE + baseline(subtitle);
+    optical_lift(cap_top, last_baseline, title.1 + space::SUBTITLE + subtitle.1)
 }
 
 fn optical_lift(cap_top: f32, last_baseline: f32, height: f32) -> f32 {
