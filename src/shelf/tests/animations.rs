@@ -104,3 +104,14 @@ fn a_clip_scrolled_out_of_view_rests_until_it_comes_back(cx: &mut TestAppContext
     h.elapse(DELAY);
     assert_eq!(color(&mut h, &path), resting, "it rests again after leaving the view");
 }
+
+#[gpui::test]
+fn a_clip_hidden_in_a_note_has_a_picture_for_its_tooltip(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.configure(|s| s.private_attachments = true);
+    let path = h.sandbox.file("clip.gif", clip(&[RED, GREEN]));
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.send(Event::Drop(Payload::Paths(vec![path.clone()])));
+    h.settle();
+    assert_eq!(color(&mut h, &path), Some(RED));
+}

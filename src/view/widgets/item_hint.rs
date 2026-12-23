@@ -4,8 +4,6 @@ use crate::view::items::fitted_detail;
 
 const WIDTH: f32 = 348.;
 const BADGE: f32 = size::CHIP;
-const TITLE: (f32, f32) = (HINT_TEXT, line::SMALL);
-const DETAIL: (f32, f32) = (text::CAPTION, line::CAPTION);
 const LEAD: f32 = BADGE + space::M;
 
 #[derive(Clone)]
@@ -24,8 +22,8 @@ impl Render for ItemHint {
         let limit = WIDTH.min(units(window.viewport_size().width, window) - 2. * space::XS);
         let room = limit - HINT_FRAME;
         let (title_width, title) = hint_lines(t, &self.title, 0, room - LEAD, window);
-        let detail = self.meta.as_ref().map(|meta| fitted_detail(meta, DETAIL.0, room - LEAD, window));
-        let detail_width = detail.as_ref().map_or(0., |detail| measure(window, detail, DETAIL.0));
+        let detail = self.meta.as_ref().map(|meta| fitted_detail(meta, text::CAPTION, room - LEAD, window));
+        let detail_width = detail.as_ref().map_or(0., |detail| measure(window, detail, text::CAPTION));
         let keys = self.keys.as_ref().map(|keys| hint_lines(t, keys, 1, room, window));
         let keys_width = keys.as_ref().map_or(0., |(width, _)| *width);
         let widest = keys_width.max(LEAD + title_width.max(detail_width));
@@ -33,13 +31,14 @@ impl Render for ItemHint {
             div()
                 .marked("hint-detail")
                 .whitespace_nowrap()
-                .text_size(rem(DETAIL.0))
-                .line_height(rem(DETAIL.1))
+                .text_size(rem(text::CAPTION))
+                .line_height(rem(line::CAPTION))
                 .text_color(t.muted)
                 .when(detail_width > room - LEAD, |d| d.truncate())
                 .child(detail)
         });
-        let lift = if detail.is_some() { pair_lift(TITLE, DETAIL, cx) } else { 0. };
+        let lift =
+            if detail.is_some() { pair_lift((HINT_TEXT, line::SMALL), (text::CAPTION, line::CAPTION), cx) } else { 0. };
         hint_frame(t, widest, limit, window)
             .py(rem(HINT_PADDING))
             .gap(rem(space::S))
@@ -58,7 +57,7 @@ impl Render for ItemHint {
                             .flex()
                             .flex_col()
                             .gap(rem(space::SUBTITLE))
-                            .child(title.line_height(rem(TITLE.1)))
+                            .child(title.line_height(rem(line::SMALL)))
                             .children(detail),
                     ),
             )

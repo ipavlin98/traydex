@@ -525,3 +525,44 @@ fn turning_private_attachments_on_never_hides_cards_no_note_uses(cx: &mut TestAp
     h.configure(|s| s.private_attachments = true);
     assert!(on_shelf(&mut h).contains(&"внутри.pdf".to_string()));
 }
+
+fn hover_attachment(h: &mut Harness, id: &ItemId) -> gpui::Bounds<Pixels> {
+    let at = h.center(&format!("note-attach:{id}"));
+    h.cx.simulate_mouse_move(at, None, Modifiers::default());
+    h.elapse(Duration::from_millis(600));
+    h.refresh();
+    h.cx.debug_bounds("hint").expect("the attachment's tooltip")
+}
+
+#[gpui::test]
+fn an_attachment_tooltip_keeps_a_long_path_on_one_line(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let folder = "очень длинное имя папки один/очень длинное имя папки два/очень длинное имя папки три";
+        store.add_paths(vec![sandbox.file(&format!("{folder}/снимок.png"), png(80, 40))]);
+    });
+    let id = h.id_of("снимок.png");
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.cx.simulate_input("@сним");
+    h.settle();
+    h.keys("enter");
+    h.settle();
+    h.refresh();
+    let card = hover_attachment(&mut h, &id);
+    let detail = h.cx.debug_bounds("hint-detail").expect("type, size and place");
+    let badge = h.cx.debug_bounds("hint-badge").expect("the picture");
+    assert!(card.size.width <= px(348.5), "{card:?} stays compact");
+    assert!(detail.size.height <= px(16.), "{detail:?} is one line");
+    assert!(badge.right() <= detail.left() && detail.right() <= card.right(), "{badge:?} and {detail:?} in {card:?}");
+    assert!(h.cx.debug_bounds("hint:1").is_some(), "the click hint stays");
+}
+
+#[gpui::test]
+fn a_hidden_attachment_tooltip_offers_no_way_to_the_shelf(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, files(&[REPORT]));
+    private_note(&mut h);
+    h.refresh();
+    let id = h.id_of("внутри.pdf");
+    hover_attachment(&mut h, &id);
+    assert!(h.cx.debug_bounds("hint-detail").is_some());
+    assert!(h.cx.debug_bounds("hint:1").is_none(), "Ctrl+click can't find it on the shelf");
+}
