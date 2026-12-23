@@ -429,6 +429,9 @@ impl Shelf {
                             if note.picker.is_some() {
                                 load.extend(keep.iter().cloned());
                             }
+                            let attached = self.store.item(&preview.key).map(Item::attachment_ids).unwrap_or_default();
+                            let attached = attached.iter().filter_map(|id| self.store.item(id));
+                            load.extend(attached.filter(|i| self.is_animated_image(i)).map(|item| item.path.clone()));
                             note.peek.as_ref().map(|peek| &peek.id)
                         }
                         None => Some(&preview.key),
