@@ -1,3 +1,4 @@
+use self::field::Watch;
 use super::source::process_of;
 use super::{MAX_BYTES, global, global_bytes, registered};
 use crate::platform::guarded;
@@ -14,6 +15,8 @@ use windows::Win32::System::Ole::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
+
+mod field;
 
 const CLASS: PCWSTR = w!("TraydexPaste");
 const POLL: Duration = Duration::from_millis(10);
@@ -96,17 +99,33 @@ pub fn finish() {
 fn paste(text: &str, target: HWND) -> Result<()> {
     let dropped = Instant::now();
     let process = process_of(target);
+    let mut watch = Watch::new(target, process);
     let in_front = || process_of(unsafe { GetForegroundWindow() }) == process;
     if !in_front() {
         let _ = unsafe { SetForegroundWindow(GetAncestor(target, GA_ROOT)) };
     }
     ensure!(wait(RELEASE_LIMIT, || !held()), "keys are still held");
     let board = Board::new()?;
-    let kept = board.keep()?;
-    let pasted = board.offer(text, process).and_then(|()| {
-        board.pump(SETTLE.saturating_sub(dropped.elapsed()).max(QUIET), || false);
+    let mut settle = || {
+        let left = SETTLE.saturating_sub(dropped.elapsed() + QUIET);
+        let ready = board.pump(left, || in_front() && watch.arrived());
+        board.pump(QUIET, || false);
+        let cause = if ready { "the focus came to a field" } else { "no sign from the app" };
+        log::debug!("Settled {} ms after the drop: {cause}", dropped.elapsed().as_millis());
         ensure!(answers(target), "the app doesn't respond");
         ensure!(in_front() && !held(), "another window came to the front or a key is held");
+        Ok(())
+    };
+    if field::native(process).is_some() {
+        settle()?;
+        if let Some(field) = field::native(process) {
+            log::debug!("Handing the note's text straight to the field");
+            return field::insert(field, text, READ_LIMIT);
+        }
+    }
+    let kept = board.keep()?;
+    let pasted = board.offer(text, process).and_then(|()| {
+        settle()?;
         OFFER.with_borrow_mut(|offer| offer.iter_mut().for_each(|offer| offer.pressed = true));
         press()?;
         log::debug!("Pasting the note's text {} ms after the drop", dropped.elapsed().as_millis());
@@ -116,6 +135,10 @@ fn paste(text: &str, target: HWND) -> Result<()> {
     });
     board.restore(&kept).context("couldn't put the clipboard back")?;
     pasted
+}
+
+fn lines(text: &str) -> String {
+    text.replace('\r', "").replace('\n', "\r\n")
 }
 
 fn answers(window: HWND) -> bool {
@@ -261,8 +284,7 @@ impl Board {
     }
 
     fn offer(&self, text: &str, reader: u32) -> Result<()> {
-        let text = text.replace('\r', "").replace('\n', "\r\n");
-        let text = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let text = lines(text).encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         let _opened = self.open(OPEN_LIMIT)?;
         unsafe { EmptyClipboard()? };
         OFFER.set(Some(Offer { text, reader, pressed: false, read: false }));
@@ -271,7 +293,7 @@ impl Board {
         stay_out_of_history()
     }
 
-    fn pump(&self, limit: Duration, done: impl Fn() -> bool) -> bool {
+    fn pump(&self, limit: Duration, mut done: impl FnMut() -> bool) -> bool {
         let deadline = Instant::now() + limit;
         loop {
             let mut message = MSG::default();
