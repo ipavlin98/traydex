@@ -351,6 +351,7 @@ fn search(index: usize) -> Action {
     Action::new(actions::Kind::Search { url: format!("https://find{index}.example/?q=%s") })
 }
 
+mod animations;
 mod folders;
 mod items;
 mod jobs;

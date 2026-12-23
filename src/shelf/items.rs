@@ -8,11 +8,15 @@ use crate::system::DragEnd;
 use crate::textarea::CopiedNote;
 use gpui::*;
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Rows {
     pub columns: usize,
+    pub first: usize,
+    pub last: usize,
+    pub side: u32,
     pub top: f32,
     pub pitch: f32,
     pub gap: f32,
@@ -20,14 +24,19 @@ pub(crate) struct Rows {
 
 impl Rows {
     pub fn snapped(columns: usize, top: f32, height: f32, gap: f32, scale: f32) -> Self {
-        let gap = snap(gap, scale);
-        Self { columns, top: snap(top, scale), pitch: snap(height, scale) + gap, gap }
+        let (height, gap) = (snap(height, scale), snap(gap, scale));
+        let side = (height * scale).ceil() as u32;
+        Self { columns, first: 0, last: 0, side, top: snap(top, scale), pitch: height + gap, gap }
+    }
+
+    pub fn showing(self, rows: Range<usize>) -> Self {
+        Self { first: rows.start, last: rows.end, ..self }
     }
 }
 
 impl Default for Rows {
     fn default() -> Self {
-        Self { columns: 1, top: 0., pitch: 0., gap: 0. }
+        Self { columns: 1, first: 0, last: 0, side: 0, top: 0., pitch: 0., gap: 0. }
     }
 }
 
@@ -40,8 +49,14 @@ impl Shelf {
         &self.selection
     }
 
-    pub(crate) fn record_rows(&self, rows: Rows) {
-        self.rows.set(rows);
+    pub(crate) fn record_rows(&self, rows: Rows, cx: &mut Context<Self>) {
+        if self.rows.replace(rows) == rows {
+            return;
+        }
+        let shelf = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = shelf.update(cx, |shelf, cx| shelf.guarded(cx, |shelf, cx| shelf.sync_animations(cx)));
+        });
     }
 
     pub(super) fn reveal_row(&self, row: usize) {
