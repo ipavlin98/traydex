@@ -418,7 +418,7 @@ impl Shelf {
             (Some(item), Some(loaded)) => peek_caption(t, item, loaded),
             _ => Some(div().text_color(t.faint).child(tr().mention_gone)),
         };
-        let divided = body.is_some();
+        let divided = body.is_some() && caption.is_some();
         let card = floating(t, WIDTH)
             .w_auto()
             .max_w(rem(WIDTH))
@@ -428,13 +428,8 @@ impl Shelf {
             .text_size(rem(text::SMALL))
             .line_height(rem(line::SMALL))
             .children(body.map(|(_, body)| body))
-            .children(caption.map(|caption| {
-                caption
-                    .marked("mention-peek-caption")
-                    .px(rem(space::M))
-                    .py(rem(space::S))
-                    .when(divided, |d| d.border_t_1().border_color(t.border))
-            }))
+            .children(divided.then(|| div().mx(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border)))
+            .children(caption.map(|caption| caption.marked("mention-peek-caption").px(rem(space::M)).py(rem(space::S))))
             .enter("mention-peek-enter", Motion::Drop, self.animated());
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }
