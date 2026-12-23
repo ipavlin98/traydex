@@ -116,8 +116,10 @@ check failed; automatic checks only write failures to the log. The version itsel
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
   and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
   has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
-  attached files without the `.txt`, and a moment later Traydex pastes the note's text into it with `Ctrl+V`, into
-  the field that has the focus there. The clipboard is only borrowed for that: everything on it is saved first and put
+  attached files without the `.txt`, and then Traydex puts the note's text into the field that has the focus there: as
+  soon as the app reports that a text field got the focus, or 350 ms after the drop when it reports nothing (most
+  browsers and messengers). Plain multi-line Windows fields (Edit, RichEdit) get the text directly; everywhere else it's
+  pasted with `Ctrl+V`. The clipboard is only borrowed for that: everything on it is saved first and put
   back once the app has read the text, the text stays out of the clipboard history (`Win+V`), and anything you copy
   meanwhile wins. The text isn't pasted when the clipboard can't be saved in full (files copied from a mail app or a
   remote desktop), when another window comes to the front, when a key stays held, or into Explorer, file dialogs and
@@ -138,7 +140,8 @@ check failed; automatic checks only write failures to the log. The version itsel
   and shows the card on the shelf, selected. Dragging a chip out works like dragging its card. `Ctrl+V` of files or a
   screenshot and dropping files on an open note put them on the shelf and mentions to them at the caret; text is
   pasted as text. When a note has attachments, a compact attachment strip appears at the bottom of the note so you can
-  see, open or drag individual files — or drag all of them out at once; on the shelf, cards cited in notes show a
+  see, open or drag individual files — or drag all of them out at once. Hovering an attachment there shows its picture
+  or icon, name, type, size and place (a long path is shortened in the middle) and the click shortcuts. On the shelf, cards cited in notes show a
   subtle note icon with a tooltip listing the citing notes. Removing a card that another note mentions (with the cross, `Delete` or the *Selected* bar) first
   asks at the bottom of the window, since those links would break; removing the card together with every note that
   mentions it goes at once. A chip of a card removed from the shelf turns grey and says so; restoring the card from the Recycle

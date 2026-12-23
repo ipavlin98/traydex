@@ -40,6 +40,7 @@ fn specs() -> Vec<Spec> {
             "A note dropped on another app gives it the picture and pastes the text, the clipboard comes back",
             true,
         ),
+        spec("note-to-field", "A note dropped on a plain text field fills it without touching the clipboard", true),
         spec("leaves-after-drop", "With the setting on, a card dropped on another app leaves the shelf", true),
         spec(
             "corner-drag",
@@ -56,6 +57,23 @@ fn specs() -> Vec<Spec> {
 
 const CORNER_DRAG_ZONE: i32 = 440;
 const PLUGIN_ID: &str = "e2e-plugin";
+const NOTE_TEXT: &str = "Первая строка\r\nсхема.png\r\nвторая — 42";
+
+fn note_with_picture(ctx: &Ctx) -> Result<(POINT, PathBuf)> {
+    ctx.reset()?;
+    let picture = write(&ctx.sandbox.folder("dnd-note")?.join("схема.png"), b"picture")?;
+    let attached = app::path_item(&picture);
+    let id = attached["id"].as_str().context("the picture has an id")?.to_owned();
+    let mut note = app::note_item(ctx, &format!("Первая строка\n@[схема.png](traydex:{id})\nвторая — 42"))?;
+    note["kind"] = json!("Note");
+    let grab = format!("item:{}", note["id"].as_str().context("the note has an id")?);
+    let mut settings = app::settings(ctx);
+    settings["separate_notes"] = json!(false);
+    ctx.start(settings, vec![note, attached], zip_tile(), &[])?;
+    let traydex = ctx.app()?;
+    let diag = traydex.wait_diag("the note is on the shelf", Duration::from_secs(8), |d| d.has(&grab))?;
+    Ok((traydex.point(&diag, &grab)?, picture))
+}
 
 fn write_bundle(path: &Path) -> Result<()> {
     let manifest = json!({ "id": PLUGIN_ID, "name": "E2E plugin", "entry": "main.ps1" }).to_string();
@@ -291,19 +309,7 @@ fn run(s: &mut Session) {
     });
 
     s.run("note-to-app", |ctx| {
-        ctx.reset()?;
-        let picture = write(&ctx.sandbox.folder("dnd-note")?.join("схема.png"), b"picture")?;
-        let attached = app::path_item(&picture);
-        let id = attached["id"].as_str().context("the picture has an id")?.to_owned();
-        let mut note = app::note_item(ctx, &format!("Первая строка\n@[схема.png](traydex:{id})\nвторая — 42"))?;
-        note["kind"] = json!("Note");
-        let grab = format!("item:{}", note["id"].as_str().context("the note has an id")?);
-        let mut settings = app::settings(ctx);
-        settings["separate_notes"] = json!(false);
-        ctx.start(settings, vec![note, attached], zip_tile(), &[])?;
-        let traydex = ctx.app()?;
-        let diag = traydex.wait_diag("the note is on the shelf", Duration::from_secs(8), |d| d.has(&grab))?;
-        let from = traydex.point(&diag, &grab)?;
+        let (from, picture) = note_with_picture(ctx)?;
         let own = "скопировано раньше";
         anyhow::ensure!(win::set_clipboard_text(own), "couldn't fill the clipboard");
         helper::accept_files(true);
@@ -312,9 +318,26 @@ fn run(s: &mut Session) {
         let dropped = helper::dropped();
         helper::accept_files(false);
         expect_eq("the app got only the picture, without the .txt", Some(vec![picture]), dropped)?;
-        expect_eq("pasted text", "Первая строка\r\nсхема.png\r\nвторая — 42".to_string(), pasted?)?;
+        expect_eq("pasted text", NOTE_TEXT.to_string(), pasted?)?;
         wait("the clipboard came back", Duration::from_secs(5), || win::clipboard_text().filter(|text| text == own))
             .map_err(|_| mismatch("clipboard after the paste", own, win::clipboard_text().unwrap_or_default()))?;
+        Ok(())
+    });
+
+    s.run("note-to-field", |ctx| {
+        let (from, picture) = note_with_picture(ctx)?;
+        anyhow::ensure!(win::set_clipboard_text("скопировано раньше"), "couldn't fill the clipboard");
+        let untouched = win::clipboard_changes();
+        helper::show_field(true);
+        helper::accept_files(true);
+        input::drag(from, win::center(ctx.layout.helper), 30)?;
+        let filled = wait("the text came to the field", Duration::from_secs(8), helper::field_text);
+        let dropped = helper::dropped();
+        helper::accept_files(false);
+        helper::show_field(false);
+        expect_eq("the app got only the picture", Some(vec![picture]), dropped)?;
+        expect_eq("text in the field", NOTE_TEXT.to_string(), filled?)?;
+        expect_eq("clipboard changes", untouched, win::clipboard_changes())?;
         Ok(())
     });
 

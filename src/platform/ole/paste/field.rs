@@ -126,3 +126,6 @@ pub(super) fn insert(field: HWND, text: &str, limit: Duration) -> Result<()> {
     ensure!(answer.0 != 0, "the field didn't take the text: {}", windows::core::Error::from_thread());
     Ok(())
 }
+
+#[cfg(test)]
+pub(super) mod tests;

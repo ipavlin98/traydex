@@ -116,7 +116,7 @@ fn paste(text: &str, target: HWND) -> Result<()> {
         ensure!(in_front() && !held(), "another window came to the front or a key is held");
         Ok(())
     };
-    if field::native(process).is_some() {
+    if board.pump(QUIET, || field::native(process).is_some()) {
         settle()?;
         if let Some(field) = field::native(process) {
             log::debug!("Handing the note's text straight to the field");
