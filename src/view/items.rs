@@ -230,16 +230,11 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let key = item.id.clone();
-        let (selected, exists) = self.item_state(item);
+        let (selected, _) = self.item_state(item);
         let preview = if selected {
             badge_icon(t, "check", ICON_SIZE, true)
-        } else if item.kind == Kind::Image
-            && exists
-            && let Some(source) = self.image_source(&item.path, cx)
-        {
-            badge(t, ICON_SIZE, false).child(img(source).size_full().object_fit(ObjectFit::Cover))
         } else {
-            badge_icon(t, item.icon(), ICON_SIZE, false)
+            picture_badge(t, self.item_picture(item, cx), item.icon(), ICON_SIZE)
         };
         let pointer = !self.hovered().keyboard();
         let lit = self.hovered().lit(&Hovered::Item(key.clone()));
@@ -274,6 +269,12 @@ impl Shelf {
                     .child(self.item_buttons(t, item, lit, cx))
                     .children(self.pin_mark(t, item, lit)),
             )
+    }
+
+    pub(super) fn item_picture(&self, item: &Item, cx: &App) -> Option<ImageSource> {
+        (item.kind == Kind::Image && self.catalog().exists(&item.id))
+            .then(|| self.image_source(&item.path, cx))
+            .flatten()
     }
 
     pub(super) fn cover(&self, t: Theme, item: &Item, exists: bool, width: f32, height: f32, cx: &App) -> Div {
@@ -411,30 +412,33 @@ impl Shelf {
     }
 }
 
-fn detail(meta: &Meta, visible: f32, window: &Window) -> (SharedString, Option<SharedString>) {
-    let with = |place: &str| format!("{} · {place}", meta.detail);
-    let clear = (visible - FADE).max(0.);
-    let fade_edge = (visible - FADE * 0.5).max(0.);
+fn placed(meta: &Meta, place: &str) -> String {
+    format!("{} · {place}", meta.detail)
+}
+
+fn full_detail(meta: &Meta) -> String {
     match &meta.location {
-        None => {
-            let clipped = measure(window, &meta.detail, text::CAPTION) > fade_edge;
-            let text: SharedString = meta.detail.clone().into();
-            (text.clone(), clipped.then_some(text))
-        }
-        Some(Location::Storage) => {
-            let full = with(tr().only_in_traydex);
-            let clipped = measure(window, &full, text::CAPTION) > fade_edge;
-            let text: SharedString = full.into();
-            (text.clone(), clipped.then_some(text))
-        }
-        Some(Location::Folder(folder)) => {
-            let full_path = folder.display().to_string();
-            let shortened = shorten_path(folder, |place| measure(window, &with(place), text::CAPTION) <= clear);
-            let shown = with(&shortened);
-            let clipped = shortened != full_path || measure(window, &shown, text::CAPTION) > fade_edge;
-            (shown.into(), clipped.then(|| with(&full_path).into()))
-        }
+        _ if !meta.exists => tr().missing.to_string(),
+        None => meta.detail.clone(),
+        Some(Location::Storage) => placed(meta, tr().only_in_traydex),
+        Some(Location::Folder(folder)) => placed(meta, &folder.display().to_string()),
     }
+}
+
+pub(super) fn fitted_detail(meta: &Meta, size: f32, room: f32, window: &Window) -> String {
+    match &meta.location {
+        Some(Location::Folder(folder)) if meta.exists => {
+            placed(meta, &shorten_path(folder, |place| measure(window, &placed(meta, place), size) <= room))
+        }
+        _ => full_detail(meta),
+    }
+}
+
+fn detail(meta: &Meta, visible: f32, window: &Window) -> (SharedString, Option<SharedString>) {
+    let full = full_detail(meta);
+    let shown = fitted_detail(meta, text::CAPTION, (visible - FADE).max(0.), window);
+    let clipped = shown != full || measure(window, &shown, text::CAPTION) > (visible - FADE * 0.5).max(0.);
+    (shown.into(), clipped.then(|| full.into()))
 }
 
 fn overlay<E: Styled>(t: Theme, element: E) -> E {

@@ -18,6 +18,7 @@ const NOTICE_TIER_GAP: f32 = space::M;
 const HINT_WIDTH: f32 = 320.;
 const HINT_TEXT: f32 = text::SMALL;
 const HINT_PADDING: f32 = space::M;
+const HINT_FRAME: f32 = 2. * (HINT_PADDING + size::HAIRLINE);
 const SKELETON_HEIGHT: f32 = 8.;
 const TITLE_TYPE: (f32, f32) = (text::BODY, line::BODY);
 const SUBTITLE_TYPE: (f32, f32) = (text::CAPTION, line::CAPTION);
@@ -167,13 +168,24 @@ pub(super) fn badge_icon(t: Theme, name: impl Into<SharedString>, size: f32, act
     badge(t, size, active).child(icon(name, if active { t.on_accent } else { t.text }, size * glyph::BADGE_SHARE))
 }
 
+pub(super) fn picture_badge(t: Theme, picture: Option<ImageSource>, icon: &'static str, size: f32) -> Div {
+    match picture {
+        Some(source) => badge(t, size, false).child(img(source).size_full().object_fit(ObjectFit::Cover)),
+        None => badge_icon(t, icon, size, false),
+    }
+}
+
 pub(super) fn subtitle_lift(cx: &App) -> f32 {
+    pair_lift(TITLE_TYPE, SUBTITLE_TYPE, cx)
+}
+
+fn pair_lift(title: (f32, f32), subtitle: (f32, f32), cx: &App) -> f32 {
     let text = cx.text_system();
     let font = text.resolve_font(&ui_font(i18n::current()));
     let baseline = |(size, line): (f32, f32)| f32::from(text.baseline_offset(font, px(size), px(line)));
-    let cap_top = baseline(TITLE_TYPE) - f32::from(text.cap_height(font, px(TITLE_TYPE.0)));
-    let last_baseline = TITLE_TYPE.1 + space::SUBTITLE + baseline(SUBTITLE_TYPE);
-    optical_lift(cap_top, last_baseline, TITLE_TYPE.1 + space::SUBTITLE + SUBTITLE_TYPE.1)
+    let cap_top = baseline(title) - f32::from(text.cap_height(font, px(title.0)));
+    let last_baseline = title.1 + space::SUBTITLE + baseline(subtitle);
+    optical_lift(cap_top, last_baseline, title.1 + space::SUBTITLE + subtitle.1)
 }
 
 fn optical_lift(cap_top: f32, last_baseline: f32, height: f32) -> f32 {
@@ -294,13 +306,12 @@ impl Render for Hint {
     }
 }
 
-pub(super) fn hint_card(t: Theme, tip: &Tip, window: &Window) -> Div {
-    let inner = HINT_WIDTH - 2. * HINT_PADDING - 2.;
+fn hint_lines(t: Theme, tip: &Tip, first: usize, room: f32, window: &Window) -> (f32, Div) {
     let lines: Vec<_> = tip
         .lines()
         .map(|line| {
             let (text, keys) = line.full_text();
-            let rows = wrap(window, &text, HINT_TEXT, inner);
+            let rows = wrap(window, &text, HINT_TEXT, room);
             (text, keys, rows)
         })
         .collect();
@@ -311,22 +322,8 @@ pub(super) fn hint_card(t: Theme, tip: &Tip, window: &Window) -> Div {
         })
         .fold(0., f32::max);
     let muted = HighlightStyle { color: Some(t.muted.into()), ..Default::default() };
-    div()
-        .marked("hint")
-        .font(ui_font(i18n::current()))
-        .text_size(rem(HINT_TEXT))
-        .w(rem(snap(widest + 2. * HINT_PADDING + 2., scale(window)).min(HINT_WIDTH)))
-        .px(rem(HINT_PADDING))
-        .py(rem(space::XS))
-        .rounded(rem(radius::SMALL))
-        .border_1()
-        .border_color(t.border_strong)
-        .bg(t.surface)
-        .text_color(t.text)
-        .flex()
-        .flex_col()
-        .gap(rem(space::X2S))
-        .children(lines.into_iter().enumerate().map(|(index, (text, keys, rows))| {
+    let column = div().flex().flex_col().gap(rem(space::X2S)).children(lines.into_iter().zip(first..).map(
+        |((text, keys, rows), index)| {
             div().marked(format!("hint:{index}")).flex().flex_col().items_start().children(
                 rows.into_iter().enumerate().map(|(n, row)| {
                     let keys = keys.as_ref().and_then(|keys| {
@@ -339,7 +336,31 @@ pub(super) fn hint_card(t: Theme, tip: &Tip, window: &Window) -> Div {
                         .child(StyledText::new(text.get(row).unwrap_or_default().to_string()).with_highlights(keys))
                 }),
             )
-        }))
+        },
+    ));
+    (widest, column)
+}
+
+fn hint_frame(t: Theme, widest: f32, limit: f32, window: &Window) -> Div {
+    div()
+        .marked("hint")
+        .font(ui_font(i18n::current()))
+        .text_size(rem(HINT_TEXT))
+        .w(rem(snap(widest + HINT_FRAME, scale(window)).min(limit)))
+        .px(rem(HINT_PADDING))
+        .py(rem(space::XS))
+        .rounded(rem(radius::SMALL))
+        .border_1()
+        .border_color(t.border_strong)
+        .bg(t.surface)
+        .text_color(t.text)
+        .flex()
+        .flex_col()
+}
+
+pub(super) fn hint_card(t: Theme, tip: &Tip, window: &Window) -> Div {
+    let (widest, lines) = hint_lines(t, tip, 0, HINT_WIDTH - HINT_FRAME, window);
+    hint_frame(t, widest, HINT_WIDTH, window).child(lines)
 }
 
 pub(super) fn hint(t: Theme, tip: impl Into<Tip>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -606,11 +627,14 @@ pub(super) trait Marked: InteractiveElement + ParentElement + Sized {
 impl<E: InteractiveElement + ParentElement> Marked for E {}
 
 mod controls;
+mod item_hint;
 
 pub(super) use controls::{
     Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, heading, heading_width,
     icon_button, page, picked, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
 };
+
+pub(super) use item_hint::ItemHint;
 
 #[cfg(test)]
 mod tests;

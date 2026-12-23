@@ -265,6 +265,10 @@ pub fn clear_clipboard() -> bool {
     with_clipboard(|| unsafe { EmptyClipboard() }.ok().map(|()| true)).unwrap_or(false)
 }
 
+pub fn clipboard_changes() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 pub fn clipboard_text() -> Option<String> {
     with_clipboard(|| unsafe {
         GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|handle| {

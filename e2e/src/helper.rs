@@ -12,7 +12,7 @@ use windows::Win32::{
         Ole::{CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, IDropSource, OleInitialize},
     },
     UI::{
-        Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_V},
+        Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_V},
         Shell::{DragAcceptFiles, DragFinish, HDROP, SHCreateDataObject, SHDoDragDrop},
         WindowsAndMessaging::*,
     },
@@ -25,6 +25,7 @@ pub enum Payload {
 }
 
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+static FIELD: AtomicIsize = AtomicIsize::new(0);
 static ARMED: Mutex<Option<Payload>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static EFFECT: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -35,6 +36,23 @@ const REPAINT: u32 = WM_APP + 1;
 
 pub fn window() -> HWND {
     HWND(WINDOW.load(Ordering::SeqCst) as _)
+}
+
+fn field() -> HWND {
+    HWND(FIELD.load(Ordering::SeqCst) as _)
+}
+
+pub fn show_field(shown: bool) {
+    unsafe {
+        let _ = SetWindowTextW(field(), w!(""));
+        let _ = ShowWindow(field(), if shown { SW_SHOWNA } else { SW_HIDE });
+    }
+}
+
+pub fn field_text() -> Option<String> {
+    let mut text = [0u16; 512];
+    let length = unsafe { GetWindowTextW(field(), &mut text) } as usize;
+    (length > 0).then(|| String::from_utf16_lossy(&text[..length]))
 }
 
 pub fn status(text: &str) {
@@ -200,6 +218,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             *PASTED.lock().unwrap_or_else(|e| e.into_inner()) = crate::win::clipboard_text();
             LRESULT(0)
         }
+        WM_SETFOCUS if unsafe { IsWindowVisible(field()) }.as_bool() => {
+            let _ = unsafe { SetFocus(Some(field())) };
+            LRESULT(0)
+        }
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
         WM_DESTROY => {
             unsafe { PostQuitMessage(0) };
@@ -241,6 +263,21 @@ pub fn start(rect: RECT) -> anyhow::Result<HWND> {
             return;
         };
         WINDOW.store(hwnd.0 as isize, Ordering::SeqCst);
+        let field = CreateWindowExW(
+            Default::default(),
+            w!("EDIT"),
+            None,
+            WS_CHILD | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL) as u32),
+            0,
+            0,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            Some(hwnd),
+            None,
+            Some(instance.into()),
+            None,
+        );
+        FIELD.store(field.unwrap_or_default().0 as isize, Ordering::SeqCst);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let _ = tx.send(Some(hwnd.0 as isize));
         let mut msg = MSG::default();

@@ -113,3 +113,12 @@ fn the_clipboard_is_only_borrowed() {
     clipboard_watchers_dont_see_the_text_before_the_paste();
     a_clipboard_that_cant_be_saved_is_left_untouched();
 }
+
+#[test]
+fn plain_fields_and_their_focus_are_recognized() {
+    if !isolated("plain_fields_and_their_focus_are_recognized") {
+        return;
+    }
+    super::field::tests::the_text_goes_to_the_caret_of_a_plain_field();
+    super::field::tests::only_focus_in_a_field_that_can_be_edited_counts();
+}

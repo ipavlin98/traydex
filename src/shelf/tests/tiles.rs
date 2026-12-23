@@ -528,3 +528,20 @@ fn a_wheel_past_the_edge_of_a_row_hides_nothing_on_the_other_side() {
     assert!(!Edge::Start.hidden(px(-40.), overflows), "scrolled past the start");
     assert!(Edge::Start.hidden(px(140.), overflows) && Edge::End.hidden(px(-40.), overflows));
 }
+
+#[gpui::test]
+fn a_short_last_row_of_drop_tiles_spans_the_whole_width(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.clear_tiles();
+    h.act(|shelf, _, cx| {
+        for index in 0..5 {
+            shelf.add_action(search(index), cx).expect("below the limit");
+        }
+    });
+    h.send(Event::Hover(true));
+    h.refresh();
+    let [all, first, last] =
+        ["drop-tiles", "drop-tile:0", "drop-tile:4"].map(|mark| h.cx.debug_bounds(mark).expect(mark));
+    assert!(last.top() >= first.bottom(), "{last:?} is on a row below {first:?}");
+    assert_eq!((last.left(), last.right()), (all.left(), all.right()));
+}

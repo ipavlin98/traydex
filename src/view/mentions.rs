@@ -1,4 +1,5 @@
 use super::preview::{MONO, entry_icon};
+use super::widgets::ItemHint;
 use super::*;
 use crate::preview::{Content, Entry, Line, Loaded};
 use crate::shelf::{NoteFind, NotePeek, SpellMenu};
@@ -205,6 +206,17 @@ impl Shelf {
         floated(card, place(spell.bounds, height, window)).into_any_element()
     }
 
+    fn attachment_hint(&self, t: Theme, item: &Item, cx: &App) -> ItemHint {
+        ItemHint {
+            theme: t,
+            picture: self.item_picture(item, cx),
+            icon: item.icon(),
+            title: Tip::plain(item.title.clone()),
+            meta: self.catalog().meta(&item.id).cloned(),
+            keys: (!self.private(item)).then(|| Tip::muted(tr().mention_hint)),
+        }
+    }
+
     pub(super) fn note_attachments_strip(
         &self,
         t: Theme,
@@ -223,8 +235,7 @@ impl Shelf {
                 let id = attached.id.clone();
                 let press_id = id.clone();
                 let exists = self.catalog().exists(&id);
-                let tip = Tip::plain(attached.title.clone());
-                let tip = if self.private(attached) { tip } else { tip.line(Tip::muted(tr().mention_hint)) };
+                let tip = self.attachment_hint(t, attached, cx);
                 div()
                     .id(SharedString::from(format!("note-attach-{id}")))
                     .marked(format!("note-attach:{id}"))
@@ -245,7 +256,7 @@ impl Shelf {
                     .hover(move |s| s.bg(t.hover).border_color(t.border_strong))
                     .child(icon(attached.icon(), if exists { t.accent_text } else { t.faint }, glyph::XS))
                     .child(div().min_w_0().truncate().child(attached.title.clone()))
-                    .tooltip(hint(t, tip))
+                    .tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.safe_listener(move |shelf, event: &MouseDownEvent, _, cx| {
@@ -390,24 +401,13 @@ impl Shelf {
             .text_size(rem(text::SMALL))
             .text_color(if chosen { t.text } else { t.muted })
             .when(chosen, |d| d.bg(t.hover))
-            .child(self.mention_badge(t, item, PICK_BADGE, cx))
+            .child(picture_badge(t, self.item_picture(item, cx), item.icon(), PICK_BADGE))
             .child(div().flex_1().min_w_0().truncate().child(item.title.clone()))
             .child(div().flex_shrink_0().max_w(rem(DETAIL_WIDTH)).truncate().text_color(t.faint).child(detail))
             .on_mouse_move(cx.safe_listener(move |shelf, _: &MouseMoveEvent, _, cx| shelf.point_pick(index, cx)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.pick_mention(&id, cx)))
             .into_any_element()
-    }
-
-    fn mention_badge(&self, t: Theme, item: &Item, side: f32, cx: &App) -> Div {
-        if item.kind == Kind::Image
-            && self.catalog().exists(&item.id)
-            && let Some(source) = self.image_source(&item.path, cx)
-        {
-            badge(t, side, false).child(img(source).size_full().object_fit(ObjectFit::Cover))
-        } else {
-            badge_icon(t, item.icon(), side, false)
-        }
     }
 
     fn peek_card(&self, t: Theme, peek: &NotePeek, window: &Window, cx: &App) -> AnyElement {
@@ -418,7 +418,7 @@ impl Shelf {
             (Some(item), Some(loaded)) => peek_caption(t, item, loaded),
             _ => Some(div().text_color(t.faint).child(tr().mention_gone)),
         };
-        let divided = body.is_some();
+        let divided = body.is_some() && caption.is_some();
         let card = floating(t, WIDTH)
             .w_auto()
             .max_w(rem(WIDTH))
@@ -428,13 +428,8 @@ impl Shelf {
             .text_size(rem(text::SMALL))
             .line_height(rem(line::SMALL))
             .children(body.map(|(_, body)| body))
-            .children(caption.map(|caption| {
-                caption
-                    .marked("mention-peek-caption")
-                    .px(rem(space::M))
-                    .py(rem(space::S))
-                    .when(divided, |d| d.border_t_1().border_color(t.border))
-            }))
+            .children(divided.then(|| div().mx(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border)))
+            .children(caption.map(|caption| caption.marked("mention-peek-caption").px(rem(space::M)).py(rem(space::S))))
             .enter("mention-peek-enter", Motion::Drop, self.animated());
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }

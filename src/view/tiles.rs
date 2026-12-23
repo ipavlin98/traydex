@@ -1,5 +1,5 @@
 use super::FADE;
-use super::widgets::{Marked, Tip, action_glyph, dimmed, grid, hint, measure, spinner, subtitle_lift, subtitled};
+use super::widgets::{Marked, Tip, action_glyph, dimmed, hint, measure, spinner, subtitle_lift, subtitled};
 use crate::actions::{Action, Tile, TileId};
 use crate::design::{Raster, glyph, line, radius, rem, size, snap_up, space, text};
 use crate::geometry::{
@@ -94,6 +94,10 @@ fn filled_columns(room: f32, space: f32, count: usize) -> Option<usize> {
 impl Layout {
     fn glyph(self) -> f32 {
         if self.compact { glyph::L } else { glyph::XL }
+    }
+
+    fn row(self, width: f32, count: usize) -> Self {
+        Self { lift: self.lift, ..sized(width - GUTTER * 2., count, self.compact, self.zone) }
     }
 }
 
@@ -332,21 +336,25 @@ impl Shelf {
     pub(super) fn drop_targets(&self, t: Theme, viewport: Size<f32>, cx: &mut Context<Self>) -> AnyElement {
         let lending = self.session().lending();
         let show_zone = !lending || self.moving_workspace();
-        let shown = || self.tiles().iter().enumerate().filter(|(_, tile)| lending || !tile.action.cancels());
+        let shown: Vec<_> =
+            self.tiles().iter().enumerate().filter(|(_, tile)| lending || !tile.action.cancels()).collect();
         let layout =
-            Layout { lift: subtitle_lift(cx), ..layout(viewport.width, viewport.height, shown().count(), show_zone) };
+            Layout { lift: subtitle_lift(cx), ..layout(viewport.width, viewport.height, shown.len(), show_zone) };
         let jobs = self.jobs(cx);
-        let tiles: Vec<_> = shown()
-            .map(|(index, tile)| {
-                if tile.action.cancels() {
-                    self.cancel_tile(t, &tile.action, layout)
-                } else {
-                    self.tile(t, index, tile.id, &tile.action, layout, jobs)
-                }
+        let rows: Vec<_> = shown
+            .chunks(layout.columns)
+            .map(|row| {
+                let layout = layout.row(viewport.width, row.len());
+                let tiles = row.iter().map(|&(index, tile)| {
+                    if tile.action.cancels() {
+                        self.cancel_tile(t, &tile.action, layout)
+                    } else {
+                        self.tile(t, index, tile.id, &tile.action, layout, jobs)
+                    }
+                });
+                div().flex().gap(rem(TILE_GAP)).when(!show_zone, |row| row.flex_1()).children(tiles)
             })
             .collect();
-        let rows =
-            grid(tiles, layout.columns, TILE_GAP).into_iter().map(|row| row.when(!show_zone, |row| row.flex_1()));
         let regions = self.regions().clone();
         div()
             .flex_1()
