@@ -2,7 +2,7 @@ use crate::store;
 use anyhow::{Context, Result, bail};
 use gif::{ColorOutput, DecodeOptions, DisposalMethod};
 use gpui::RenderImage;
-use image::{ImageFormat, RgbaImage};
+use image::{ImageBuffer, ImageFormat, Rgba, RgbaImage, imageops};
 use image_webp::{DecodingError as WebpError, WebPDecoder};
 use std::fs;
 use std::io::Cursor;
@@ -15,7 +15,9 @@ const MAX_PIXELS: u64 = 4096 * 4096;
 const DEFAULT_DELAY: Duration = Duration::from_millis(100);
 const MIN_GIF_DELAY_MS: u64 = 20;
 const MIN_WEBP_DELAY_MS: u64 = 10;
+pub const FULL_SIZE: u32 = u32::MAX;
 
+#[derive(Clone)]
 pub struct Frame {
     pub image: Arc<RenderImage>,
     pub delay: Duration,
@@ -40,6 +42,7 @@ pub struct WebPStream {
 pub struct GifStream {
     bytes: Arc<[u8]>,
     decoder: gif::Decoder<Cursor<Arc<[u8]>>>,
+    frames: Option<usize>,
     width: usize,
     height: usize,
     canvas: Vec<u8>,
@@ -65,10 +68,71 @@ pub fn open(path: &Path) -> Result<Opened> {
 }
 
 impl Stream {
-    pub fn next(&mut self) -> Result<Frame> {
-        match self {
+    pub fn next(&mut self, side: u32) -> Result<Frame> {
+        let frame = match self {
             Stream::WebP(stream) => stream.next(),
             Stream::Gif(stream) => stream.next(),
+        }?;
+        Ok(Frame { image: shrink(frame.image, side)?, ..frame })
+    }
+
+    pub fn frames(&self) -> Option<usize> {
+        match self {
+            Stream::WebP(stream) => Some(stream.decoder.num_frames() as usize),
+            Stream::Gif(stream) => stream.frames,
+        }
+    }
+
+    pub fn frame_bytes(&self, side: u32) -> u64 {
+        let (width, height) = match self {
+            Stream::WebP(stream) => stream.decoder.dimensions(),
+            Stream::Gif(stream) => (stream.width as u32, stream.height as u32),
+        };
+        let (width, height) = covering(width, height, side);
+        u64::from(width) * u64::from(height) * 4
+    }
+}
+
+fn covering(width: u32, height: u32, side: u32) -> (u32, u32) {
+    let least = width.min(height);
+    if least <= side {
+        return (width, height);
+    }
+    let scaled = |length: u32| (u64::from(length) * u64::from(side)).div_ceil(u64::from(least)) as u32;
+    (scaled(width), scaled(height))
+}
+
+fn shrink(image: Arc<RenderImage>, side: u32) -> Result<Arc<RenderImage>> {
+    let size = image.size(0).map(|length| length.0 as u32);
+    let (width, height) = covering(size.width, size.height, side);
+    if (width, height) == (size.width, size.height) {
+        return Ok(image);
+    }
+    let mut pixels = image.as_bytes(0).context("Image has no frames")?.to_vec();
+    let opaque = pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == u8::MAX);
+    if !opaque {
+        weigh_by_alpha(&mut pixels);
+    }
+    let full = ImageBuffer::<Rgba<u8>, _>::from_raw(size.width, size.height, pixels).context("Invalid image size")?;
+    let mut small = imageops::thumbnail(&full, width, height).into_raw();
+    if !opaque {
+        restore_colors(&mut small);
+    }
+    render_image(width, height, small)
+}
+
+fn weigh_by_alpha(pixels: &mut [u8]) {
+    for [a, b, c, alpha] in pixels.as_chunks_mut::<4>().0 {
+        for channel in [a, b, c] {
+            *channel = (u16::from(*channel) * u16::from(*alpha) / 255) as u8;
+        }
+    }
+}
+
+fn restore_colors(pixels: &mut [u8]) {
+    for [a, b, c, alpha] in pixels.as_chunks_mut::<4>().0 {
+        for channel in [a, b, c] {
+            *channel = (u16::from(*channel) * 255).checked_div(u16::from(*alpha)).unwrap_or(0).min(255) as u8;
         }
     }
 }
@@ -88,6 +152,7 @@ fn open_webp(path: &Path, bytes: Arc<[u8]>) -> Result<Opened> {
 }
 
 fn open_gif(bytes: Arc<[u8]>) -> Result<Opened> {
+    let frames = count_gif_frames(Arc::clone(&bytes));
     let decoder = gif_decoder(Arc::clone(&bytes))?;
     let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
     check_dimensions(width, height)?;
@@ -95,6 +160,7 @@ fn open_gif(bytes: Arc<[u8]>) -> Result<Opened> {
     let mut stream = GifStream {
         bytes,
         decoder,
+        frames,
         width,
         height,
         canvas: vec![0; width * height * 4],
@@ -232,6 +298,17 @@ fn gif_decoder(bytes: Arc<[u8]>) -> Result<gif::Decoder<Cursor<Arc<[u8]>>>> {
     let mut options = DecodeOptions::new();
     options.set_color_output(ColorOutput::RGBA);
     Ok(options.read_info(Cursor::new(bytes))?)
+}
+
+fn count_gif_frames(bytes: Arc<[u8]>) -> Option<usize> {
+    let mut options = DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    let mut decoder = options.read_info(Cursor::new(bytes)).ok()?;
+    let mut frames = 0;
+    while decoder.next_frame_info().ok()?.is_some() {
+        frames += 1;
+    }
+    Some(frames)
 }
 
 fn open_static_path(path: &Path) -> Result<Arc<RenderImage>> {

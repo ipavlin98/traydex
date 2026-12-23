@@ -82,11 +82,11 @@ fn animated_gif_composites_frames_and_loops() {
     assert_eq!(first.delay, Duration::from_millis(50));
     assert_eq!(first.image.as_bytes(0), Some(&[0, 0, 255, 255, 0, 255, 0, 255][..]));
 
-    let second = stream.next().expect("second frame");
+    let second = stream.next(FULL_SIZE).expect("second frame");
     assert_eq!(second.delay, Duration::from_millis(80));
     assert_eq!(second.image.as_bytes(0), Some(&[0, 0, 255, 255, 255, 0, 0, 255][..]));
 
-    let looped = stream.next().expect("looped frame");
+    let looped = stream.next(FULL_SIZE).expect("looped frame");
     assert_eq!(looped.delay, Duration::from_millis(50));
     assert_eq!(looped.image.as_bytes(0), Some(&[0, 0, 255, 255, 0, 255, 0, 255][..]));
 }
@@ -116,11 +116,11 @@ fn animated_webp_streams_frames_and_loops() {
     assert_eq!(first.delay, Duration::from_millis(40));
     assert_eq!(first.image.as_bytes(0), Some(&[0, 0, 255, 255][..]));
 
-    let second = stream.next().expect("second webp frame");
+    let second = stream.next(FULL_SIZE).expect("second webp frame");
     assert_eq!(second.delay, Duration::from_millis(60));
     assert_eq!(second.image.as_bytes(0), Some(&[0, 255, 0, 255][..]));
 
-    let looped = stream.next().expect("looped webp frame");
+    let looped = stream.next(FULL_SIZE).expect("looped webp frame");
     assert_eq!(looped.delay, Duration::from_millis(40));
     assert_eq!(looped.image.as_bytes(0), Some(&[0, 0, 255, 255][..]));
 }
@@ -146,4 +146,26 @@ fn corrupt_or_missing_animation_returns_error() {
     let broken = sandbox.join("broken.gif");
     fs::write(&broken, b"GIF89a broken").expect("write broken gif");
     assert!(open(&broken).is_err());
+}
+
+#[test]
+fn a_frame_shrunk_for_a_card_covers_it_and_keeps_colors_next_to_transparency() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.join("wide.gif");
+    let stripes: Vec<u8> =
+        (0..400 * 200).flat_map(|at| if at % 2 == 0 { [200, 100, 50, 255] } else { [0; 4] }).collect();
+    let frames = [1, 2].map(|_| GifFrame::from_rgba_speed(400, 200, &mut stripes.clone(), 1));
+    write_gif(&path, 400, 200, &frames);
+    let Opened::Animated { mut stream, .. } = open(&path).expect("open") else {
+        panic!("expected animated gif");
+    };
+    assert_eq!(stream.frames(), Some(2));
+    assert_eq!(stream.frame_bytes(100), 200 * 100 * 4);
+    let image = stream.next(100).expect("frame").image;
+    assert_eq!(image.size(0).map(|length| length.0), gpui::size(200, 100));
+    let [b, g, r, a] = *image.as_bytes(0).expect("pixels").first_chunk::<4>().expect("a pixel");
+    assert!(a.abs_diff(128) <= 1, "half of the pixels are transparent, got {a}");
+    for (got, expected) in [(r, 200u8), (g, 100), (b, 50)] {
+        assert!(got.abs_diff(expected) <= 6, "colors don't darken at transparent edges: {:?}", [r, g, b]);
+    }
 }

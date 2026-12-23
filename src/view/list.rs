@@ -323,8 +323,8 @@ impl Shelf {
         let text_width = (units(viewport.width, window) - ROW_CHROME).max(40.);
         let (top, height) = (scaled(LIST_PADDING, window), scaled(ROW_HEIGHT, window));
         let rows = Rows::snapped(1, top.into(), height.into(), 0., window.scale_factor());
-        self.record_rows(rows);
         let shown = self.rendered_rows(viewport.height, rows, items.len());
+        self.record_rows(rows.showing(shown.clone()), cx);
         let built = items.get(shown.clone()).unwrap_or_default().iter();
         spaced(rows, shown, items.len(), built.map(|item| self.row(t, item, text_width, window, cx).into_any_element()))
     }
@@ -343,9 +343,9 @@ impl Shelf {
         let height = base / scale;
         let real = |design: f32| f32::from(scaled(design, window));
         let rows = Rows::snapped(columns, real(GRID_TOP), real(height), real(TILE_GAP), window.scale_factor());
-        self.record_rows(rows);
         let total = items.len().div_ceil(columns);
         let shown = self.rendered_rows(viewport.height, rows, total);
+        self.record_rows(rows.showing(shown.clone()), cx);
         let built = items.chunks(columns).skip(shown.start).take(shown.len()).map(|chunk| {
             let cards = chunk.iter().enumerate().map(|(column, item)| {
                 let width = base + if column < wider { 1. } else { 0. };

@@ -314,6 +314,9 @@ impl WindowsWindowInner {
     }
 
     fn handle_paint_msg(&self, handle: HWND) -> Option<isize> {
+        if !unsafe { IsWindowVisible(handle) }.as_bool() {
+            return None;
+        }
         self.draw_window(handle, false)
     }
 
