@@ -109,7 +109,7 @@ fn main() {
                 {
                     log::error!("Couldn't attach to the window: {error:#}");
                 }
-                platform::start_watch(saved.settings().shortcuts.system());
+                platform::start_watch(saved.settings().hotkeys());
                 window.on_window_should_close(cx, |_, _| {
                     if platform::visible() {
                         platform::send(system::Event::Toggle);

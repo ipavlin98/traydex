@@ -233,8 +233,12 @@ fn rebind(window: HWND, command: Command, shortcut: Shortcut) -> bool {
             let _ = UnregisterHotKey(Some(window), hotkey_id(command));
         }
     }
-    let bound = register(window, command, shortcut);
-    let active = if bound { Some(shortcut) } else { previous.filter(|previous| register(window, command, *previous)) };
+    let bound = !shortcut.assigned() || register(window, command, shortcut);
+    let active = if bound {
+        Some(shortcut).filter(|shortcut| shortcut.assigned())
+    } else {
+        previous.filter(|previous| register(window, command, *previous))
+    };
     HOTKEYS.with_borrow_mut(|hotkeys| match active {
         Some(active) => hotkeys.insert(command, active),
         None => hotkeys.remove(&command),

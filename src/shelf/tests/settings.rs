@@ -49,6 +49,19 @@ fn shortcut_recording_validates_and_assigns(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_main_hotkey_is_on_at_first_and_can_be_turned_off(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let main = (Command::Toggle, Command::Toggle.default_shortcut());
+    assert_eq!(h.read(|shelf| shelf.store.settings().hotkeys()), [main]);
+    h.act(|shelf, _, cx| shelf.switch_hotkey(Command::Toggle, cx));
+    assert_eq!(h.fake.calls().last(), Some(&Call::Bind(Command::Toggle, Shortcut::NONE)));
+    assert!(h.saved().settings().hotkeys().is_empty(), "it stays off after a restart");
+    h.act(|shelf, _, cx| shelf.switch_hotkey(Command::Toggle, cx));
+    assert_eq!(h.fake.calls().last(), Some(&Call::Bind(main.0, main.1)));
+    assert_eq!(h.saved().settings().hotkeys(), [main]);
+}
+
+#[gpui::test]
 fn system_shortcuts_need_modifiers_and_a_free_hotkey(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| {

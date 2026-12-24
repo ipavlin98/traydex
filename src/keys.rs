@@ -227,6 +227,8 @@ fn key_label(key: u16) -> String {
 }
 
 impl Shortcut {
+    pub const NONE: Self = Self { ctrl: false, shift: false, alt: false, win: false, key: 0 };
+
     pub const fn plain(key: VIRTUAL_KEY) -> Self {
         Self { ctrl: false, shift: false, alt: false, win: false, key: key.0 }
     }
@@ -237,6 +239,10 @@ impl Shortcut {
 
     const fn with_shift(self) -> Self {
         Self { shift: true, ..self }
+    }
+
+    pub fn assigned(self) -> bool {
+        self.key != 0
     }
 
     pub fn is_cancel(self) -> bool {
@@ -256,7 +262,7 @@ impl Shortcut {
             .into_iter()
             .filter(|(held, _)| *held)
             .map(|(_, label)| SharedString::from(label))
-            .chain((self.key != 0).then(|| key_label(self.key).into()))
+            .chain(self.assigned().then(|| key_label(self.key).into()))
             .collect()
     }
 
@@ -287,7 +293,7 @@ impl<'de> Deserialize<'de> for Shortcuts {
                 .filter_map(|(command, shortcut)| {
                     let command: Command = serde_json::from_value(serde_json::Value::String(command)).ok()?;
                     let shortcut: Shortcut = serde_json::from_value(shortcut).ok()?;
-                    (command.editable() && shortcut.key != 0).then_some((command, shortcut))
+                    (command.editable() && shortcut.assigned()).then_some((command, shortcut))
                 })
                 .collect(),
         ))
