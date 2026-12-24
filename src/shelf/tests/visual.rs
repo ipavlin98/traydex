@@ -743,6 +743,8 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                         "language",
                         "tile-input",
                         "tile-output",
+                        "shortcut:Toggle",
+                        "switch:hotkey-Toggle",
                         "check-updates",
                     ]
                     .map(String::from),

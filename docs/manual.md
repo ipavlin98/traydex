@@ -208,7 +208,7 @@ while keeping pins and note links.
 
 | Action | How |
 |---|---|
-| Show or hide the panel | `Ctrl+Shift+Space`, the tray icon or the hot corner |
+| Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings), the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
 | Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |

@@ -399,8 +399,10 @@ impl Shelf {
             return kbd(t, &keys);
         }
         let recording = self.recorder().command() == Some(command);
+        let on = self.store().settings().hotkey_on(command);
         let field = div()
             .id(("shortcut", command as usize))
+            .marked(format!("shortcut:{command:?}"))
             .h(rem(SHORTCUT_HEIGHT))
             .px(rem(space::X2S))
             .flex()
@@ -441,6 +443,12 @@ impl Shelf {
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.reset_shortcut(command, cx))),
                 )
             })
+            .child(
+                switch(t, format!("hotkey-{command:?}"), on)
+                    .mx(rem(space::S))
+                    .tooltip(hint(t, if on { tr().shortcut_off } else { tr().shortcut_on }))
+                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.switch_hotkey(command, cx))),
+            )
             .child(field)
     }
 

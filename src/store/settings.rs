@@ -1,6 +1,6 @@
 use super::Layout;
 use crate::i18n::Language;
-use crate::keys::Shortcuts;
+use crate::keys::{Command, Shortcut, Shortcuts};
 use crate::theme::{ThemeChoice, ThemeColors, colors_by_theme};
 use gpui::WindowBackgroundAppearance;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -198,6 +198,7 @@ pub struct Settings {
     pub position: Option<(i32, i32)>,
     pub size: Option<(f32, f32)>,
     pub shortcuts: Shortcuts,
+    pub toggle_hotkey: bool,
 }
 
 impl Default for Settings {
@@ -234,6 +235,7 @@ impl Default for Settings {
             position: None,
             size: None,
             shortcuts: Shortcuts::default(),
+            toggle_hotkey: true,
         }
     }
 }
@@ -249,6 +251,20 @@ impl Settings {
         } else {
             WindowBackgroundAppearance::Opaque
         }
+    }
+
+    pub fn hotkey_on(&self, command: Command) -> bool {
+        command == Command::Toggle && self.toggle_hotkey
+    }
+
+    pub fn switch_hotkey(&mut self, command: Command) {
+        if command == Command::Toggle {
+            self.toggle_hotkey = !self.toggle_hotkey;
+        }
+    }
+
+    pub fn hotkeys(&self) -> Vec<(Command, Shortcut)> {
+        self.shortcuts.system().into_iter().filter(|(command, _)| self.hotkey_on(*command)).collect()
     }
 
     pub fn shows_at_once(&self) -> bool {

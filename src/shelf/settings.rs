@@ -179,7 +179,7 @@ impl Shelf {
         self.translate(cx);
         self.sync_settings(None, cx);
         for (command, shortcut) in self.store.settings().shortcuts.system() {
-            if !self.desktop.bind(command, shortcut) {
+            if !self.bind(command, shortcut) {
                 self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
             }
         }
@@ -359,8 +359,24 @@ impl Shelf {
         self.assign(command, command.default_shortcut(), cx);
     }
 
+    fn bind(&self, command: Command, shortcut: Shortcut) -> bool {
+        let on = self.store.settings().hotkey_on(command);
+        self.desktop.bind(command, if on { shortcut } else { Shortcut::NONE })
+    }
+
+    pub fn switch_hotkey(&mut self, command: Command, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
+        self.store.settings_mut().switch_hotkey(command);
+        let shortcut = self.store.settings().shortcuts.get(command);
+        if !self.bind(command, shortcut) {
+            self.store.settings_mut().switch_hotkey(command);
+            self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
+        }
+        cx.notify();
+    }
+
     fn assign(&mut self, command: Command, shortcut: Shortcut, cx: &mut Context<Self>) {
-        if command.scope() == Scope::System && !self.desktop.bind(command, shortcut) {
+        if command.scope() == Scope::System && !self.bind(command, shortcut) {
             return self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
         }
         log::info!("{command:?} is now {}", shortcut.text());

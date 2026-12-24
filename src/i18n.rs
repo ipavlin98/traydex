@@ -282,6 +282,8 @@ pub struct Strings {
     pub shortcut_prompt: &'static str,
     pub shortcut_edit: &'static str,
     pub shortcut_reset: &'static str,
+    pub shortcut_on: &'static str,
+    pub shortcut_off: &'static str,
     pub hook_failed: &'static str,
     pub internal_error: &'static str,
     pub actions: &'static str,

@@ -72,7 +72,7 @@ The app isn't code-signed yet, so Windows may show "Windows protected your PC" o
 <img src="docs/media/corner.webp" alt="Opening Traydex by dragging a file, a hot corner or a shortcut" width="100%">
 
 The shelf opens when a drag starts and hides when you click outside it. It can also be opened with a hot corner,
-`Ctrl+Shift+Space` (configurable) or the tray icon. With *Only on shake* enabled, it opens only when you shake the
+`Ctrl+Shift+Space` (can be changed or turned off) or the tray icon. With *Only on shake* enabled, it opens only when you shake the
 cursor during a drag.
 
 ### Workspaces
