@@ -480,6 +480,9 @@ impl Shelf {
     }
 
     fn show_drop_targets(&mut self, cx: &mut Context<Self>) {
+        if self.share().is_some() {
+            return;
+        }
         if self.shown(cx) && self.note().is_some() {
             log::debug!("Drag started while a note is open, keeping the note for attachments");
             self.confirming = None;
@@ -525,6 +528,10 @@ impl Shelf {
     }
 
     pub(super) fn hover_changed(&mut self, hovering: bool, cx: &mut Context<Self>) {
+        if hovering && self.share().is_some() {
+            self.desktop.set_reject(true);
+            return;
+        }
         self.session.hovering = hovering;
         if hovering {
             self.menu.close();
@@ -546,6 +553,10 @@ impl Shelf {
     }
 
     pub(super) fn pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.share().is_some() {
+            self.desktop.set_reject(true);
+            return;
+        }
         self.session.pointer = Some(position);
         if self.drag_workspace_pointer(position, cx) {
             return;

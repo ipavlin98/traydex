@@ -314,6 +314,9 @@ impl Shelf {
             Event::DropBack => self.dropped_back(cx),
             Event::ExportEnd => self.lend_ended(cx),
             Event::Drop(payload) => {
+                if self.share().is_some() {
+                    return;
+                }
                 let on_menu = self.pointer_on_workspace_menu();
                 self.end_workspace_drag(cx);
                 if on_menu {

@@ -311,6 +311,11 @@ fn focus_loss_closes_open_note_and_keeps_share_running(cx: &mut TestAppContext) 
     h.deactivate();
     assert!(h.fake.state().visible, "focus loss must not hide or kill an active Phone Share server");
     assert!(h.read(|shelf| shelf.share().is_some()));
+    h.send(Event::DragStart);
+    h.send(Event::Hover(true));
+    h.send(Event::DragEnd);
+    h.send(Event::Hover(false));
+    assert!(h.read(|shelf| shelf.share().is_some()));
     h.send(Event::Toggle);
     assert!(!h.fake.state().visible, "explicit hide still closes the window and stops Phone Share");
     assert!(h.read(|shelf| shelf.share().is_none() && shelf.page() == Page::Shelf));
