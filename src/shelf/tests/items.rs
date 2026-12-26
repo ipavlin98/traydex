@@ -448,6 +448,46 @@ fn kept(store: &mut Store, name: &str) -> PathBuf {
 }
 
 #[gpui::test]
+fn card_buttons_show_only_the_keys_that_act_on_that_card(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["a.txt", "b.txt"].map(|name| sandbox.file(name, "x")).into());
+    });
+    h.cx.simulate_resize(size(px(900.), px(540.)));
+    h.refresh();
+    let ids = h.ids();
+    let hints = |h: &mut Harness| {
+        let row = h.center(&format!("item:{}", ids[1]));
+        let buttons = h.cx.debug_bounds(interned(&format!("item-buttons:{}", ids[1]))).expect("card buttons");
+        [0.1, 0.3, 0.5, 0.7, 0.9].map(|part| {
+            h.cx.simulate_mouse_move(row, None, Modifiers::default());
+            h.elapse(Duration::from_secs(1));
+            let button = point(buttons.left() + buttons.size.width * part, buttons.center().y);
+            h.cx.simulate_mouse_move(button, None, Modifiers::default());
+            h.elapse(Duration::from_secs(1));
+            h.refresh();
+            h.cx.debug_bounds("hint").expect("button tooltip").size.width
+        })
+    };
+    let own = hints(&mut h);
+    h.act(|shelf, _, cx| shelf.toggle(&ids[1], cx));
+    assert_eq!(hints(&mut h), own, "the only selected card is what the keys act on");
+    h.act(|shelf, _, cx| {
+        shelf.clear_selection(cx);
+        shelf.toggle(&ids[0], cx);
+    });
+    let other = hints(&mut h);
+    for (button, name) in ["remove", "copy", "preview", "open", "pin"].into_iter().enumerate() {
+        assert_eq!(
+            other[button] < own[button],
+            name != "preview",
+            "{name}: {:?} then {:?}",
+            own[button],
+            other[button]
+        );
+    }
+}
+
+#[gpui::test]
 fn clearing_only_promises_to_keep_originals_for_external_files(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, _| {
         let screenshot = kept(store, "screenshot.png");
@@ -724,6 +764,17 @@ fn copy_and_clear_use_the_filtered_list(cx: &mut TestAppContext) {
     h.act(|shelf, window, cx| shelf.confirm(window, cx));
     assert_eq!(h.saved().items().len(), 1);
     assert_eq!(h.saved().items()[0].title, "список дел");
+}
+
+#[gpui::test]
+fn find_replaces_the_previous_query_after_leaving_the_field(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["hello", "world"]));
+    h.keys("ctrl-f");
+    h.cx.simulate_input("hello");
+    h.keys("tab ctrl-f");
+    h.cx.simulate_input("world");
+    h.settle();
+    assert_eq!(h.titles(), ["world"]);
 }
 
 #[gpui::test]

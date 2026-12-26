@@ -10,9 +10,20 @@ fn pulse_background(t: Theme, level: f32) -> Theme {
 }
 
 impl Shelf {
-    pub(super) fn open_tip(&self) -> Tip {
-        Tip::keys(tr().open, &self.keys(Command::Open))
-            .line(Tip::keys(tr().reveal_in_folder, &[tr().ctrl_click]).or(&self.keys(Command::Reveal)))
+    fn card_keys(&self, item: &Item, command: Command) -> Vec<SharedString> {
+        if self.page() == Page::Shelf && self.selection().ids().any(|id| *id != item.id) {
+            return Vec::new();
+        }
+        self.keys(command)
+    }
+
+    pub(super) fn open_tip(&self, item: &Item) -> Tip {
+        let tip = Tip::keys(tr().open, &self.card_keys(item, Command::Open));
+        if item.kind == Kind::Link {
+            tip
+        } else {
+            tip.line(Tip::keys(tr().reveal_in_folder, &[tr().ctrl_click]).or(&self.card_keys(item, Command::Reveal)))
+        }
     }
 
     pub(super) fn title(&self, t: Theme, item: &Item) -> StyledText {
@@ -97,7 +108,7 @@ impl Shelf {
                     t,
                     SharedString::from(format!("remove-{key}")),
                     "close",
-                    Tip::keys(tr().remove, &self.keys(Command::Remove)),
+                    Tip::keys(tr().remove, &self.card_keys(item, Command::Remove)),
                 )
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| {
                     cx.stop_propagation();
@@ -109,7 +120,7 @@ impl Shelf {
                     t,
                     copy_id.clone(),
                     copied,
-                    Tip::keys(tr().copy, &self.keys(Command::Copy)).or(&[tr().right_click]),
+                    Tip::keys(tr().copy, &self.card_keys(item, Command::Copy)).or(&[tr().right_click]),
                     t.bg,
                 )
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| {
@@ -129,7 +140,7 @@ impl Shelf {
                     shelf.show_preview(preview_key.clone(), window, cx);
                 })),
             )
-            .child(row_button(t, SharedString::from(format!("open-{key}")), "open", self.open_tip()).on_click(
+            .child(row_button(t, SharedString::from(format!("open-{key}")), "open", self.open_tip(item)).on_click(
                 cx.safe_listener(move |shelf, event: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     shelf.open(&open_key, event.modifiers().control, cx);
@@ -140,7 +151,7 @@ impl Shelf {
                     t,
                     SharedString::from(format!("stick-{key}")),
                     icon("pin", if item.pinned { t.accent } else { t.muted }, glyph::M),
-                    Tip::keys(stick_tip, &self.keys(Command::Stick)),
+                    Tip::keys(stick_tip, &self.card_keys(item, Command::Stick)),
                     false,
                     t.bg,
                 )

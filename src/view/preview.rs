@@ -332,6 +332,11 @@ impl Shelf {
         let has_next = index.is_some_and(|index| index + 1 < order.len());
         let copy = copy_id(&item.id);
         let copied = self.copied(&copy, cx);
+        let close = if preview.back.is_some() {
+            Tip::plain(tr().back_to_shelf)
+        } else {
+            Tip::keys(tr().close_preview, &[tr().escape_key])
+        };
         strip(t)
             .marked("preview-header")
             .gap(rem(BAR_GAP))
@@ -398,14 +403,14 @@ impl Shelf {
                             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_previewed(cx))),
                     )
                     .child(
-                        icon_button(t, "preview-open", "open", self.open_tip(), false)
+                        icon_button(t, "preview-open", "open", self.open_tip(item), false)
                             .when(item.note(), |d| d.marked("preview-open"))
                             .on_click(cx.safe_listener(|shelf, event: &ClickEvent, _, cx| {
                                 shelf.open_previewed(event.modifiers().control, cx)
                             })),
                     )
                     .child(
-                        icon_button(t, "preview-close", "close", Tip::keys(tr().hide_hint, &[tr().escape_key]), false)
+                        icon_button(t, "preview-close", "close", close, false)
                             .marked("preview-close")
                             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.leave_preview(cx))),
                     ),

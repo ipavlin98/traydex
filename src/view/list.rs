@@ -191,7 +191,16 @@ impl Shelf {
             .items_center()
             .gap(rem(SELECTION_LABEL_GAP))
             .when(spread, |d| d.w_full().justify_between())
-            .child(div().text_color(t.muted).child(fill(tr().selected, self.selection().len())))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .gap(rem(space::M))
+                    .when(spread, |d| d.child(div().truncate().child(self.filter().label())))
+                    .child(
+                        div().flex_shrink_0().text_color(t.muted).child(fill(tr().selected, self.selection().len())),
+                    ),
+            )
             .child(
                 div()
                     .flex()
@@ -282,7 +291,7 @@ impl Shelf {
         }
         let items = self.visible_items();
         let empty = items.is_empty();
-        let count = items.len();
+        let count = items.iter().filter(|item| self.catalog().exists(&item.id)).count();
         let fits = self.selection().is_empty() || self.selection_fits(window);
         let (inline, stacked) = (!self.selection().is_empty() && fits, !fits);
         let grid_mode = self.store().settings().layout == Layout::Grid;
@@ -308,7 +317,7 @@ impl Shelf {
             .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(LIST_PADDING))))
             .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, cx) })
             .child(self.scroll_area(t, Page::Shelf, "items", list))
-            .when(!empty, |d| d.child(self.drag_all(t, count, cx)))
+            .when(count > 0, |d| d.child(self.drag_all(t, count, cx)))
             .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds)))
             .into_any_element()
     }

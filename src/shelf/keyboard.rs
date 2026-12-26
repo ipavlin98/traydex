@@ -176,7 +176,10 @@ impl Shelf {
                 cx.stop_propagation();
             }
             _ if (slash && !control || find) && self.searchable() => {
-                self.search_input().update(cx, |input, cx| input.focus(window, cx));
+                self.search_input().update(cx, |input, cx| {
+                    input.focus(window, cx);
+                    input.select_all(cx);
+                });
                 cx.stop_propagation();
                 cx.notify();
             }
