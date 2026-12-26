@@ -802,6 +802,19 @@ fn dropping_only_known_files_highlights_each_match_including_pins(cx: &mut TestA
 }
 
 #[gpui::test]
+fn leaving_a_stepped_preview_returns_to_the_last_card(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["one", "two", "three"]));
+    let ids = h.ids();
+    h.keys("down space right escape");
+    assert_eq!(h.read(|shelf| shelf.hovered_item()), Some(ids[1].clone()));
+    h.keys("up x space right escape");
+    assert_eq!(h.selected(), ["one"]);
+    assert!(!h.read(|shelf| shelf.hovered().lit(&Hovered::Item(ids[1].clone()))));
+    h.keys("delete");
+    assert_eq!(h.titles(), ["two", "three"]);
+}
+
+#[gpui::test]
 fn pasted_image_is_saved_off_the_main_thread(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.fake.state().pasted.push_back(Ok(Payload::Image(ImageData::Png(png(4, 3)))));

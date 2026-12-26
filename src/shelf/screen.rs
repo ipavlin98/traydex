@@ -231,6 +231,14 @@ impl Shelf {
             self.clear_page_search(cx);
         }
         if let Screen::Preview(preview) = previous {
+            if to == Page::Shelf && preview.stepped && !self.dropping() {
+                if self.selection.is_empty() {
+                    self.hover.step_to(super::Hovered::Item(preview.key.clone()));
+                } else {
+                    self.hover.clear();
+                }
+                self.hover.reveal = Some(preview.key.clone());
+            }
             self.close_preview(preview, cx);
         }
         self.load_thumbnails(cx);

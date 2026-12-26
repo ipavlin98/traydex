@@ -26,6 +26,9 @@ impl Hover {
     }
 
     fn set(&mut self, target: Hovered, hovered: bool) {
+        if hovered && self.keyboard && matches!(target, Hovered::Item(_)) {
+            return;
+        }
         if hovered {
             self.target = Some(target);
         } else if self.is(&target) {
