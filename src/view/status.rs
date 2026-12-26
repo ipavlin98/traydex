@@ -138,34 +138,42 @@ impl Shelf {
         )
     }
 
+    fn confirmation(&self, confirm: &Confirm) -> (SharedString, &'static str) {
+        match confirm {
+            Confirm::Clear(keys) => {
+                let action = if self.removal_loses_files(keys) { tr().delete } else { tr().clear };
+                (self.clear_prompt(keys).into(), action)
+            }
+            Confirm::Forget(_) => (tr().forget_tile_confirm.into(), tr().delete),
+            Confirm::Reset => (tr().reset_all_confirm.into(), tr().reset),
+            Confirm::Uninstall(id) => {
+                let name = self.plugin(id).map_or("", |plugin| plugin.name());
+                (fill(tr().plugin_uninstall_confirm, name).into(), tr().uninstall)
+            }
+            Confirm::Update(release) => (fill(tr().update_available, &release.version).into(), tr().update_install),
+            Confirm::Remove(keys) if self.removal_loses_files(keys) => (tr().remove_confirm.into(), tr().delete),
+            Confirm::Remove(_) => (tr().remove_cited.into(), tr().delete),
+        }
+    }
+
     pub(super) fn status_bar(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let bar = bottom_bar(t).marked("status-bar").justify_between().bg(t.surface);
         if let Some(confirm) = &self.confirming() {
-            let (question, action): (SharedString, _) = match confirm {
-                Confirm::Clear if self.clear_loses_files() => (tr().remove_confirm.into(), tr().delete),
-                Confirm::Clear if self.keeps_pinned() && self.keeps_linked() => {
-                    (tr().clear_confirm_pinned_linked.into(), tr().clear)
-                }
-                Confirm::Clear if self.keeps_linked() => (tr().clear_confirm_linked.into(), tr().clear),
-                Confirm::Clear if self.keeps_pinned() => (tr().clear_confirm_pinned.into(), tr().clear),
-                Confirm::Clear => (tr().clear_confirm.into(), tr().clear),
-                Confirm::Forget(_) => (tr().forget_tile_confirm.into(), tr().delete),
-                Confirm::Reset => (tr().reset_all_confirm.into(), tr().reset),
-                Confirm::Uninstall(id) => {
-                    let name = self.plugin(id).map_or("", |plugin| plugin.name());
-                    (fill(tr().plugin_uninstall_confirm, name).into(), tr().uninstall)
-                }
-                Confirm::Update(release) => (fill(tr().update_available, &release.version).into(), tr().update_install),
-                Confirm::Remove(keys) if self.removal_loses_files(keys) => (tr().remove_confirm.into(), tr().delete),
-                Confirm::Remove(_) => (tr().remove_cited.into(), tr().delete),
-            };
+            let (question, action) = self.confirmation(confirm);
             let (cancel, look) = match confirm {
                 Confirm::Update(_) => (tr().later, Look::Primary),
-                Confirm::Clear | Confirm::Forget(_) | Confirm::Reset | Confirm::Uninstall(_) | Confirm::Remove(_) => {
-                    (tr().cancel, Look::Danger)
-                }
+                Confirm::Clear(_)
+                | Confirm::Forget(_)
+                | Confirm::Reset
+                | Confirm::Uninstall(_)
+                | Confirm::Remove(_) => (tr().cancel, Look::Danger),
             };
-            return bar.child(div().marked("confirm-question").min_w_0().truncate().child(question)).child(
+            let text = StyledText::new(question.clone());
+            let layout = text.layout().clone();
+            let tooltip = hint(t, question.clone());
+            let prompt = InteractiveText::new("question", text)
+                .tooltip(move |_, window, cx| (layout.text() != *question).then(|| tooltip(window, cx)));
+            return bar.child(div().marked("confirm-question").min_w_0().truncate().child(prompt)).child(
                 div()
                     .flex()
                     .gap(rem(space::S))

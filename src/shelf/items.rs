@@ -176,7 +176,7 @@ impl Shelf {
 
     fn target_items(&self) -> Vec<Item> {
         if self.selection.is_empty() {
-            self.store.items().iter().filter(|item| self.shows(Filter::All, item)).cloned().collect()
+            self.visible_items().into_iter().cloned().collect()
         } else {
             self.selected_items()
         }
@@ -237,14 +237,15 @@ impl Shelf {
     }
 
     pub(super) fn targets(&self) -> Vec<ItemId> {
-        match self.hovered_item() {
-            Some(key) if !self.selection.contains(&key) => vec![key],
-            _ => self.selection.ids().cloned().collect(),
+        if self.selection.is_empty() {
+            self.hovered_item().into_iter().collect()
+        } else {
+            self.selection.ids().cloned().collect()
         }
     }
 
     pub(super) fn copy_targets(&mut self, cx: &mut Context<Self>) {
-        let hovered = self.hovered_item().filter(|key| !self.selection.contains(key));
+        let hovered = self.hovered_item().filter(|_| self.selection.is_empty());
         match hovered.and_then(|key| self.store.item(&key).cloned()) {
             Some(item) => {
                 let origin = copy_id(&item.id);
@@ -312,12 +313,15 @@ impl Shelf {
     }
 
     pub(crate) fn removal_loses_files(&self, keys: &HashSet<ItemId>) -> bool {
-        self.loses_files(&self.with_attachments(keys))
+        self.lost_files(keys) > 0
     }
 
-    fn loses_files(&self, keys: &HashSet<ItemId>) -> bool {
-        !self.store.settings().recycle
-            && self.store.items().iter().any(|item| keys.contains(&item.id) && item.only_in_storage())
+    fn lost_files(&self, keys: &HashSet<ItemId>) -> usize {
+        if self.store.settings().recycle {
+            return 0;
+        }
+        let keys = self.with_attachments(keys);
+        self.store.items().iter().filter(|item| keys.contains(&item.id) && item.only_in_storage()).count()
     }
 
     fn cited_elsewhere(&self, keys: &HashSet<ItemId>) -> bool {
@@ -337,29 +341,24 @@ impl Shelf {
         if citing.is_empty() {
             return false;
         }
-        citing.iter().any(|note_id| {
-            self.store.item(note_id).is_some_and(|note| note.pinned || !self.shows(self.clearable(), note))
-        })
+        citing.iter().any(|note_id| self.store.item(note_id).is_some_and(|note| note.pinned || !self.visible(note)))
     }
 
-    pub(super) fn clears(&self, item: &Item) -> bool {
-        !item.pinned && self.shows(self.clearable(), item) && !self.protects_linked(item)
+    fn clears(&self, item: &Item) -> bool {
+        !item.pinned && self.visible(item) && !self.protects_linked(item)
     }
 
-    pub(crate) fn clear_loses_files(&self) -> bool {
-        self.loses_files(&self.clearing())
+    #[cfg(test)]
+    pub(super) fn clear_loses_files(&self) -> bool {
+        self.removal_loses_files(&self.clearing())
     }
 
     fn clearing(&self) -> HashSet<ItemId> {
-        let keys = self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect();
-        self.with_attachments(&keys)
+        self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect()
     }
 
-    pub(crate) fn keeps_linked(&self) -> bool {
-        self.store
-            .items()
-            .iter()
-            .any(|item| !item.pinned && self.shows(self.clearable(), item) && self.protects_linked(item))
+    pub(super) fn keeps_linked(&self) -> bool {
+        self.store.items().iter().any(|item| !item.pinned && self.visible(item) && self.protects_linked(item))
     }
 
     pub(super) fn find_recycled(&mut self, cx: &mut Context<Self>) {
@@ -384,16 +383,39 @@ impl Shelf {
         );
     }
 
-    pub(crate) fn keeps_pinned(&self) -> bool {
-        self.store.items().iter().any(|item| item.pinned && self.shows(self.clearable(), item))
+    pub(crate) fn clear_prompt(&self, keys: &HashSet<ItemId>) -> String {
+        let lost = self.lost_files(keys);
+        if lost > 0 {
+            return fill(&fill(tr().clear_confirm_lost, lost), keys.len());
+        }
+        let pinned = self.store.items().iter().any(|item| item.pinned && self.visible(item));
+        let question = match (pinned, self.keeps_linked()) {
+            (true, true) => tr().clear_confirm_pinned_linked,
+            (false, true) => tr().clear_confirm_linked,
+            (true, false) => tr().clear_confirm_pinned,
+            (false, false) if self.store.items().iter().any(|item| item.managed && keys.contains(&item.id)) => {
+                tr().clear_confirm_basic
+            }
+            (false, false) => tr().clear_confirm,
+        };
+        fill(question, keys.len())
     }
 
-    pub fn clear(&mut self, cx: &mut Context<Self>) {
-        let removed = self.store.remove(&self.clearing());
-        self.record_removed(removed);
+    pub fn ask_clear(&mut self, cx: &mut Context<Self>) {
+        let keys = self.clearing();
+        if !keys.is_empty() {
+            self.confirming = Some(Confirm::Clear(keys));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn clear(&mut self, keys: HashSet<ItemId>, cx: &mut Context<Self>) {
+        if keys != self.clearing() {
+            self.ask_clear(cx);
+            return cx.notify();
+        }
         self.selection.reset();
-        self.confirming = None;
-        self.items_changed(cx);
+        self.drop_items(&keys, cx);
     }
 
     pub fn select(&mut self, key: &ItemId, modifiers: Modifiers, cx: &mut Context<Self>) {
@@ -423,6 +445,9 @@ impl Shelf {
         let shown = self.filter();
         self.tabs.pick(filter);
         if self.filter() != shown {
+            if matches!(self.confirming, Some(Confirm::Clear(_))) {
+                self.confirming = None;
+            }
             self.reveal_tab();
             self.selection.reset();
             self.hover.clear();

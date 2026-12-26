@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Confirm {
-    Clear,
+    Clear(HashSet<ItemId>),
     Reset,
     Uninstall(String),
     Forget(TileId),

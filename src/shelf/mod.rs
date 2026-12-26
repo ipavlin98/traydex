@@ -390,7 +390,7 @@ impl Shelf {
 
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.confirming.take() {
-            Some(Confirm::Clear) => self.clear(cx),
+            Some(Confirm::Clear(keys)) => self.clear(keys, cx),
             Some(Confirm::Forget(id)) => self.forget_action(id, cx),
             Some(Confirm::Reset) => self.reset_settings(cx),
             Some(Confirm::Uninstall(id)) => self.uninstall_plugin(&id, cx),
@@ -400,13 +400,6 @@ impl Shelf {
                 _ => self.drop_items(&keys, cx),
             },
             None => {}
-        }
-    }
-
-    pub fn ask_clear(&mut self, cx: &mut Context<Self>) {
-        if self.store.items().iter().any(|item| self.clears(item)) {
-            self.confirming = Some(Confirm::Clear);
-            cx.notify();
         }
     }
 

@@ -98,6 +98,11 @@ impl Shelf {
         }
         self.search.update(cx, |input, cx| input.set_text(String::new(), cx));
         self.catalog.clear_search();
+        self.retain_visible_selection();
+        self.hover.clear();
+        self.reveal_tab();
+        self.load_thumbnails(cx);
+        self.sync_animations(cx);
         cx.notify();
     }
 
@@ -194,8 +199,19 @@ impl Shelf {
         !self.private(item) && filter.matches(item, self.store.settings().separate_notes)
     }
 
+    pub(super) fn visible(&self, item: &Item) -> bool {
+        self.shows(self.filter(), item) && self.found(item)
+    }
+
+    pub(super) fn retain_visible_selection(&mut self) {
+        if !self.selection.is_empty() {
+            let visible = self.visible_ids().into_iter().collect::<std::collections::HashSet<_>>();
+            self.selection.retain(|id| visible.contains(id));
+        }
+    }
+
     pub fn visible_items(&self) -> Vec<&Item> {
-        self.store.items().iter().filter(|i| self.shows(self.filter(), i) && self.found(i)).collect()
+        self.store.items().iter().filter(|i| self.visible(i)).collect()
     }
 
     pub(super) fn visible_ids(&self) -> Vec<ItemId> {
@@ -206,9 +222,5 @@ impl Shelf {
         if let Some(index) = self.shown_tabs().position(|(_, filter)| filter == self.filter()) {
             self.tab_strip.scroll_to_item(index);
         }
-    }
-
-    pub(super) fn clearable(&self) -> Filter {
-        if self.filter() == Filter::Notes && self.store.settings().separate_notes { Filter::Notes } else { Filter::All }
     }
 }

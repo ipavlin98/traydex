@@ -220,7 +220,11 @@ fn enter_opens_and_ctrl_enter_reveals_targets(cx: &mut TestAppContext) {
     assert_eq!(opened, expected);
     h.act(|shelf, _, _| shelf.hover(Hovered::Item(ids[1].clone()), true));
     h.keys("ctrl-enter");
-    assert_eq!(h.fake.take_calls(), [Call::Reveal(ids[1].clone())]);
+    let mut revealed = h.fake.take_calls();
+    revealed.sort_by_key(|call| format!("{call:?}"));
+    let mut expected = vec![Call::Reveal(ids[0].clone()), Call::Reveal(ids[2].clone())];
+    expected.sort_by_key(|call| format!("{call:?}"));
+    assert_eq!(revealed, expected);
 }
 
 #[gpui::test]

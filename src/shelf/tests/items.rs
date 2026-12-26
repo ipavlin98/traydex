@@ -15,9 +15,9 @@ fn escape_unwinds_one_layer_at_a_time(cx: &mut TestAppContext) {
     let page = |h: &mut Harness| {
         h.read(|shelf| (shelf.page(), shelf.confirming.clone(), shelf.menu.open() == Some(Dropdown::Language)))
     };
-    assert!(page(&mut h) == (Page::Edit, Some(Confirm::Clear), true));
+    assert!(matches!(page(&mut h), (Page::Edit, Some(Confirm::Clear(_)), true)));
     h.keys("escape");
-    assert!(page(&mut h) == (Page::Edit, Some(Confirm::Clear), false));
+    assert!(matches!(page(&mut h), (Page::Edit, Some(Confirm::Clear(_)), false)));
     h.keys("escape");
     assert!(page(&mut h) == (Page::Edit, None, false));
     h.keys("escape");
@@ -37,7 +37,7 @@ fn escape_unwinds_one_layer_at_a_time(cx: &mut TestAppContext) {
 fn clearing_needs_confirmation(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b"]));
     h.keys("ctrl-delete");
-    assert!(h.read(|shelf| shelf.confirming == Some(Confirm::Clear)));
+    assert!(h.read(|shelf| matches!(&shelf.confirming, Some(Confirm::Clear(keys)) if keys.len() == 2)));
     assert_eq!(h.titles().len(), 2);
     h.keys("enter");
     assert!(h.titles().is_empty());
@@ -45,6 +45,25 @@ fn clearing_needs_confirmation(cx: &mut TestAppContext) {
     assert!(h.read(|shelf| shelf.confirming.is_none()));
     h.keys("ctrl-delete");
     assert!(h.read(|shelf| shelf.confirming.is_none()));
+}
+
+#[gpui::test]
+fn clear_prompt_shows_a_tooltip_only_when_truncated(cx: &mut TestAppContext) {
+    let _language = language(Language::Russian);
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("report.pdf", "x")]);
+    });
+    let window = h.read(|shelf| shelf.window);
+    h.keys("ctrl-delete");
+    for (width, clipped) in [(900., false), (NARROW_SIZE.0, true)] {
+        h.cx.simulate_window_resize(window, size(px(width), px(540.)));
+        h.refresh();
+        let center = h.center("confirm-question");
+        h.cx.simulate_mouse_move(center, None, Modifiers::default());
+        h.elapse(Duration::from_millis(600));
+        h.refresh();
+        assert_eq!(h.cx.debug_bounds("hint").is_some(), clipped, "window width {width}");
+    }
 }
 
 #[gpui::test]
@@ -388,7 +407,7 @@ fn hover_moves_with_mouse_after_keyboard_navigation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn delete_removes_hovered_item_or_selection(cx: &mut TestAppContext) {
+fn selection_takes_priority_over_hover_until_removed(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b", "c", "d"]));
     let ids = h.ids();
     h.act(|shelf, _, cx| {
@@ -396,10 +415,12 @@ fn delete_removes_hovered_item_or_selection(cx: &mut TestAppContext) {
         shelf.toggle(&ids[1], cx);
         shelf.hover(Hovered::Item(ids[3].clone()), true);
     });
+    h.keys("ctrl-c");
+    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("a\r\nb"));
     h.keys("delete");
-    assert_eq!(h.titles(), ["a", "b", "c"]);
-    assert_eq!(h.selected(), ["a", "b"]);
-    h.act(|shelf, _, _| shelf.hover(Hovered::Item(ids[0].clone()), true));
+    assert_eq!(h.titles(), ["c", "d"]);
+    assert!(h.selected().is_empty());
+    h.act(|shelf, _, _| shelf.hover(Hovered::Item(ids[3].clone()), true));
     h.keys("backspace");
     assert_eq!(h.titles(), ["c"]);
     assert!(h.selected().is_empty());
@@ -424,6 +445,47 @@ fn kept(store: &mut Store, name: &str) -> PathBuf {
     std::fs::create_dir_all(store.storage().content()).expect("content folder");
     std::fs::write(&path, "x").expect("kept file");
     path
+}
+
+#[gpui::test]
+fn clearing_only_promises_to_keep_originals_for_external_files(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let screenshot = kept(store, "screenshot.png");
+        store.settings_mut().recycle = true;
+        store.add_paths(vec![sandbox.file("report.pdf", "x"), screenshot]);
+    });
+    let prompt = |h: &mut Harness| {
+        h.keys("ctrl-delete");
+        let prompt = h.read(|shelf| match shelf.confirming.as_ref() {
+            Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
+            _ => panic!("expected a clear prompt"),
+        });
+        h.keys("escape");
+        prompt
+    };
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 2));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 1));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm, 1));
+}
+
+fn clear_question(h: &mut Harness) -> String {
+    h.act(|shelf, _, cx| shelf.ask_clear(cx));
+    h.read(|shelf| match shelf.confirming.as_ref() {
+        Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
+        _ => panic!("expected a clear prompt"),
+    })
+}
+
+#[gpui::test]
+fn clearing_counts_only_the_files_that_are_lost_for_good(cx: &mut TestAppContext) {
+    let _language = language(Language::English);
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let paths = vec![sandbox.file("a.txt", "x"), kept(store, "b.png"), sandbox.file("c.txt", "x")];
+        store.add_paths(paths);
+    });
+    assert_eq!(clear_question(&mut h), "Files deleted for good: 1. Clear cards (3)?");
 }
 
 #[gpui::test]
@@ -577,6 +639,39 @@ fn paste_adds_clipboard_contents_or_reports_errors(cx: &mut TestAppContext) {
     h.fake.state().pasted.push_back(Ok(Payload::Text("pasted text".into())));
     h.keys("ctrl-v");
     assert_eq!(h.titles(), ["pasted text"]);
+}
+
+#[gpui::test]
+fn clearing_search_drops_selection_outside_the_original_tab(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    h.keys("/");
+    h.cx.simulate_input("бюджет");
+    h.settle();
+    let file = h.id_of("бюджет.txt");
+    h.act(|shelf, _, cx| shelf.toggle(&file, cx));
+    h.keys("escape");
+    assert!(h.selected().is_empty());
+    assert_eq!(h.titles(), ["схема.png"]);
+}
+
+#[gpui::test]
+fn copy_and_clear_use_the_filtered_list(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    let photo = h.id_of("схема.png");
+    h.keys("ctrl-c");
+    assert_eq!(h.count(&Call::Copy(vec![photo])), 1);
+    h.keys("ctrl-delete enter");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    assert_eq!(h.sorted_titles(), ["бюджет.txt", "список дел"]);
+    h.keys("/");
+    h.cx.simulate_input("бюджет");
+    h.settle();
+    h.act(|shelf, _, cx| shelf.ask_clear(cx));
+    h.act(|shelf, window, cx| shelf.confirm(window, cx));
+    assert_eq!(h.saved().items().len(), 1);
+    assert_eq!(h.saved().items()[0].title, "список дел");
 }
 
 #[gpui::test]

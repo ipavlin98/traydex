@@ -103,6 +103,7 @@ impl Shelf {
         if !searching && self.catalog.searching() {
             self.search_started();
         }
+        self.retain_visible_selection();
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
