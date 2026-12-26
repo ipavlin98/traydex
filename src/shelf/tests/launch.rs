@@ -34,16 +34,26 @@ fn clicking_a_tile_on_the_shelf_processes_the_clipboard_by_default(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_tile_missing_its_key_opens_the_editor_before_picking_files(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    set_input(&mut h, TileInput::Picker);
+    let tile = add_tile(&mut h, actions::Kind::Imgur { client_id: String::new() });
+    h.act(|shelf, window, cx| shelf.launch(tile, window, cx));
+    assert_eq!(h.read(|shelf| shelf.editor().map(|editor| editor.tile)), Some(tile));
+    assert_eq!(h.count(&Call::PickFiles(tr().pick_files.into())), 0);
+}
+
+#[gpui::test]
 fn selection_input_processes_only_the_selected_items(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["kittens", "puppies"]));
     let (tile, _) = add_search(&mut h);
     set_input(&mut h, TileInput::Selection);
-    h.act(|shelf, _, cx| shelf.launch(tile, cx));
+    h.act(|shelf, window, cx| shelf.launch(tile, window, cx));
     assert_eq!(h.alert().as_deref(), Some(tr().select_first));
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::ShellOpen(_) | Call::Paste)));
     let ids = h.ids();
     h.act(|shelf, _, cx| shelf.toggle(&ids[0], cx));
-    h.act(|shelf, _, cx| shelf.launch(tile, cx));
+    h.act(|shelf, window, cx| shelf.launch(tile, window, cx));
     assert!(searched(&h, "kittens") && !searched(&h, "puppies"));
 }
 
@@ -52,12 +62,12 @@ fn picker_input_processes_the_picked_files_and_ignores_a_cancel(cx: &mut TestApp
     let mut h = open(cx, true);
     let (tile, _) = add_search(&mut h);
     set_input(&mut h, TileInput::Picker);
-    h.act(|shelf, _, cx| shelf.launch(tile, cx));
+    h.act(|shelf, window, cx| shelf.launch(tile, window, cx));
     assert_eq!(h.count(&Call::PickFiles(tr().pick_files.into())), 1);
     assert!(h.alert().is_none() && !h.fake.calls().iter().any(|call| matches!(call, Call::ShellOpen(_))));
     let report = h.sandbox.path().join("папка с пробелами").join("annual_report.pdf");
     h.fake.state().picked_files.push_back(Ok(vec![report]));
-    h.act(|shelf, _, cx| shelf.launch(tile, cx));
+    h.act(|shelf, window, cx| shelf.launch(tile, window, cx));
     assert!(searched(&h, "annual"));
     assert!(!h.read(|shelf| shelf.session.picking()), "the window may hide again after the dialog");
 }

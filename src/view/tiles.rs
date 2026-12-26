@@ -283,7 +283,7 @@ impl Shelf {
             .child(action_glyph(action, color, glyph::M))
             .when_some(look.title, |d, title| d.child(div().w(rem(title)).truncate().child(action.title())))
             .tooltip(hint(t, tip))
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.launch(id, cx)))
+            .on_click(cx.safe_listener(move |shelf, _, window, cx| shelf.launch(id, window, cx)))
     }
 
     pub(super) fn tile_strip(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {

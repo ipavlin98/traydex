@@ -1,13 +1,23 @@
 use super::{Filter, Shelf, Target};
-use crate::actions::TileId;
+use crate::actions::{Field, TileId};
 use crate::i18n::tr;
 use crate::store::{ItemId, Payload, TileInput};
 use gpui::*;
 use std::collections::HashSet;
 
 impl Shelf {
-    pub fn launch(&mut self, tile: TileId, cx: &mut Context<Self>) {
-        let note_tile = self.tiles.get(tile).is_some_and(|action| matches!(action.kind, crate::actions::Kind::Note));
+    pub fn launch(&mut self, tile: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.tiles.get(tile) else {
+            return;
+        };
+        if !self.ready(action) {
+            let focus = action.fields().iter().copied().find(|field| {
+                matches!(field, Field::ClientId | Field::Url | Field::File | Field::SearchUrl)
+                    && action.text(*field).trim().is_empty()
+            });
+            return self.open_editor(tile, focus, window, cx);
+        }
+        let note_tile = matches!(action.kind, crate::actions::Kind::Note);
         match self.store.settings().tile_input {
             TileInput::Clipboard => self.paste_then(cx, move |shelf, payload, cx| shelf.perform(tile, payload, cx)),
             TileInput::Selection if note_tile => {
