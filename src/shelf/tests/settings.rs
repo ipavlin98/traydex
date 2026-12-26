@@ -134,7 +134,6 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
                 s.transparency = 40;
                 s.toggle_blur();
                 s.window_animations = true;
-                s.interface_animations = true;
                 s.tray_icon = false;
             },
             cx,
@@ -164,7 +163,6 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
             && saved.settings().transparency == 40
             && saved.settings().blur
             && saved.settings().window_animations
-            && saved.settings().interface_animations
             && !saved.settings().tray_icon
     );
     h.render();

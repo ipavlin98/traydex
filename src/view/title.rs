@@ -259,7 +259,7 @@ impl Shelf {
                 .marked(name)
                 .on_hover(cx.safe_listener(move |shelf, hovered: &bool, _, cx| shelf.hold_notice(notice, *hovered, cx)))
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.dismiss_notice(notice, cx)))
-                .enter(text, Motion::Fade, self.animated()),
+                .into_any_element(),
         )
     }
 }

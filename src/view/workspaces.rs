@@ -115,8 +115,7 @@ impl Shelf {
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(content)
-            .child(tiles::probe(move |bounds| regions.set_workspace_menu(bounds)))
-            .enter("workspace-menu-enter", Motion::Drop, self.animated());
+            .child(tiles::probe(move |bounds| regions.set_workspace_menu(bounds)));
         div()
             .absolute()
             .map(|d| match drag_anchor {

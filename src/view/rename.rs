@@ -19,7 +19,7 @@ fn name(path: &Path) -> String {
 
 impl Shelf {
     pub(super) fn rename_page(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let animated = self.animated();
+        let animated = self.animation_effects();
         let ready = self.renaming().map(|renaming| (renaming.rule, &renaming.plan, renaming.ready));
         let entries: Vec<(&Path, Option<&Path>)> = match (ready, self.pending()) {
             (Some((_, plan, _)), _) => plan.iter().map(|(from, to)| (from.as_path(), Some(to.as_path()))).collect(),

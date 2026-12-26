@@ -54,7 +54,7 @@ impl Shelf {
     }
 
     fn media_header(&self, t: Theme, media: Option<&Media>, window: &Window) -> Div {
-        let animated = self.animated();
+        let animated = self.animation_effects();
         let room = units(window.viewport_size().width, window) - (space::PAGE * 2. + size::PAGE_BADGE + space::XL);
         let title = media.map(|media| {
             let clipped = heading_width(window, &media.title) > room;
@@ -115,7 +115,7 @@ impl Shelf {
     }
 
     fn media_extras(&self, t: Theme, media: Option<&Media>, fetch: Fetch, cx: &mut Context<Self>) -> Div {
-        let animated = self.animated();
+        let animated = self.animation_effects();
         let rows = Extra::ALL.into_iter().enumerate().map(|(index, extra)| {
             let enabled = media.is_some_and(|media| media.offers(extra));
             let on = media.map_or(fetch.get(extra) && extra != Extra::Playlist, |media| media.applies(&fetch, extra));

@@ -5,7 +5,6 @@ mod items;
 mod list;
 mod media;
 mod mentions;
-mod motion;
 mod password;
 mod preview;
 mod rename;
@@ -18,7 +17,6 @@ mod title;
 mod widgets;
 mod workspaces;
 
-use self::motion::{Enter, Motion};
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
@@ -471,10 +469,6 @@ impl Shelf {
                     .marked(confirm.0)
                     .when(ready, |d| d.on_click(cx.safe_listener(move |shelf, _, _, cx| run(shelf, cx)))),
             )
-    }
-
-    fn animated(&self) -> bool {
-        self.interface_motion()
     }
 
     fn image_source(&self, path: &Path, cx: &App) -> Option<ImageSource> {

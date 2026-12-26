@@ -177,7 +177,7 @@ impl Shelf {
         let ids = |index: usize| {
             (SharedString::from(format!("copy-sha256:{index}")), SharedString::from(format!("copy-md5:{index}")))
         };
-        let animated = self.animated();
+        let animated = self.animation_effects();
         let cards: Vec<Div> = match (self.hashes(), self.pending()) {
             (Some(digests), _) => {
                 let copied = self.notices(cx).copied().cloned();

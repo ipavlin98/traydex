@@ -184,7 +184,6 @@ pub struct Settings {
     #[serde(deserialize_with = "blur")]
     pub blur: bool,
     pub window_animations: bool,
-    pub interface_animations: bool,
     pub language: Option<Language>,
     pub pinned: bool,
     #[serde(deserialize_with = "shake")]
@@ -222,7 +221,6 @@ impl Default for Settings {
             font_size: None,
             blur: false,
             window_animations: false,
-            interface_animations: false,
             language: None,
             pinned: false,
             shake: ShakeLevel::Off,

@@ -1,13 +1,12 @@
 use gpui::{
-    AbsoluteLength, AnyView, AppContext, Bounds, Context, DevicePixels, Entity, Hitbox, HitboxBehavior, HoverFade,
-    HoverTransition, Hsla, InteractiveElement, IntoElement, Modifiers, MouseButton, MouseExitEvent, ParentElement,
-    Pixels, Point, Render, SharedString, StatefulInteractiveElement, Style, Styled, TestAppContext, TextRun,
-    Visibility, VisualTestContext, Window, blend_hover, canvas, div, font, point, prelude::FluentBuilder, px, relative,
-    size,
+    AbsoluteLength, AnyView, AppContext, Bounds, Context, DevicePixels, Entity, Hitbox, HitboxBehavior, Hsla,
+    InteractiveElement, IntoElement, Modifiers, MouseButton, MouseExitEvent, ParentElement, Pixels, Point, Render,
+    SharedString, StatefulInteractiveElement, Styled, TestAppContext, TextRun, VisualTestContext, Window, canvas, div,
+    font, point, prelude::FluentBuilder, px, relative, size,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type Hitboxes = Rc<RefCell<Vec<Hitbox>>>;
 
@@ -240,93 +239,6 @@ fn text_wraps_at_grammatical_line_breaks(cx: &mut TestAppContext) {
     assert_eq!(wrapped(cx, "你好，世界", 2.), ["你", "好，", "世界"]);
 }
 
-#[test]
-fn hover_fade_reverses_from_where_it_was() {
-    let duration = Duration::from_millis(160);
-    let start = Instant::now() + Duration::from_secs(1);
-    let mut fade = HoverFade::settled(false, start);
-    assert!(!fade.animating(start, duration));
-    let first = fade.advance(true, start, duration);
-    assert!(first > 0. && first < 1., "the first frame already moves: {first}");
-    assert!(fade.animating(start, duration) && !fade.animating(start + duration, duration));
-    let halfway = fade.advance(true, start + Duration::from_millis(64), duration);
-    assert!(halfway > 0.5 && halfway < 1., "{halfway}");
-    let turned = fade.advance(false, start + Duration::from_millis(64), duration);
-    assert!(turned < halfway && turned > 0.5, "{halfway} → {turned}");
-    let back = fade.advance(false, start + Duration::from_millis(96), duration);
-    assert!(back < turned && back > 0., "{turned} → {back}");
-    assert_eq!(fade.advance(false, start + Duration::from_millis(300), duration), 0.);
-    let mut leaving = HoverFade::settled(true, start);
-    assert_eq!(leaving.advance(true, start, duration), 1.);
-    assert!(leaving.advance(false, start, duration) > 0.);
-    assert!(leaving.animating(start, duration) && !leaving.animating(start + duration, duration));
-}
-
-#[test]
-fn hover_fades_out_as_quickly_as_it_fades_in() {
-    let duration = Duration::from_millis(160);
-    let start = Instant::now() + Duration::from_secs(1);
-    let mut resting = Style::default();
-    resting.text.color = Some(gpui::black());
-    let mut hovered = resting.clone();
-    hovered.text.color = Some(gpui::white());
-    let lightness = |progress: f32| blend_hover(&resting, &hovered, progress).text.color.expect("text color").l;
-    let mut entering = HoverFade::settled(false, start);
-    entering.advance(true, start, duration);
-    let mut leaving = HoverFade::settled(true, start);
-    leaving.advance(false, start, duration);
-    let later = start + Duration::from_millis(60);
-    let shown = lightness(entering.advance(true, later, duration));
-    let gone = 1. - lightness(leaving.advance(false, later, duration));
-    assert!(shown > 0.5, "entering decelerates into the hovered style: {shown}");
-    assert!((shown - gone).abs() < 1e-2, "leaving must not linger: shown {shown}, gone {gone}");
-}
-
-#[test]
-fn blended_hover_mixes_colors_and_fades_revealed_elements() {
-    let mut resting = Style::default();
-    resting.text.color = Some(gpui::black());
-    resting.visibility = Visibility::Hidden;
-    let mut hovered = resting.clone();
-    hovered.text.color = Some(gpui::white());
-    hovered.visibility = Visibility::Visible;
-    let mixed = blend_hover(&resting, &hovered, 0.5);
-    let lightness = mixed.text.color.expect("text color").l;
-    assert!((lightness - 0.5).abs() < 1e-2, "{lightness}");
-    assert_eq!(mixed.visibility, Visibility::Visible);
-    let opacity = mixed.opacity.expect("partial opacity");
-    assert!((opacity - 0.5).abs() < 1e-2, "{opacity}");
-    assert_eq!(blend_hover(&resting, &hovered, 0.).visibility, Visibility::Hidden);
-    assert_eq!(blend_hover(&resting, &hovered, 1.).text.color, Some(gpui::white()));
-}
-
-#[test]
-fn blended_hover_keeps_the_hue_of_fully_transparent_colors() {
-    let mut resting = Style::default();
-    resting.text.color = Some(gpui::white().opacity(0.));
-    let mut hovered = resting.clone();
-    hovered.text.color = Some(gpui::hsla(0., 0., 0.5, 0.));
-    let mixed = blend_hover(&resting, &hovered, 0.3).text.color.expect("text color");
-    assert!(mixed.l > 0.5 && mixed.l < 1., "a transparent stop must not turn black: {mixed:?}");
-}
-
-#[test]
-fn revealed_panels_with_a_background_switch_whole_instead_of_ghosting() {
-    let resting =
-        Style { background: Some(gpui::white().into()), visibility: Visibility::Hidden, ..Default::default() };
-    let mut hovered = resting.clone();
-    hovered.visibility = Visibility::Visible;
-    for progress in [0.05, 0.1, 0.3, 0.6, 0.9] {
-        let mixed = blend_hover(&resting, &hovered, progress);
-        assert!(
-            mixed.opacity.is_none_or(|opacity| opacity >= 1.),
-            "a panel with its own background is never half transparent: {progress} → {:?}",
-            mixed.opacity
-        );
-    }
-    assert_eq!(blend_hover(&resting, &hovered, 0.9).visibility, Visibility::Visible);
-}
-
 struct Revealed {
     hoverable: bool,
 }
@@ -344,9 +256,9 @@ impl Render for Revealed {
     }
 }
 
-fn revealed_after_leaving(cx: &mut TestAppContext, transition: Option<Duration>) -> bool {
+#[gpui::test]
+fn leaving_an_element_that_became_hoverable_under_a_still_cursor_redraws_it(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| Revealed { hoverable: false });
-    cx.update(|_, cx| cx.set_global(HoverTransition { duration: transition }));
     cx.run_until_parked();
     cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
     view.update(cx, |view, cx| {
@@ -357,13 +269,7 @@ fn revealed_after_leaving(cx: &mut TestAppContext, transition: Option<Duration>)
     assert!(cx.debug_bounds("inner").is_some(), "the hovered element is revealed");
     cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::default());
     cx.run_until_parked();
-    cx.debug_bounds("inner").is_some()
-}
-
-#[gpui::test]
-fn hover_transition_controls_fade_out_duration(cx: &mut TestAppContext) {
-    assert!(revealed_after_leaving(cx, Some(Duration::from_secs(60))));
-    assert!(!revealed_after_leaving(cx, None));
+    assert!(cx.debug_bounds("inner").is_none());
 }
 
 const RESTING_TEXT: Hsla = Hsla { h: 0., s: 0., l: 0.4, a: 1. };
@@ -409,43 +315,6 @@ fn hover_applies_text_color_without_changing_size(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.debug_bounds("target").expect("the target is painted").size.width, px(10.));
     assert_eq!(seen.get().expect("the label is laid out"), (HOVER_TEXT, px(12.).into()));
-}
-
-struct Reordered {
-    swapped: bool,
-}
-
-impl Render for Reordered {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let names = if self.swapped { ["b", "a"] } else { ["a", "b"] };
-        div().size_full().flex().flex_col().children(names.map(|name| {
-            div()
-                .id(name)
-                .size(px(10.))
-                .invisible()
-                .hover(|s| s.visible())
-                .child(div().debug_selector(move || format!("{name}-inner")).size_full())
-        }))
-    }
-}
-
-#[gpui::test]
-fn hover_transition_does_not_follow_an_element_moved_from_under_the_pointer(cx: &mut TestAppContext) {
-    let (view, cx) = cx.add_window_view(|_, _| Reordered { swapped: false });
-    cx.update(|_, cx| cx.set_global(HoverTransition { duration: Some(Duration::from_secs(60)) }));
-    cx.run_until_parked();
-    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
-    cx.run_until_parked();
-    view.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("a-inner").is_some(), "the element under the pointer is revealed");
-    view.update(cx, |view, cx| {
-        view.swapped = true;
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("a-inner").is_none(), "the moved element does not fade out at its new place");
-    assert!(cx.debug_bounds("b-inner").is_some(), "the element that came under the pointer is revealed");
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

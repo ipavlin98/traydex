@@ -201,13 +201,6 @@ pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
     })
 }
 
-pub fn screen_region(area: RECT) -> Option<image::RgbaImage> {
-    let (width, height) = (area.right - area.left, area.bottom - area.top);
-    capture_dib(width, height, |memory, screen| unsafe {
-        BitBlt(memory, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY | CAPTUREBLT).is_ok()
-    })
-}
-
 pub fn center(rect: RECT) -> POINT {
     POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 }
 }

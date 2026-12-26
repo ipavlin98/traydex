@@ -94,7 +94,6 @@ fn toggle_hides_and_shows_the_window(cx: &mut TestAppContext) {
 
 fn animated(_: &Sandbox, store: &mut Store, _: &Fake) {
     store.settings_mut().window_animations = true;
-    store.settings_mut().interface_animations = true;
 }
 
 #[gpui::test]
@@ -189,30 +188,22 @@ fn reveal_during_fade_out_shows_the_current_state(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn interface_animations_switch_controls_hover_transitions(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, animated);
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
-    h.configure(|s| s.window_animations = false);
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
-    h.send(Event::Toggle);
-    assert!(!h.fake.state().visible, "interface animations alone hide the window at once");
-    h.configure(|s| s.interface_animations = false);
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
-}
-
-#[gpui::test]
 fn windows_animation_effects_override_settings_live(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, fake| {
         animated(sandbox, store, fake);
         fake.state().animation_effects = false;
     });
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
     h.send(Event::Toggle);
     assert!(!h.fake.state().visible, "the window hides without fading out");
     h.send(Event::AnimationEffects(true));
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_some()));
+    h.send(Event::Toggle);
+    assert!(h.fake.state().visible);
+    h.elapse(Duration::from_millis(300));
+    h.send(Event::Toggle);
+    assert!(h.fake.state().visible, "with animation effects back on, hiding fades out");
     h.send(Event::AnimationEffects(false));
-    assert!(h.cx.update(|_, cx| cx.global::<HoverTransition>().duration.is_none()));
+    h.elapse(Duration::from_millis(300));
+    assert!(!h.fake.state().visible);
 }
 
 #[gpui::test]

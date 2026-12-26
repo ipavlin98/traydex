@@ -1,4 +1,3 @@
-use super::motion::{Enter, Motion};
 use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
@@ -327,8 +326,7 @@ impl Shelf {
             .bg(t.surface)
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
-            .children(options)
-            .enter(SharedString::from(format!("{name}-menu-enter")), Motion::Drop, self.animated());
+            .children(options);
         div().absolute().top(rem(MENU_OFFSET)).right_0().child(
             deferred(anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(space::XS)).child(menu))
                 .with_priority(1),
