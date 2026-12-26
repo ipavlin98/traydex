@@ -29,7 +29,7 @@ Options:
                        Without --input the window is shown without activation; clicks and keys are sent as window messages.
   --notes N --files N --images N   shelf items (3 notes by default)
   --layout list|grid  --theme light|dark|system  --language ru|en|zh|hi|es|fr  --size WxH (logical pixels)
-  --animations         turn on window and interface animations
+  --animations         turn on window animations
   --measure            record frames (the fps and sweep steps print the frame rate)
   --timeout S          limit for the whole check (default 120)
 
@@ -96,7 +96,6 @@ fn parse(args: &[String]) -> Result<Options> {
             "--measure" => options.measure = true,
             "--animations" => {
                 options.settings.push(("window_animations", true.into()));
-                options.settings.push(("interface_animations", true.into()));
             }
             "--notes" | "--files" | "--images" => {
                 let n = count(value()?)?;

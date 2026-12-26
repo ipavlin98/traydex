@@ -98,7 +98,7 @@ impl Shelf {
 
     pub(super) fn tabs(&self, t: Theme, selection: bool, cx: &mut Context<Self>) -> Div {
         let active = self.shown_tabs().position(|(_, filter)| filter == self.filter());
-        strip(t)
+        strip_base()
             .marked("tabs")
             .justify_between()
             .gap(rem(TAB_GAP))
@@ -121,7 +121,6 @@ impl Shelf {
                             .children(self.shown_tabs().map(|(index, filter)| {
                                 let active = self.filter() == filter;
                                 let count = self.count(filter);
-                                let line: Hsla = if active { t.text.into() } else { transparent_black() };
                                 div()
                                     .id(("tab", index))
                                     .marked(format!("tab-{index}"))
@@ -136,15 +135,13 @@ impl Shelf {
                                     .hover(move |s| s.text_color(t.text))
                                     .child(filter.label())
                                     .child(div().text_color(t.faint).child(count.to_string()))
-                                    .child(
-                                        div().absolute().left_0().right_0().bottom_0().h(px(size::HAIRLINE)).bg(line),
-                                    )
                                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_filter(filter, cx)))
                             })),
                     )
-                    .children(self.lane_covers(t, Lane::Tabs, active, cx)),
+                    .children(self.lane_covers(t, Lane::Tabs, cx)),
             )
             .child(if selection { self.selection_bar(t, false, cx) } else { self.shelf_buttons(t, cx) })
+            .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.animation_effects()))
     }
 
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -194,7 +191,16 @@ impl Shelf {
             .items_center()
             .gap(rem(SELECTION_LABEL_GAP))
             .when(spread, |d| d.w_full().justify_between())
-            .child(div().text_color(t.muted).child(fill(tr().selected, self.selection().len())))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .gap(rem(space::M))
+                    .when(spread, |d| d.child(div().truncate().child(self.filter().label())))
+                    .child(
+                        div().flex_shrink_0().text_color(t.muted).child(fill(tr().selected, self.selection().len())),
+                    ),
+            )
             .child(
                 div()
                     .flex()
@@ -285,7 +291,7 @@ impl Shelf {
         }
         let items = self.visible_items();
         let empty = items.is_empty();
-        let count = items.len();
+        let count = items.iter().filter(|item| self.catalog().exists(&item.id)).count();
         let fits = self.selection().is_empty() || self.selection_fits(window);
         let (inline, stacked) = (!self.selection().is_empty() && fits, !fits);
         let grid_mode = self.store().settings().layout == Layout::Grid;
@@ -311,13 +317,20 @@ impl Shelf {
             .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(LIST_PADDING))))
             .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, cx) })
             .child(self.scroll_area(t, Page::Shelf, "items", list))
-            .when(!empty, |d| d.child(self.drag_all(t, count, cx)))
+            .when(count > 0, |d| d.child(self.drag_all(t, count, cx)))
             .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds)))
             .into_any_element()
     }
 }
 
 impl Shelf {
+    fn follow_pulse(&self, items: &[&Item], window: &Window, cx: &App) {
+        let notices = self.notices(cx);
+        if self.animation_effects() && notices.pulsing() && items.iter().any(|item| notices.highlighted(&item.id)) {
+            window.request_animation_frame();
+        }
+    }
+
     fn list_rows(&self, t: Theme, items: &[&Item], window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let viewport = window.viewport_size();
         let text_width = (units(viewport.width, window) - ROW_CHROME).max(40.);
@@ -325,8 +338,14 @@ impl Shelf {
         let rows = Rows::snapped(1, top.into(), height.into(), 0., window.scale_factor());
         let shown = self.rendered_rows(viewport.height, rows, items.len());
         self.record_rows(rows.showing(shown.clone()), cx);
-        let built = items.get(shown.clone()).unwrap_or_default().iter();
-        spaced(rows, shown, items.len(), built.map(|item| self.row(t, item, text_width, window, cx).into_any_element()))
+        let visible = items.get(shown.clone()).unwrap_or_default();
+        self.follow_pulse(visible, window, cx);
+        spaced(
+            rows,
+            shown,
+            items.len(),
+            visible.iter().map(|item| self.row(t, item, text_width, window, cx).into_any_element()),
+        )
     }
 
     fn grid_rows(&self, t: Theme, items: &[&Item], window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -346,6 +365,9 @@ impl Shelf {
         let total = items.len().div_ceil(columns);
         let shown = self.rendered_rows(viewport.height, rows, total);
         self.record_rows(rows.showing(shown.clone()), cx);
+        let first = shown.start * columns;
+        let last = (shown.end * columns).min(items.len());
+        self.follow_pulse(items.get(first..last).unwrap_or_default(), window, cx);
         let built = items.chunks(columns).skip(shown.start).take(shown.len()).map(|chunk| {
             let cards = chunk.iter().enumerate().map(|(column, item)| {
                 let width = base + if column < wider { 1. } else { 0. };

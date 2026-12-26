@@ -329,7 +329,7 @@ fn clearing_the_shelf_keeps_cards_linked_in_separate_notes(cx: &mut TestAppConte
         shelf.ask_clear(cx);
     });
     assert!(h.read(|shelf| shelf.keeps_linked()));
-    h.act(|shelf, _, cx| shelf.clear(cx));
+    h.keys("enter");
     assert!(h.read(|shelf| shelf.store.item(&report).is_some()), "linked card survives shelf clear");
     assert!(h.read(|shelf| shelf.store.item(&temp).is_none()), "unlinked temp card is cleared");
 }

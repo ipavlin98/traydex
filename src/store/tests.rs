@@ -183,7 +183,6 @@ fn saved_store_round_trips() {
     store.settings.transparency = 30;
     store.settings.blur = true;
     store.settings.window_animations = true;
-    store.settings.interface_animations = true;
     store.settings.language = Some(Language::Russian);
     store.settings.pinned = true;
     store.settings.shake = ShakeLevel::High;

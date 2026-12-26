@@ -1,9 +1,11 @@
 use super::{Hovered, Shelf};
+use crate::store::ItemId;
 
 #[derive(Default)]
 pub struct Hover {
     target: Option<Hovered>,
     keyboard: bool,
+    pub(super) reveal: Option<ItemId>,
 }
 
 impl Hover {
@@ -24,6 +26,9 @@ impl Hover {
     }
 
     fn set(&mut self, target: Hovered, hovered: bool) {
+        if hovered && self.keyboard && matches!(target, Hovered::Item(_)) {
+            return;
+        }
         if hovered {
             self.target = Some(target);
         } else if self.is(&target) {

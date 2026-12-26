@@ -24,6 +24,7 @@ pub struct Preview {
     pub note: Option<Box<Note>>,
     pub zoom: Zoom,
     pub back: Option<Back>,
+    pub(super) stepped: bool,
     pub cited: usize,
 }
 
@@ -99,6 +100,7 @@ impl Shelf {
                 note: note.map(Box::new),
                 zoom: Zoom::default(),
                 back: None,
+                stepped: false,
                 cited: 0,
             }),
             cx,
@@ -253,6 +255,7 @@ impl Shelf {
             self.show_preview(next.clone(), window, cx);
             if let Some(preview) = self.preview_mut() {
                 preview.back = back;
+                preview.stepped = true;
             }
         }
     }

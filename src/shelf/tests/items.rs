@@ -15,9 +15,9 @@ fn escape_unwinds_one_layer_at_a_time(cx: &mut TestAppContext) {
     let page = |h: &mut Harness| {
         h.read(|shelf| (shelf.page(), shelf.confirming.clone(), shelf.menu.open() == Some(Dropdown::Language)))
     };
-    assert!(page(&mut h) == (Page::Edit, Some(Confirm::Clear), true));
+    assert!(matches!(page(&mut h), (Page::Edit, Some(Confirm::Clear(_)), true)));
     h.keys("escape");
-    assert!(page(&mut h) == (Page::Edit, Some(Confirm::Clear), false));
+    assert!(matches!(page(&mut h), (Page::Edit, Some(Confirm::Clear(_)), false)));
     h.keys("escape");
     assert!(page(&mut h) == (Page::Edit, None, false));
     h.keys("escape");
@@ -37,7 +37,7 @@ fn escape_unwinds_one_layer_at_a_time(cx: &mut TestAppContext) {
 fn clearing_needs_confirmation(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b"]));
     h.keys("ctrl-delete");
-    assert!(h.read(|shelf| shelf.confirming == Some(Confirm::Clear)));
+    assert!(h.read(|shelf| matches!(&shelf.confirming, Some(Confirm::Clear(keys)) if keys.len() == 2)));
     assert_eq!(h.titles().len(), 2);
     h.keys("enter");
     assert!(h.titles().is_empty());
@@ -45,6 +45,25 @@ fn clearing_needs_confirmation(cx: &mut TestAppContext) {
     assert!(h.read(|shelf| shelf.confirming.is_none()));
     h.keys("ctrl-delete");
     assert!(h.read(|shelf| shelf.confirming.is_none()));
+}
+
+#[gpui::test]
+fn clear_prompt_shows_a_tooltip_only_when_truncated(cx: &mut TestAppContext) {
+    let _language = language(Language::Russian);
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("report.pdf", "x")]);
+    });
+    let window = h.read(|shelf| shelf.window);
+    h.keys("ctrl-delete");
+    for (width, clipped) in [(900., false), (NARROW_SIZE.0, true)] {
+        h.cx.simulate_window_resize(window, size(px(width), px(540.)));
+        h.refresh();
+        let center = h.center("confirm-question");
+        h.cx.simulate_mouse_move(center, None, Modifiers::default());
+        h.elapse(Duration::from_millis(600));
+        h.refresh();
+        assert_eq!(h.cx.debug_bounds("hint").is_some(), clipped, "window width {width}");
+    }
 }
 
 #[gpui::test]
@@ -243,6 +262,54 @@ fn page_tabs(h: &mut Harness, button: &'static str) {
 }
 
 #[gpui::test]
+fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
+    h.refresh();
+    let theme = h.read(|shelf| shelf.theme());
+    let tabs = h.cx.debug_bounds("tabs").expect("tab strip");
+    let first = h.cx.debug_bounds("tab-0").expect("all");
+    let text = h.cx.debug_bounds("tab-3").expect("text");
+    let underline = |h: &mut Harness| {
+        h.refresh();
+        h.cx.update(|window, _| {
+            let quads = window.painted_quads();
+            let rail = quads
+                .iter()
+                .find(|q| {
+                    q.background == theme.border.into()
+                        && q.bounds.bottom() == tabs.bottom().scale(window.scale_factor())
+                })
+                .expect("rule below the tabs");
+            let line = quads
+                .iter()
+                .find(|q| q.background == theme.text.into() && q.bounds.top() == rail.bounds.top())
+                .expect("active tab underline on the rule");
+            assert_eq!(line.bounds.bottom(), rail.bounds.bottom());
+            (line.bounds.left(), line.bounds.right())
+        })
+    };
+    let scale = h.cx.update(|window, _| window.scale_factor());
+    let start = (first.left().scale(scale), first.right().scale(scale));
+    let end = (text.left().scale(scale), text.right().scale(scale));
+    assert_eq!(underline(&mut h), start);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Text, cx));
+    h.refresh();
+    h.elapse(Duration::from_millis(80));
+    let middle = underline(&mut h);
+    assert!(start.0 < middle.0 && middle.0 < end.0);
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(underline(&mut h), end);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    h.refresh();
+    h.elapse(Duration::from_millis(80));
+    let back = underline(&mut h);
+    assert!(start.0 < back.0 && back.0 < end.0);
+    h.send(Event::AnimationEffects(false));
+    assert_eq!(underline(&mut h), start);
+}
+
+#[gpui::test]
 fn tabs_that_do_not_fit_get_scroll_buttons_on_the_hidden_sides(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a"]));
     h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
@@ -340,7 +407,7 @@ fn hover_moves_with_mouse_after_keyboard_navigation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn delete_removes_hovered_item_or_selection(cx: &mut TestAppContext) {
+fn selection_takes_priority_over_hover_until_removed(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b", "c", "d"]));
     let ids = h.ids();
     h.act(|shelf, _, cx| {
@@ -348,10 +415,12 @@ fn delete_removes_hovered_item_or_selection(cx: &mut TestAppContext) {
         shelf.toggle(&ids[1], cx);
         shelf.hover(Hovered::Item(ids[3].clone()), true);
     });
+    h.keys("ctrl-c");
+    assert_eq!(h.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("a\r\nb"));
     h.keys("delete");
-    assert_eq!(h.titles(), ["a", "b", "c"]);
-    assert_eq!(h.selected(), ["a", "b"]);
-    h.act(|shelf, _, _| shelf.hover(Hovered::Item(ids[0].clone()), true));
+    assert_eq!(h.titles(), ["c", "d"]);
+    assert!(h.selected().is_empty());
+    h.act(|shelf, _, _| shelf.hover(Hovered::Item(ids[3].clone()), true));
     h.keys("backspace");
     assert_eq!(h.titles(), ["c"]);
     assert!(h.selected().is_empty());
@@ -376,6 +445,87 @@ fn kept(store: &mut Store, name: &str) -> PathBuf {
     std::fs::create_dir_all(store.storage().content()).expect("content folder");
     std::fs::write(&path, "x").expect("kept file");
     path
+}
+
+#[gpui::test]
+fn card_buttons_show_only_the_keys_that_act_on_that_card(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["a.txt", "b.txt"].map(|name| sandbox.file(name, "x")).into());
+    });
+    h.cx.simulate_resize(size(px(900.), px(540.)));
+    h.refresh();
+    let ids = h.ids();
+    let hints = |h: &mut Harness| {
+        let row = h.center(&format!("item:{}", ids[1]));
+        let buttons = h.cx.debug_bounds(interned(&format!("item-buttons:{}", ids[1]))).expect("card buttons");
+        [0.1, 0.3, 0.5, 0.7, 0.9].map(|part| {
+            h.cx.simulate_mouse_move(row, None, Modifiers::default());
+            h.elapse(Duration::from_secs(1));
+            let button = point(buttons.left() + buttons.size.width * part, buttons.center().y);
+            h.cx.simulate_mouse_move(button, None, Modifiers::default());
+            h.elapse(Duration::from_secs(1));
+            h.refresh();
+            h.cx.debug_bounds("hint").expect("button tooltip").size.width
+        })
+    };
+    let own = hints(&mut h);
+    h.act(|shelf, _, cx| shelf.toggle(&ids[1], cx));
+    assert_eq!(hints(&mut h), own, "the only selected card is what the keys act on");
+    h.act(|shelf, _, cx| {
+        shelf.clear_selection(cx);
+        shelf.toggle(&ids[0], cx);
+    });
+    let other = hints(&mut h);
+    for (button, name) in ["remove", "copy", "preview", "open", "pin"].into_iter().enumerate() {
+        assert_eq!(
+            other[button] < own[button],
+            name != "preview",
+            "{name}: {:?} then {:?}",
+            own[button],
+            other[button]
+        );
+    }
+}
+
+#[gpui::test]
+fn clearing_only_promises_to_keep_originals_for_external_files(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let screenshot = kept(store, "screenshot.png");
+        store.settings_mut().recycle = true;
+        store.add_paths(vec![sandbox.file("report.pdf", "x"), screenshot]);
+    });
+    let prompt = |h: &mut Harness| {
+        h.keys("ctrl-delete");
+        let prompt = h.read(|shelf| match shelf.confirming.as_ref() {
+            Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
+            _ => panic!("expected a clear prompt"),
+        });
+        h.keys("escape");
+        prompt
+    };
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 2));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 1));
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
+    assert_eq!(prompt(&mut h), fill(tr().clear_confirm, 1));
+}
+
+fn clear_question(h: &mut Harness) -> String {
+    h.act(|shelf, _, cx| shelf.ask_clear(cx));
+    h.read(|shelf| match shelf.confirming.as_ref() {
+        Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
+        _ => panic!("expected a clear prompt"),
+    })
+}
+
+#[gpui::test]
+fn clearing_counts_only_the_files_that_are_lost_for_good(cx: &mut TestAppContext) {
+    let _language = language(Language::English);
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let paths = vec![sandbox.file("a.txt", "x"), kept(store, "b.png"), sandbox.file("c.txt", "x")];
+        store.add_paths(paths);
+    });
+    assert_eq!(clear_question(&mut h), "Files deleted for good: 1. Clear cards (3)?");
 }
 
 #[gpui::test]
@@ -524,11 +674,195 @@ fn paste_adds_clipboard_contents_or_reports_errors(cx: &mut TestAppContext) {
     h.fake.state().pasted.push_back(Ok(Payload::Text("pasted text".into())));
     h.keys("ctrl-v");
     assert_eq!(h.titles(), ["pasted text"]);
+    let key = h.id_of("pasted text");
+    let highlighted = |h: &mut Harness| h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&key));
+    assert!(!highlighted(&mut h));
     h.keys("ctrl-v");
     assert_eq!(h.alert().as_deref(), Some("empty clipboard"));
+    h.send(Event::Drop(Payload::Text("other".into())));
     h.fake.state().pasted.push_back(Ok(Payload::Text("pasted text".into())));
     h.keys("ctrl-v");
-    assert_eq!(h.titles(), ["pasted text"]);
+    assert_eq!(h.titles(), ["pasted text", "other"]);
+    assert!(highlighted(&mut h));
+    h.elapse(Duration::from_secs(1));
+    assert!(!highlighted(&mut h));
+}
+
+#[gpui::test]
+fn repeated_item_stays_highlighted_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["again"]));
+    let key = h.id_of("again");
+    h.refresh();
+    let cursor = h.center(&format!("item:{key}"));
+    h.cx.simulate_mouse_move(cursor, None, Modifiers::default());
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    let theme = h.read(|shelf| shelf.theme());
+    let tint = theme.bg.blend(theme.accent_tint);
+    let painted = |h: &mut Harness, color: gpui::Rgba| {
+        h.cx.update(|window, _| {
+            let center = cursor.scale(window.scale_factor());
+            let quads = window.painted_quads();
+            assert!(quads.iter().any(|q| q.bounds.contains(&center) && q.background == color.into()));
+            let fade = crate::theme::fade(color, 90.);
+            assert!(quads.iter().filter(|q| q.background == fade).count() >= 2, "title and subtitle match the row");
+        });
+    };
+    let half = theme.hover.blend(gpui::Rgba { a: 0.5, ..tint });
+    h.elapse(Duration::from_millis(90));
+    h.refresh();
+    painted(&mut h, half);
+    h.elapse(Duration::from_millis(90));
+    h.refresh();
+    painted(&mut h, tint);
+    h.elapse(Duration::from_millis(380));
+    h.refresh();
+    painted(&mut h, half);
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    painted(&mut h, half);
+    h.elapse(Duration::from_secs(1));
+    h.refresh();
+    painted(&mut h, theme.hover);
+    h.send(Event::AnimationEffects(false));
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    painted(&mut h, tint);
+    h.elapse(Duration::from_millis(500));
+    h.refresh();
+    painted(&mut h, tint);
+}
+
+#[gpui::test]
+fn clearing_search_drops_selection_outside_the_original_tab(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    h.keys("/");
+    h.cx.simulate_input("бюджет");
+    h.settle();
+    let file = h.id_of("бюджет.txt");
+    h.act(|shelf, _, cx| shelf.toggle(&file, cx));
+    h.keys("escape");
+    assert!(h.selected().is_empty());
+    assert_eq!(h.titles(), ["схема.png"]);
+}
+
+#[gpui::test]
+fn copy_and_clear_use_the_filtered_list(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
+    let photo = h.id_of("схема.png");
+    h.keys("ctrl-c");
+    assert_eq!(h.count(&Call::Copy(vec![photo])), 1);
+    h.keys("ctrl-delete enter");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    assert_eq!(h.sorted_titles(), ["бюджет.txt", "список дел"]);
+    h.keys("/");
+    h.cx.simulate_input("бюджет");
+    h.settle();
+    h.act(|shelf, _, cx| shelf.ask_clear(cx));
+    h.act(|shelf, window, cx| shelf.confirm(window, cx));
+    assert_eq!(h.saved().items().len(), 1);
+    assert_eq!(h.saved().items()[0].title, "список дел");
+}
+
+#[gpui::test]
+fn find_replaces_the_previous_query_after_leaving_the_field(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["hello", "world"]));
+    h.keys("ctrl-f");
+    h.cx.simulate_input("hello");
+    h.keys("tab ctrl-f");
+    h.cx.simulate_input("world");
+    h.settle();
+    assert_eq!(h.titles(), ["world"]);
+}
+
+#[gpui::test]
+fn repeating_a_drop_brings_the_file_back_below_pins(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![
+            sandbox.file("one.txt", "1"),
+            sandbox.file("two.txt", "2"),
+            sandbox.file("three.txt", "3"),
+        ]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx));
+    h.send(Event::Receive(vec![h.sandbox.join("three.txt")]));
+    assert_eq!(h.titles(), ["one.txt", "three.txt", "two.txt"]);
+    assert_eq!(h.ids()[1], ids[2]);
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&ids[2])));
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("one.txt")])));
+    assert_eq!(h.titles(), ["one.txt", "three.txt", "two.txt"]);
+    assert!(h.saved().items()[0].pinned);
+    let new = h.sandbox.file("four.txt", "4");
+    h.send(Event::Drop(Payload::Paths(vec![new, h.sandbox.join("two.txt")])));
+    assert_eq!(h.titles(), ["one.txt", "four.txt", "two.txt", "three.txt"]);
+    let added = h.id_of("four.txt");
+    assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&added)));
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&ids[1])));
+}
+
+#[gpui::test]
+fn pulse_stops_on_tab_change_and_skips_frames_when_hidden(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("file.txt", "x")]);
+        for i in 0..30 {
+            let _ = store.add_text(format!("line {i}"));
+        }
+    });
+    h.send(Event::Drop(Payload::Text("line 29".into())));
+    let key = h.id_of("line 29");
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&key)));
+    let _ = h.cx.update(|window, cx| window.simulate_next_frame(cx));
+    h.refresh();
+    assert!(h.cx.update(|window, cx| window.simulate_next_frame(cx)) > 0, "visible pulse drives animation frames");
+    h.act(|shelf, _, cx| {
+        let scroll = shelf.scroll(Page::Shelf);
+        scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+        cx.notify();
+    });
+    let _ = h.cx.update(|window, cx| window.simulate_next_frame(cx));
+    h.refresh();
+    assert_eq!(h.cx.update(|window, cx| window.simulate_next_frame(cx)), 0, "off-screen pulse schedules no frames");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
+    assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).pulsing()));
+}
+
+#[gpui::test]
+fn dropping_only_known_files_highlights_each_match_including_pins(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![
+            sandbox.file("pin.txt", "1"),
+            sandbox.file("other.txt", "2"),
+            sandbox.file("a.txt", "3"),
+            sandbox.file("b.txt", "4"),
+        ]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx));
+    let files = ["b.txt", "pin.txt", "a.txt"].map(|file| h.sandbox.join(file));
+    h.send(Event::Drop(Payload::Paths(files.into())));
+    assert_eq!(h.titles(), ["pin.txt", "a.txt", "b.txt", "other.txt"]);
+    let highlighted = |h: &mut Harness| {
+        h.read_cx(|shelf, cx| ids.iter().map(|id| shelf.notices(cx).highlighted(id)).collect::<Vec<_>>())
+    };
+    assert_eq!(highlighted(&mut h), [true, false, true, true]);
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(highlighted(&mut h), [false; 4]);
+}
+
+#[gpui::test]
+fn leaving_a_stepped_preview_returns_to_the_last_card(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["one", "two", "three"]));
+    let ids = h.ids();
+    h.keys("down space right escape");
+    assert_eq!(h.read(|shelf| shelf.hovered_item()), Some(ids[1].clone()));
+    h.keys("up x space right escape");
+    assert_eq!(h.selected(), ["one"]);
+    assert!(!h.read(|shelf| shelf.hovered().lit(&Hovered::Item(ids[1].clone()))));
+    h.keys("delete");
+    assert_eq!(h.titles(), ["two", "three"]);
 }
 
 #[gpui::test]

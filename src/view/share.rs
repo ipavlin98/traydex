@@ -104,7 +104,7 @@ impl Shelf {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<ShareParts> {
-        let animated = self.animated();
+        let animated = self.animation_effects();
         match (self.share(), self.pending()) {
             (Some(share), _) => Some(ShareParts {
                 code: code(t, share.code.clone(), side).into_any_element(),
@@ -201,7 +201,7 @@ impl Shelf {
         let viewport = window.viewport_size();
         let width = units(viewport.width, window) - space::PAGE * 2.;
         let side = (units(viewport.height, window) - TITLE_HEIGHT - QR_ROOM).clamp(CODE_MIN, QR_MAX).min(width);
-        let animated = self.animated();
+        let animated = self.animation_effects();
         let (code, text, ready) = match (self.qr(), self.pending()) {
             (Some(qr), _) => (
                 code(t, qr.code.clone(), side).into_any_element(),

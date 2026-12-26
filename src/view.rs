@@ -5,7 +5,6 @@ mod items;
 mod list;
 mod media;
 mod mentions;
-mod motion;
 mod password;
 mod preview;
 mod rename;
@@ -13,12 +12,12 @@ mod scroll;
 mod settings;
 mod share;
 mod status;
+mod tab_line;
 mod tiles;
 mod title;
 mod widgets;
 mod workspaces;
 
-use self::motion::{Enter, Motion};
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
@@ -80,15 +79,12 @@ const BAR_BUTTON: f32 = size::BUTTON;
 const BUTTON_GAP: f32 = space::X2S;
 pub(super) const FADE: f32 = 32.;
 
+fn strip_base() -> Div {
+    div().relative().h(rem(STRIP_HEIGHT)).flex_shrink_0().px(rem(STRIP_PADDING)).flex().items_center()
+}
+
 fn strip(t: Theme) -> Div {
-    div()
-        .relative()
-        .h(rem(STRIP_HEIGHT))
-        .flex_shrink_0()
-        .px(rem(STRIP_PADDING))
-        .flex()
-        .items_center()
-        .child(div().absolute().left_0().right_0().bottom_0().h(px(size::HAIRLINE)).bg(t.border))
+    strip_base().child(div().absolute().left_0().right_0().bottom_0().h(px(size::HAIRLINE)).bg(t.border))
 }
 
 fn faded(t: Theme, width: f32, content: impl IntoElement, under: Rgba, pointer: bool, covered: f32) -> Div {
@@ -141,13 +137,6 @@ fn edge_fade(t: Theme, hidden: Hidden, top: bool) -> impl IntoElement {
     if top { fade.top_0() } else { fade.bottom_0() }
 }
 
-fn lane_line(t: Theme, lane: Lane) -> Option<Rgba> {
-    match lane {
-        Lane::Tiles => None,
-        Lane::Tabs => Some(t.border),
-    }
-}
-
 fn lane_inset(lane: Lane) -> f32 {
     match lane {
         Lane::Tiles => 0.,
@@ -184,14 +173,7 @@ fn lane_edges(scroll: &ScrollHandle) -> [bool; 2] {
     Edge::BOTH.map(|edge| edge.hidden(offset, max))
 }
 
-fn side_fades(
-    t: Theme,
-    lane: Lane,
-    scroll: ScrollHandle,
-    buttons: [bool; 2],
-    active: Option<usize>,
-) -> impl IntoElement {
-    let line = lane_line(t, lane);
+fn side_fades(t: Theme, lane: Lane, scroll: ScrollHandle, buttons: [bool; 2]) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
@@ -201,28 +183,12 @@ fn side_fades(
                 let view = window.current_view();
                 cx.defer(move |cx| cx.notify(view));
             }
-            let rule = px(size::HAIRLINE);
-            let underline = active.and_then(|index| scroll.bounds_for_item(index)).map(|tab| {
-                Bounds::new(point(tab.left() + scroll.offset().x, tab.bottom() - rule), size(tab.size.width, rule))
-            });
             for ((edge, button), hidden) in Edge::BOTH.into_iter().zip(buttons).zip(hidden) {
-                if !button && !hidden {
-                    continue;
-                }
-                let angle = fade_angle(edge);
-                if !button {
+                if !button && hidden {
                     let [_, body] =
                         cover(window, bounds, edge, false, (bounds.top() + inset, bounds.size.height - inset * 2.));
-                    window.paint_quad(gpui::fill(body, fade(t.bg, angle)));
+                    window.paint_quad(gpui::fill(body, fade(t.bg, fade_angle(edge))));
                 }
-                let (Some(line), Some(underline)) = (line, underline) else {
-                    continue;
-                };
-                let [solid, shade] = cover(window, bounds, edge, button, (underline.top(), underline.size.height));
-                window.with_content_mask(Some(ContentMask::new(underline)), |window| {
-                    window.paint_quad(gpui::fill(solid, line));
-                    window.paint_quad(gpui::fill(shade, fade(line, angle)));
-                });
             }
         },
     )
@@ -237,10 +203,10 @@ fn text_width(window: &Window, text: &str) -> f32 {
 }
 
 impl Shelf {
-    fn lane_covers(&self, t: Theme, lane: Lane, active: Option<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn lane_covers(&self, t: Theme, lane: Lane, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let scroll = self.lane(lane);
         let buttons = lane_edges(scroll);
-        let fades = side_fades(t, lane, scroll.clone(), buttons, active).into_any_element();
+        let fades = side_fades(t, lane, scroll.clone(), buttons).into_any_element();
         let sides = Edge::BOTH.into_iter().zip(buttons).filter(|(_, shown)| *shown);
         std::iter::once(fades)
             .chain(sides.map(|(edge, _)| self.scroll_button(t, lane, edge, cx).into_any_element()))
@@ -471,10 +437,6 @@ impl Shelf {
                     .marked(confirm.0)
                     .when(ready, |d| d.on_click(cx.safe_listener(move |shelf, _, _, cx| run(shelf, cx)))),
             )
-    }
-
-    fn animated(&self) -> bool {
-        self.interface_motion()
     }
 
     fn image_source(&self, path: &Path, cx: &App) -> Option<ImageSource> {

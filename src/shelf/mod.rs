@@ -4,6 +4,7 @@ mod fade;
 mod filter;
 mod folders;
 mod hover;
+mod ingest;
 mod items;
 mod jobs;
 mod keyboard;
@@ -314,6 +315,9 @@ impl Shelf {
             Event::DropBack => self.dropped_back(cx),
             Event::ExportEnd => self.lend_ended(cx),
             Event::Drop(payload) => {
+                if self.share().is_some() {
+                    return;
+                }
                 let on_menu = self.pointer_on_workspace_menu();
                 self.end_workspace_drag(cx);
                 if on_menu {
@@ -335,8 +339,7 @@ impl Shelf {
             }
             Event::Receive(paths) => {
                 self.session.end();
-                let count = self.store.add_paths(paths);
-                self.added(count, cx);
+                self.receive_paths(paths, cx);
                 self.reveal(cx);
             }
             Event::Placed { x, y, width, height } => {
@@ -387,7 +390,7 @@ impl Shelf {
 
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.confirming.take() {
-            Some(Confirm::Clear) => self.clear(cx),
+            Some(Confirm::Clear(keys)) => self.clear(keys, cx),
             Some(Confirm::Forget(id)) => self.forget_action(id, cx),
             Some(Confirm::Reset) => self.reset_settings(cx),
             Some(Confirm::Uninstall(id)) => self.uninstall_plugin(&id, cx),
@@ -397,13 +400,6 @@ impl Shelf {
                 _ => self.drop_items(&keys, cx),
             },
             None => {}
-        }
-    }
-
-    pub fn ask_clear(&mut self, cx: &mut Context<Self>) {
-        if self.store.items().iter().any(|item| self.clears(item)) {
-            self.confirming = Some(Confirm::Clear);
-            cx.notify();
         }
     }
 

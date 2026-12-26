@@ -156,9 +156,15 @@ impl Shelf {
             .child(tiles::probe(move |bounds| {
                 trailing.set(Caption { trailing: bounds.size.width.into(), ..trailing.get() })
             }))
-            .when(self.jobs(cx).last().is_some(), |d| {
+            .when_some(self.jobs(cx).last(), |d, job| {
+                let count = self.jobs(cx).iter().count();
+                let tip = if count > 1 {
+                    Tip::plain(fill(tr().stop_all, count))
+                } else {
+                    Tip::plain(tr().stop).line(Tip::muted(job.label.clone()))
+                };
                 d.child(
-                    icon_button(t, "jobs-stop", "stop", tr().stop, false)
+                    icon_button(t, "jobs-stop", "stop", tip, false)
                         .marked("jobs-stop")
                         .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.stop_jobs(cx))),
                 )
@@ -259,7 +265,7 @@ impl Shelf {
                 .marked(name)
                 .on_hover(cx.safe_listener(move |shelf, hovered: &bool, _, cx| shelf.hold_notice(notice, *hovered, cx)))
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.dismiss_notice(notice, cx)))
-                .enter(text, Motion::Fade, self.animated()),
+                .into_any_element(),
         )
     }
 }

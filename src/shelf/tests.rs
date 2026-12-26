@@ -10,8 +10,8 @@ use crate::textarea::TextArea;
 use crate::theme::ThemeChoice;
 use futures::channel::mpsc::{self, UnboundedSender};
 use gpui::{
-    App, Context, Entity, EntityInputHandler, HoverTransition, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, Point, TestAppContext, VisualTestContext, Window, WindowBackgroundAppearance, point, px, size,
+    App, Context, Entity, EntityInputHandler, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    TestAppContext, VisualTestContext, Window, WindowBackgroundAppearance, point, px, size,
 };
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

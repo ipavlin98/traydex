@@ -202,7 +202,7 @@ impl Shelf {
             .children(items)
             .children(divider)
             .child(add_row)
-            .enter("spell-menu-enter", Motion::Drop, self.animated());
+            .into_any_element();
         floated(card, place(spell.bounds, height, window)).into_any_element()
     }
 
@@ -377,11 +377,13 @@ impl Shelf {
                 .track_scroll(scroll)
                 .children(rows)
         };
-        floating(t, WIDTH).id("mention-menu").marked("mention-menu").p(rem(MENU_PADDING)).occlude().child(list).enter(
-            "mention-menu-enter",
-            Motion::Drop,
-            self.animated(),
-        )
+        floating(t, WIDTH)
+            .id("mention-menu")
+            .marked("mention-menu")
+            .p(rem(MENU_PADDING))
+            .occlude()
+            .child(list)
+            .into_any_element()
     }
 
     fn mention_row(&self, t: Theme, item: &Item, chosen: bool, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -430,7 +432,7 @@ impl Shelf {
             .children(body.map(|(_, body)| body))
             .children(divided.then(|| div().mx(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border)))
             .children(caption.map(|caption| caption.marked("mention-peek-caption").px(rem(space::M)).py(rem(space::S))))
-            .enter("mention-peek-enter", Motion::Drop, self.animated());
+            .into_any_element();
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }
 

@@ -39,10 +39,10 @@ use std::{
     mem,
     rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use super::{HoverFade, HoverTransition, ImageCacheProvider, blend_hover};
+use super::ImageCacheProvider;
 
 #[cfg(feature = "stacker")]
 type StackSafe<T> = stacksafe::StackSafe<T>;
@@ -3453,35 +3453,21 @@ impl Interactivity {
             }
         }
 
-        let duration = cx
-            .try_global::<HoverTransition>()
-            .and_then(|transition| transition.duration)
-            .unwrap_or_default();
-        let mut element_state = element_state;
         if let Some(hitbox) = hitbox {
-            if let Some(state) = element_state.as_deref_mut()
-                && state.hover_origin.replace(hitbox.origin) != Some(hitbox.origin)
-            {
-                state.hover_fade = None;
-                state.group_hover_fade = None;
-            }
             let hoverable = !cx.has_active_drag() && !window.last_input_was_touch();
-            if let Some(group_hover) = self.group_hover_style.as_ref() {
-                let hovered = hoverable
-                    && GroupHitboxes::get(&group_hover.group, cx)
-                        .is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window));
-                let fade = element_state
-                    .as_deref_mut()
-                    .map(|state| &mut state.group_hover_fade);
-                style = hover_style(style, &group_hover.style, hovered, fade, duration, window);
+            if let Some(group_hover) = self.group_hover_style.as_ref()
+                && hoverable
+                && GroupHitboxes::get(&group_hover.group, cx)
+                    .is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window))
+            {
+                style.refine(&group_hover.style);
             }
 
-            if let Some(hover) = self.hover_style.as_ref() {
-                let hovered = hoverable && hitbox.is_hovered(window);
-                let fade = element_state
-                    .as_deref_mut()
-                    .map(|state| &mut state.hover_fade);
-                style = hover_style(style, hover, hovered, fade, duration, window);
+            if let Some(hover) = self.hover_style.as_ref()
+                && hoverable
+                && hitbox.is_hovered(window)
+            {
+                style.refine(hover);
             }
         }
 
@@ -3514,14 +3500,19 @@ impl Interactivity {
                 style.mouse_cursor = drag.cursor_style;
                 cx.active_drag = Some(drag);
             }
-        } else if let Some(state) = element_state.as_deref() {
-            if let (Some(group_hover), Some(fade)) =
-                (self.group_hover_style.as_ref(), state.group_hover_fade)
+        } else if let Some(state) = element_state.as_deref()
+            && let Some(hover_state) = state.hover_state.as_ref()
+        {
+            let hover_state = hover_state.borrow();
+            if hover_state.group
+                && let Some(group_hover) = self.group_hover_style.as_ref()
             {
-                style = remembered_hover_style(style, &group_hover.style, fade, duration);
+                style = remembered_hover_style(style, &group_hover.style);
             }
-            if let (Some(hover), Some(fade)) = (self.hover_style.as_ref(), state.hover_fade) {
-                style = remembered_hover_style(style, hover, fade, duration);
+            if hover_state.element
+                && let Some(hover) = self.hover_style.as_ref()
+            {
+                style = remembered_hover_style(style, hover);
             }
         }
 
@@ -3622,41 +3613,13 @@ impl Interactivity {
     }
 }
 
-fn hover_style(
-    resting: Style,
-    hover: &StyleRefinement,
-    hovered: bool,
-    fade: Option<&mut Option<HoverFade>>,
-    duration: Duration,
-    window: &mut Window,
-) -> Style {
-    let target = hovered_style(&resting, hover);
-    let Some(fade) = fade else {
-        return if hovered { target } else { resting };
-    };
-    let now = Instant::now();
-    let fade = fade.get_or_insert_with(|| HoverFade::settled(hovered, now));
-    let changed = fade.hovered() != hovered;
-    let progress = fade.advance(hovered, now, duration);
-    if changed || fade.animating(now, duration) {
-        window.request_animation_frame();
-    }
-    blend_hover(&resting, &target, progress)
-}
-
-fn hovered_style(resting: &Style, hover: &StyleRefinement) -> Style {
-    let mut target = resting.clone();
-    target.refine(hover);
-    target
-}
-
 /// Layout and prepaint run before this frame's hitboxes exist, so they follow the hover state
 /// seen while painting the previous frame, but only for the text color and decoration: hovering
 /// never changes the size or the position of anything.
-fn remembered_hover_style(resting: Style, hover: &StyleRefinement, fade: HoverFade, duration: Duration) -> Style {
-    let target = hovered_style(&resting, hover);
-    let text = blend_hover(&resting, &target, fade.progress(Instant::now(), duration)).text;
-    Style { text, ..resting }
+fn remembered_hover_style(resting: Style, hover: &StyleRefinement) -> Style {
+    let mut target = resting.clone();
+    target.refine(hover);
+    Style { text: target.text, ..resting }
 }
 
 /// The per-frame state of an interactive element. Used for tracking stateful interactions like clicks
@@ -3667,9 +3630,6 @@ pub struct InteractiveElementState {
     pub(crate) clicked_state: Option<Rc<RefCell<ElementClickedState>>>,
     pub(crate) hover_state: Option<Rc<RefCell<ElementHoverState>>>,
     pub(crate) hover_listener_state: Option<Rc<RefCell<bool>>>,
-    pub(crate) hover_fade: Option<HoverFade>,
-    pub(crate) group_hover_fade: Option<HoverFade>,
-    pub(crate) hover_origin: Option<Point<Pixels>>,
     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
     /// Set to the window's [`focus_generation`](crate::Window::focus_generation)
     /// when an Enter/Space keydown is received while this element is focused,

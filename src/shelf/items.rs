@@ -1,15 +1,14 @@
 use super::session::Grab;
-use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Screen, Selection, Shelf, copy_id, plugins};
+use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Selection, Shelf, copy_id};
 use crate::design::snap;
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
-use crate::store::{self, Item, ItemId, Layout, Origin, Payload, Store};
+use crate::store::{Item, ItemId, Layout, Store};
 use crate::system::DragEnd;
 use crate::textarea::CopiedNote;
 use gpui::*;
 use std::collections::HashSet;
 use std::ops::Range;
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Rows {
@@ -77,106 +76,13 @@ impl Shelf {
         scroll.set_offset(point(px(0.), px(-target)));
     }
 
-    pub(super) fn show_added(&mut self, filter: Filter, cx: &mut Context<Self>) {
-        self.clear_search(cx);
-        self.tabs.pick(filter);
-        self.reveal_tab();
-        self.navigate(Screen::Shelf, cx);
-        self.items_changed(cx);
-    }
-
-    pub(super) fn added(&mut self, count: usize, cx: &mut Context<Self>) {
-        self.show_added(Filter::All, cx);
-        log::debug!("Added {count} item(s)");
-    }
-
-    pub(super) fn take_bundles(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Vec<PathBuf> {
-        let (bundles, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| plugins::is_bundle(path));
-        if !bundles.is_empty() {
-            self.install_plugins(bundles, cx);
-        }
-        paths
-    }
-
-    pub(super) fn save_image(
-        &self,
-        data: store::ImageData,
-        origin: Origin,
-        cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
-    ) {
-        let storage = self.store.storage().clone();
-        let workspace = self.store.workspace();
-        self.background(
-            cx,
-            move || store::save_image(&storage, data),
-            move |shelf, result, cx| match result {
-                Ok((path, title)) => {
-                    let workspace = shelf.store.destination(workspace);
-                    shelf.store.add_image(workspace, path.clone(), title, origin);
-                    if workspace == shelf.store.workspace() {
-                        done(shelf, path, cx);
-                    } else {
-                        shelf.commit(cx);
-                        cx.notify();
-                    }
-                }
-                Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
-            },
-        );
-    }
-
-    pub(super) fn paste_then(
-        &self,
-        cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, Payload, &mut Context<Self>) + 'static,
-    ) {
-        let storage = self.store.storage().clone();
-        self.after_update_then(
-            move |desktop| desktop.paste(&storage),
-            move |shelf, result, cx| match result {
-                Ok(payload) => done(shelf, payload, cx),
-                Err(error) => shelf.fail(error.to_string(), cx),
-            },
-            cx,
-        );
-    }
-
-    pub(super) fn ingest(&mut self, payload: Payload, cx: &mut Context<Self>) {
-        match payload {
-            Payload::Paths(paths) => {
-                let paths = self.take_bundles(paths, cx);
-                if !paths.is_empty() {
-                    let count = self.store.add_paths(paths);
-                    self.added(count, cx);
-                }
-            }
-            Payload::Stored(stored) => {
-                let count = self.store.adopt(stored, Origin::Shelf);
-                self.added(count, cx);
-            }
-            Payload::Text(text) => match self.store.add_text(text) {
-                Ok(count) => self.added(count, cx),
-                Err(error) => self.fail(fill(tr().add_failed, &error), cx),
-            },
-            Payload::Image(data) => self.save_image(data, Origin::Shelf, cx, |shelf, _, cx| shelf.added(1, cx)),
-        }
-    }
-
-    pub fn paste(&mut self, cx: &mut Context<Self>) {
-        self.paste_then(cx, |shelf, payload, cx| {
-            log::debug!("Pasted {}", payload.describe());
-            shelf.ingest(payload, cx);
-        });
-    }
-
     pub(super) fn selected_items(&self) -> Vec<Item> {
         self.store.items().iter().filter(|i| self.selection.contains(&i.id)).cloned().collect()
     }
 
     fn target_items(&self) -> Vec<Item> {
         if self.selection.is_empty() {
-            self.store.items().iter().filter(|item| self.shows(Filter::All, item)).cloned().collect()
+            self.visible_items().into_iter().cloned().collect()
         } else {
             self.selected_items()
         }
@@ -237,14 +143,15 @@ impl Shelf {
     }
 
     pub(super) fn targets(&self) -> Vec<ItemId> {
-        match self.hovered_item() {
-            Some(key) if !self.selection.contains(&key) => vec![key],
-            _ => self.selection.ids().cloned().collect(),
+        if self.selection.is_empty() {
+            self.hovered_item().into_iter().collect()
+        } else {
+            self.selection.ids().cloned().collect()
         }
     }
 
     pub(super) fn copy_targets(&mut self, cx: &mut Context<Self>) {
-        let hovered = self.hovered_item().filter(|key| !self.selection.contains(key));
+        let hovered = self.hovered_item().filter(|_| self.selection.is_empty());
         match hovered.and_then(|key| self.store.item(&key).cloned()) {
             Some(item) => {
                 let origin = copy_id(&item.id);
@@ -312,12 +219,15 @@ impl Shelf {
     }
 
     pub(crate) fn removal_loses_files(&self, keys: &HashSet<ItemId>) -> bool {
-        self.loses_files(&self.with_attachments(keys))
+        self.lost_files(keys) > 0
     }
 
-    fn loses_files(&self, keys: &HashSet<ItemId>) -> bool {
-        !self.store.settings().recycle
-            && self.store.items().iter().any(|item| keys.contains(&item.id) && item.only_in_storage())
+    fn lost_files(&self, keys: &HashSet<ItemId>) -> usize {
+        if self.store.settings().recycle {
+            return 0;
+        }
+        let keys = self.with_attachments(keys);
+        self.store.items().iter().filter(|item| keys.contains(&item.id) && item.only_in_storage()).count()
     }
 
     fn cited_elsewhere(&self, keys: &HashSet<ItemId>) -> bool {
@@ -337,29 +247,24 @@ impl Shelf {
         if citing.is_empty() {
             return false;
         }
-        citing.iter().any(|note_id| {
-            self.store.item(note_id).is_some_and(|note| note.pinned || !self.shows(self.clearable(), note))
-        })
+        citing.iter().any(|note_id| self.store.item(note_id).is_some_and(|note| note.pinned || !self.visible(note)))
     }
 
-    pub(super) fn clears(&self, item: &Item) -> bool {
-        !item.pinned && self.shows(self.clearable(), item) && !self.protects_linked(item)
+    fn clears(&self, item: &Item) -> bool {
+        !item.pinned && self.visible(item) && !self.protects_linked(item)
     }
 
-    pub(crate) fn clear_loses_files(&self) -> bool {
-        self.loses_files(&self.clearing())
+    #[cfg(test)]
+    pub(super) fn clear_loses_files(&self) -> bool {
+        self.removal_loses_files(&self.clearing())
     }
 
     fn clearing(&self) -> HashSet<ItemId> {
-        let keys = self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect();
-        self.with_attachments(&keys)
+        self.store.items().iter().filter(|item| self.clears(item)).map(|item| item.id.clone()).collect()
     }
 
-    pub(crate) fn keeps_linked(&self) -> bool {
-        self.store
-            .items()
-            .iter()
-            .any(|item| !item.pinned && self.shows(self.clearable(), item) && self.protects_linked(item))
+    pub(super) fn keeps_linked(&self) -> bool {
+        self.store.items().iter().any(|item| !item.pinned && self.visible(item) && self.protects_linked(item))
     }
 
     pub(super) fn find_recycled(&mut self, cx: &mut Context<Self>) {
@@ -384,16 +289,39 @@ impl Shelf {
         );
     }
 
-    pub(crate) fn keeps_pinned(&self) -> bool {
-        self.store.items().iter().any(|item| item.pinned && self.shows(self.clearable(), item))
+    pub(crate) fn clear_prompt(&self, keys: &HashSet<ItemId>) -> String {
+        let lost = self.lost_files(keys);
+        if lost > 0 {
+            return fill(&fill(tr().clear_confirm_lost, lost), keys.len());
+        }
+        let pinned = self.store.items().iter().any(|item| item.pinned && self.visible(item));
+        let question = match (pinned, self.keeps_linked()) {
+            (true, true) => tr().clear_confirm_pinned_linked,
+            (false, true) => tr().clear_confirm_linked,
+            (true, false) => tr().clear_confirm_pinned,
+            (false, false) if self.store.items().iter().any(|item| item.managed && keys.contains(&item.id)) => {
+                tr().clear_confirm_basic
+            }
+            (false, false) => tr().clear_confirm,
+        };
+        fill(question, keys.len())
     }
 
-    pub fn clear(&mut self, cx: &mut Context<Self>) {
-        let removed = self.store.remove(&self.clearing());
-        self.record_removed(removed);
+    pub fn ask_clear(&mut self, cx: &mut Context<Self>) {
+        let keys = self.clearing();
+        if !keys.is_empty() {
+            self.confirming = Some(Confirm::Clear(keys));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn clear(&mut self, keys: HashSet<ItemId>, cx: &mut Context<Self>) {
+        if keys != self.clearing() {
+            self.ask_clear(cx);
+            return cx.notify();
+        }
         self.selection.reset();
-        self.confirming = None;
-        self.items_changed(cx);
+        self.drop_items(&keys, cx);
     }
 
     pub fn select(&mut self, key: &ItemId, modifiers: Modifiers, cx: &mut Context<Self>) {
@@ -423,6 +351,10 @@ impl Shelf {
         let shown = self.filter();
         self.tabs.pick(filter);
         if self.filter() != shown {
+            if matches!(self.confirming, Some(Confirm::Clear(_))) {
+                self.confirming = None;
+            }
+            self.stop_pulse(cx);
             self.reveal_tab();
             self.selection.reset();
             self.hover.clear();

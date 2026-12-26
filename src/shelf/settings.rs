@@ -5,9 +5,6 @@ use crate::store::{self, Preference, Settings};
 use crate::theme::ThemeColors;
 use gpui::*;
 use std::collections::HashSet;
-use std::time::Duration;
-
-const HOVER_TIME: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dropdown {
@@ -140,11 +137,8 @@ impl Shelf {
             let loose = self.store.loose_attachments(&HashSet::new());
             self.store.put_on_shelf(&loose);
         }
-        if differs(old, &new, |s| s.interface_animations) {
-            self.apply_motion(cx);
-        }
         if !self.window_motion() && differs(old, &new, |s| s.window_animations) {
-            self.fade.update(cx, |fade, cx| fade.reset(cx));
+            self.stop_fade(cx);
         }
         let relabel = old.is_some_and(|old| old.language != new.language);
         if relabel {
@@ -211,16 +205,20 @@ impl Shelf {
         self.update_settings(|settings| settings.restore(preference), cx);
     }
 
-    pub(super) fn apply_motion(&self, cx: &mut Context<Self>) {
-        cx.set_global(HoverTransition { duration: self.interface_motion().then_some(HOVER_TIME) });
-    }
-
-    pub(crate) fn interface_motion(&self) -> bool {
-        self.store.settings().interface_animations && self.animation_effects
+    pub(crate) fn animation_effects(&self) -> bool {
+        self.animation_effects
     }
 
     pub(super) fn window_motion(&self) -> bool {
         self.store.settings().window_animations && self.animation_effects
+    }
+
+    fn stop_fade(&mut self, cx: &mut Context<Self>) {
+        let hiding = self.fade.read(cx).hiding();
+        self.fade.update(cx, |fade, cx| fade.reset(cx));
+        if hiding {
+            self.hidden(cx);
+        }
     }
 
     pub(super) fn animation_effects_changed(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -228,9 +226,8 @@ impl Shelf {
             return;
         }
         self.animation_effects = enabled;
-        self.apply_motion(cx);
         if !self.window_motion() {
-            self.fade.update(cx, |fade, cx| fade.reset(cx));
+            self.stop_fade(cx);
         }
         cx.notify();
     }
