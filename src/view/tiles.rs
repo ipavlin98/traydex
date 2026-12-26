@@ -330,7 +330,7 @@ impl Shelf {
                     .track_scroll(self.lane(Lane::Tiles))
                     .children(tiles),
             )
-            .children(self.lane_covers(t, Lane::Tiles, None, cx))
+            .children(self.lane_covers(t, Lane::Tiles, cx))
     }
 
     pub(super) fn drop_targets(&self, t: Theme, viewport: Size<f32>, cx: &mut Context<Self>) -> AnyElement {

@@ -243,6 +243,54 @@ fn page_tabs(h: &mut Harness, button: &'static str) {
 }
 
 #[gpui::test]
+fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
+    h.refresh();
+    let theme = h.read(|shelf| shelf.theme());
+    let tabs = h.cx.debug_bounds("tabs").expect("tab strip");
+    let first = h.cx.debug_bounds("tab-0").expect("all");
+    let text = h.cx.debug_bounds("tab-3").expect("text");
+    let underline = |h: &mut Harness| {
+        h.refresh();
+        h.cx.update(|window, _| {
+            let quads = window.painted_quads();
+            let rail = quads
+                .iter()
+                .find(|q| {
+                    q.background == theme.border.into()
+                        && q.bounds.bottom() == tabs.bottom().scale(window.scale_factor())
+                })
+                .expect("rule below the tabs");
+            let line = quads
+                .iter()
+                .find(|q| q.background == theme.text.into() && q.bounds.top() == rail.bounds.top())
+                .expect("active tab underline on the rule");
+            assert_eq!(line.bounds.bottom(), rail.bounds.bottom());
+            (line.bounds.left(), line.bounds.right())
+        })
+    };
+    let scale = h.cx.update(|window, _| window.scale_factor());
+    let start = (first.left().scale(scale), first.right().scale(scale));
+    let end = (text.left().scale(scale), text.right().scale(scale));
+    assert_eq!(underline(&mut h), start);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Text, cx));
+    h.refresh();
+    h.elapse(Duration::from_millis(80));
+    let middle = underline(&mut h);
+    assert!(start.0 < middle.0 && middle.0 < end.0);
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(underline(&mut h), end);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    h.refresh();
+    h.elapse(Duration::from_millis(80));
+    let back = underline(&mut h);
+    assert!(start.0 < back.0 && back.0 < end.0);
+    h.send(Event::AnimationEffects(false));
+    assert_eq!(underline(&mut h), start);
+}
+
+#[gpui::test]
 fn tabs_that_do_not_fit_get_scroll_buttons_on_the_hidden_sides(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a"]));
     h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));

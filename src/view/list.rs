@@ -98,7 +98,7 @@ impl Shelf {
 
     pub(super) fn tabs(&self, t: Theme, selection: bool, cx: &mut Context<Self>) -> Div {
         let active = self.shown_tabs().position(|(_, filter)| filter == self.filter());
-        strip(t)
+        strip_base()
             .marked("tabs")
             .justify_between()
             .gap(rem(TAB_GAP))
@@ -121,7 +121,6 @@ impl Shelf {
                             .children(self.shown_tabs().map(|(index, filter)| {
                                 let active = self.filter() == filter;
                                 let count = self.count(filter);
-                                let line: Hsla = if active { t.text.into() } else { transparent_black() };
                                 div()
                                     .id(("tab", index))
                                     .marked(format!("tab-{index}"))
@@ -136,15 +135,13 @@ impl Shelf {
                                     .hover(move |s| s.text_color(t.text))
                                     .child(filter.label())
                                     .child(div().text_color(t.faint).child(count.to_string()))
-                                    .child(
-                                        div().absolute().left_0().right_0().bottom_0().h(px(size::HAIRLINE)).bg(line),
-                                    )
                                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_filter(filter, cx)))
                             })),
                     )
-                    .children(self.lane_covers(t, Lane::Tabs, active, cx)),
+                    .children(self.lane_covers(t, Lane::Tabs, cx)),
             )
             .child(if selection { self.selection_bar(t, false, cx) } else { self.shelf_buttons(t, cx) })
+            .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.animation_effects()))
     }
 
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
