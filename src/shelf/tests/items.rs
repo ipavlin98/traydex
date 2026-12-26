@@ -634,11 +634,63 @@ fn paste_adds_clipboard_contents_or_reports_errors(cx: &mut TestAppContext) {
     h.fake.state().pasted.push_back(Ok(Payload::Text("pasted text".into())));
     h.keys("ctrl-v");
     assert_eq!(h.titles(), ["pasted text"]);
+    let key = h.id_of("pasted text");
+    let highlighted = |h: &mut Harness| h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&key));
+    assert!(!highlighted(&mut h));
     h.keys("ctrl-v");
     assert_eq!(h.alert().as_deref(), Some("empty clipboard"));
+    h.send(Event::Drop(Payload::Text("other".into())));
     h.fake.state().pasted.push_back(Ok(Payload::Text("pasted text".into())));
     h.keys("ctrl-v");
-    assert_eq!(h.titles(), ["pasted text"]);
+    assert_eq!(h.titles(), ["pasted text", "other"]);
+    assert!(highlighted(&mut h));
+    h.elapse(Duration::from_secs(1));
+    assert!(!highlighted(&mut h));
+}
+
+#[gpui::test]
+fn repeated_item_stays_highlighted_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["again"]));
+    let key = h.id_of("again");
+    h.refresh();
+    let cursor = h.center(&format!("item:{key}"));
+    h.cx.simulate_mouse_move(cursor, None, Modifiers::default());
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    let theme = h.read(|shelf| shelf.theme());
+    let tint = theme.bg.blend(theme.accent_tint);
+    let painted = |h: &mut Harness, color: gpui::Rgba| {
+        h.cx.update(|window, _| {
+            let center = cursor.scale(window.scale_factor());
+            let quads = window.painted_quads();
+            assert!(quads.iter().any(|q| q.bounds.contains(&center) && q.background == color.into()));
+            let fade = crate::theme::fade(color, 90.);
+            assert!(quads.iter().filter(|q| q.background == fade).count() >= 2, "title and subtitle match the row");
+        });
+    };
+    let half = theme.hover.blend(gpui::Rgba { a: 0.5, ..tint });
+    h.elapse(Duration::from_millis(90));
+    h.refresh();
+    painted(&mut h, half);
+    h.elapse(Duration::from_millis(90));
+    h.refresh();
+    painted(&mut h, tint);
+    h.elapse(Duration::from_millis(380));
+    h.refresh();
+    painted(&mut h, half);
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    painted(&mut h, half);
+    h.elapse(Duration::from_secs(1));
+    h.refresh();
+    painted(&mut h, theme.hover);
+    h.send(Event::AnimationEffects(false));
+    h.send(Event::Drop(Payload::Text("again".into())));
+    h.refresh();
+    painted(&mut h, tint);
+    h.elapse(Duration::from_millis(500));
+    h.refresh();
+    painted(&mut h, tint);
 }
 
 #[gpui::test]
@@ -672,6 +724,81 @@ fn copy_and_clear_use_the_filtered_list(cx: &mut TestAppContext) {
     h.act(|shelf, window, cx| shelf.confirm(window, cx));
     assert_eq!(h.saved().items().len(), 1);
     assert_eq!(h.saved().items()[0].title, "список дел");
+}
+
+#[gpui::test]
+fn repeating_a_drop_brings_the_file_back_below_pins(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![
+            sandbox.file("one.txt", "1"),
+            sandbox.file("two.txt", "2"),
+            sandbox.file("three.txt", "3"),
+        ]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx));
+    h.send(Event::Receive(vec![h.sandbox.join("three.txt")]));
+    assert_eq!(h.titles(), ["one.txt", "three.txt", "two.txt"]);
+    assert_eq!(h.ids()[1], ids[2]);
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&ids[2])));
+    h.send(Event::Drop(Payload::Paths(vec![h.sandbox.join("one.txt")])));
+    assert_eq!(h.titles(), ["one.txt", "three.txt", "two.txt"]);
+    assert!(h.saved().items()[0].pinned);
+    let new = h.sandbox.file("four.txt", "4");
+    h.send(Event::Drop(Payload::Paths(vec![new, h.sandbox.join("two.txt")])));
+    assert_eq!(h.titles(), ["one.txt", "four.txt", "two.txt", "three.txt"]);
+    let added = h.id_of("four.txt");
+    assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&added)));
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&ids[1])));
+}
+
+#[gpui::test]
+fn pulse_stops_on_tab_change_and_skips_frames_when_hidden(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![sandbox.file("file.txt", "x")]);
+        for i in 0..30 {
+            let _ = store.add_text(format!("line {i}"));
+        }
+    });
+    h.send(Event::Drop(Payload::Text("line 29".into())));
+    let key = h.id_of("line 29");
+    assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&key)));
+    let _ = h.cx.update(|window, cx| window.simulate_next_frame(cx));
+    h.refresh();
+    assert!(h.cx.update(|window, cx| window.simulate_next_frame(cx)) > 0, "visible pulse drives animation frames");
+    h.act(|shelf, _, cx| {
+        let scroll = shelf.scroll(Page::Shelf);
+        scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+        cx.notify();
+    });
+    let _ = h.cx.update(|window, cx| window.simulate_next_frame(cx));
+    h.refresh();
+    assert_eq!(h.cx.update(|window, cx| window.simulate_next_frame(cx)), 0, "off-screen pulse schedules no frames");
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
+    assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).pulsing()));
+}
+
+#[gpui::test]
+fn dropping_only_known_files_highlights_each_match_including_pins(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(vec![
+            sandbox.file("pin.txt", "1"),
+            sandbox.file("other.txt", "2"),
+            sandbox.file("a.txt", "3"),
+            sandbox.file("b.txt", "4"),
+        ]);
+    });
+    let ids = h.ids();
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx));
+    let files = ["b.txt", "pin.txt", "a.txt"].map(|file| h.sandbox.join(file));
+    h.send(Event::Drop(Payload::Paths(files.into())));
+    assert_eq!(h.titles(), ["pin.txt", "a.txt", "b.txt", "other.txt"]);
+    let highlighted = |h: &mut Harness| {
+        h.read_cx(|shelf, cx| ids.iter().map(|id| shelf.notices(cx).highlighted(id)).collect::<Vec<_>>())
+    };
+    assert_eq!(highlighted(&mut h), [true, false, true, true]);
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(highlighted(&mut h), [false; 4]);
 }
 
 #[gpui::test]

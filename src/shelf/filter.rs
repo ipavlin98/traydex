@@ -141,7 +141,8 @@ impl Shelf {
     }
 
     pub(crate) fn reveal_after_frame(&self, window: &Window, cx: &mut Context<Self>) {
-        if !self.find.revealing {
+        let reveal_item = self.page() == Page::Shelf && !self.dropping() && self.hover.reveal.is_some();
+        if !self.find.revealing && !reveal_item {
             return;
         }
         let shelf = cx.entity().downgrade();
@@ -151,6 +152,14 @@ impl Shelf {
     }
 
     fn reveal_current_hit(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.page() == Page::Shelf
+            && !self.dropping()
+            && let Some(key) = self.hover.reveal.take()
+            && let Some(index) = self.visible_items().iter().position(|item| item.id == key)
+        {
+            self.reveal_row(index / self.rows.get().columns.max(1));
+            cx.notify();
+        }
         if !std::mem::take(&mut self.find.revealing) {
             return;
         }

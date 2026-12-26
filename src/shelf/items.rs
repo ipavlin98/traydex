@@ -1,15 +1,14 @@
 use super::session::Grab;
-use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Screen, Selection, Shelf, copy_id, plugins};
+use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Selection, Shelf, copy_id};
 use crate::design::snap;
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
-use crate::store::{self, Item, ItemId, Layout, Origin, Payload, Store};
+use crate::store::{Item, ItemId, Layout, Store};
 use crate::system::DragEnd;
 use crate::textarea::CopiedNote;
 use gpui::*;
 use std::collections::HashSet;
 use std::ops::Range;
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Rows {
@@ -75,99 +74,6 @@ impl Shelf {
         };
         let target = target.clamp(0., f32::from(scroll.max_offset().y).max(0.));
         scroll.set_offset(point(px(0.), px(-target)));
-    }
-
-    pub(super) fn show_added(&mut self, filter: Filter, cx: &mut Context<Self>) {
-        self.clear_search(cx);
-        self.tabs.pick(filter);
-        self.reveal_tab();
-        self.navigate(Screen::Shelf, cx);
-        self.items_changed(cx);
-    }
-
-    pub(super) fn added(&mut self, count: usize, cx: &mut Context<Self>) {
-        self.show_added(Filter::All, cx);
-        log::debug!("Added {count} item(s)");
-    }
-
-    pub(super) fn take_bundles(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Vec<PathBuf> {
-        let (bundles, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| plugins::is_bundle(path));
-        if !bundles.is_empty() {
-            self.install_plugins(bundles, cx);
-        }
-        paths
-    }
-
-    pub(super) fn save_image(
-        &self,
-        data: store::ImageData,
-        origin: Origin,
-        cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
-    ) {
-        let storage = self.store.storage().clone();
-        let workspace = self.store.workspace();
-        self.background(
-            cx,
-            move || store::save_image(&storage, data),
-            move |shelf, result, cx| match result {
-                Ok((path, title)) => {
-                    let workspace = shelf.store.destination(workspace);
-                    shelf.store.add_image(workspace, path.clone(), title, origin);
-                    if workspace == shelf.store.workspace() {
-                        done(shelf, path, cx);
-                    } else {
-                        shelf.commit(cx);
-                        cx.notify();
-                    }
-                }
-                Err(error) => shelf.fail(fill(tr().add_failed, &error), cx),
-            },
-        );
-    }
-
-    pub(super) fn paste_then(
-        &self,
-        cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, Payload, &mut Context<Self>) + 'static,
-    ) {
-        let storage = self.store.storage().clone();
-        self.after_update_then(
-            move |desktop| desktop.paste(&storage),
-            move |shelf, result, cx| match result {
-                Ok(payload) => done(shelf, payload, cx),
-                Err(error) => shelf.fail(error.to_string(), cx),
-            },
-            cx,
-        );
-    }
-
-    pub(super) fn ingest(&mut self, payload: Payload, cx: &mut Context<Self>) {
-        match payload {
-            Payload::Paths(paths) => {
-                let paths = self.take_bundles(paths, cx);
-                if !paths.is_empty() {
-                    let count = self.store.add_paths(paths);
-                    self.added(count, cx);
-                }
-            }
-            Payload::Stored(stored) => {
-                let count = self.store.adopt(stored, Origin::Shelf);
-                self.added(count, cx);
-            }
-            Payload::Text(text) => match self.store.add_text(text) {
-                Ok(count) => self.added(count, cx),
-                Err(error) => self.fail(fill(tr().add_failed, &error), cx),
-            },
-            Payload::Image(data) => self.save_image(data, Origin::Shelf, cx, |shelf, _, cx| shelf.added(1, cx)),
-        }
-    }
-
-    pub fn paste(&mut self, cx: &mut Context<Self>) {
-        self.paste_then(cx, |shelf, payload, cx| {
-            log::debug!("Pasted {}", payload.describe());
-            shelf.ingest(payload, cx);
-        });
     }
 
     pub(super) fn selected_items(&self) -> Vec<Item> {
@@ -448,6 +354,7 @@ impl Shelf {
             if matches!(self.confirming, Some(Confirm::Clear(_))) {
                 self.confirming = None;
             }
+            self.stop_pulse(cx);
             self.reveal_tab();
             self.selection.reset();
             self.hover.clear();

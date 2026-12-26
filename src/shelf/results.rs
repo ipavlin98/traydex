@@ -204,7 +204,7 @@ impl Shelf {
     pub fn keep_qr(&mut self, cx: &mut Context<Self>) {
         self.with_qr_item(cx, |shelf, item, cx| {
             let count = shelf.store.add_image(shelf.store.workspace(), item.path, item.title, store::Origin::Shelf);
-            shelf.added(count, cx);
+            shelf.received(count, cx);
         });
     }
 

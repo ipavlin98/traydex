@@ -1,9 +1,11 @@
 use super::{Hovered, Shelf};
+use crate::store::ItemId;
 
 #[derive(Default)]
 pub struct Hover {
     target: Option<Hovered>,
     keyboard: bool,
+    pub(super) reveal: Option<ItemId>,
 }
 
 impl Hover {

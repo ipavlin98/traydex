@@ -1,6 +1,14 @@
 use super::*;
 use crate::store::{Location, Meta, shorten_path};
 
+fn pulse_background(t: Theme, level: f32) -> Theme {
+    if level <= 0. {
+        return t;
+    }
+    let tint = Rgba { a: level, ..t.bg.blend(t.accent_tint) };
+    Theme { bg: t.bg.blend(tint), hover: t.hover.blend(tint), ..t }
+}
+
 impl Shelf {
     pub(super) fn open_tip(&self) -> Tip {
         Tip::keys(tr().open, &self.keys(Command::Open))
@@ -238,6 +246,8 @@ impl Shelf {
         };
         let pointer = !self.hovered().keyboard();
         let lit = self.hovered().lit(&Hovered::Item(key.clone()));
+        let level = self.pulse_level(&key, cx);
+        let row_theme = pulse_background(t, level);
         let row = div()
             .id(SharedString::from(format!("row-{key}")))
             .marked(format!("item:{key}"))
@@ -248,15 +258,16 @@ impl Shelf {
             .flex()
             .items_center()
             .gap(rem(space::L))
-            .when(pointer, |d| d.hover(move |s| s.bg(t.hover)))
-            .when(lit, |d| d.bg(t.hover));
+            .when(level > 0., |d| d.bg(row_theme.bg))
+            .when(pointer, |d| d.hover(move |s| s.bg(row_theme.hover)))
+            .when(lit, |d| d.bg(row_theme.hover));
         self.item_events(row, item, cx)
             .child(preview)
             .child(
                 subtitled(
                     subtitle_lift(cx),
-                    self.item_title(t, item, text_width, TEXT_SIZE, 0., window),
-                    self.item_detail(t, item, text_width, 0., window),
+                    self.item_title(row_theme, item, text_width, TEXT_SIZE, 0., window),
+                    self.item_detail(row_theme, item, text_width, 0., window),
                 )
                 .flex_1()
                 .min_w_0()
@@ -350,8 +361,11 @@ impl Shelf {
         let edge = design::device(size::HAIRLINE, window.scale_factor()) / scale;
         let text_width = (width - (design::snap(TILE_PADDING, scale) + edge) * 2.).max(20.);
         let (selected, exists) = self.item_state(item);
-        let border = if selected { t.accent } else { t.border };
-        let hover_border = if selected { t.accent } else { t.border_strong };
+        let level = self.pulse_level(&key, cx);
+        let t = if selected { pulse_background(t, level) } else { t };
+        let tint = Rgba { a: if selected { 1. } else { level }, ..t.accent };
+        let border = t.border.blend(tint);
+        let hover_border = t.border_strong.blend(tint);
         let tile = div()
             .id(SharedString::from(format!("tile-{key}")))
             .marked(format!("item:{key}"))

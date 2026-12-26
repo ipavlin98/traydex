@@ -12,6 +12,24 @@ pub enum Origin {
 }
 
 impl Store {
+    pub fn resurface(&mut self, matches: impl Fn(&Item) -> bool) -> Vec<ItemId> {
+        let workspace = self.workspace();
+        let first = self.front(workspace, false);
+        let end = self.group_end(workspace, false);
+        let mut keys = Vec::new();
+        if let Some(items) = self.items.get_mut(first..end) {
+            keys.extend(items.iter().filter(|item| matches(item)).map(|item| item.id.clone()));
+            if !keys.is_empty() {
+                items.sort_by_key(|item| !matches(item));
+                self.touch(Unsaved::Now);
+            }
+        }
+        keys.extend(
+            self.items().iter().take_while(|item| item.pinned).filter(|item| matches(item)).map(|item| item.id.clone()),
+        );
+        keys
+    }
+
     pub fn add_paths(&mut self, paths: Vec<PathBuf>) -> usize {
         self.add_paths_to(self.workspace(), paths)
     }
@@ -60,7 +78,7 @@ impl Store {
     }
 
     pub fn add_text(&mut self, text: String) -> Result<usize> {
-        if text.trim().is_empty() || self.items().iter().any(|i| i.text.as_ref() == Some(&text)) {
+        if text.trim().is_empty() || self.items().iter().any(|i| !i.note() && i.text.as_ref() == Some(&text)) {
             return Ok(0);
         }
         let item = Item::saved_text(&self.storage, text)?;

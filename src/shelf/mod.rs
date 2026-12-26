@@ -4,6 +4,7 @@ mod fade;
 mod filter;
 mod folders;
 mod hover;
+mod ingest;
 mod items;
 mod jobs;
 mod keyboard;
@@ -338,8 +339,7 @@ impl Shelf {
             }
             Event::Receive(paths) => {
                 self.session.end();
-                let count = self.store.add_paths(paths);
-                self.added(count, cx);
+                self.receive_paths(paths, cx);
                 self.reveal(cx);
             }
             Event::Placed { x, y, width, height } => {
