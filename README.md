@@ -75,6 +75,8 @@ The shelf opens when a drag starts and hides when you click outside it. It can a
 `Ctrl+Shift+Space` (can be changed or turned off) or the tray icon. With *Only on shake* enabled, it opens only when you shake the
 cursor during a drag.
 
+Dragging a file over an open note lets you attach it. An active phone transfer stays open and ignores new drops.
+
 ### Workspaces
 
 Scroll over the workspace name in the title bar to switch shelves. Click the name to see all workspaces, create
@@ -95,12 +97,16 @@ In Settings, choose where tile results go by default. The shelf is selected init
 choose the clipboard or both, and override the choice for individual tiles. File actions copy paths.
 Downloads without a shelf card go to *Downloads → Traydex*. File path and Base64 follow the same text options as OCR.
 
+Traydex scrolls to the card you add. Drop files already on the shelf or paste the same text again and all matching cards pulse together, even when dropped alongside new files (only repeats pulse). Unpinned matches move to the top below the pins.
+
 ### Tile setup
 
 <img src="docs/media/tiles.webp" alt="Adding and reordering quick action tiles" width="100%">
 
 Choose which tiles to show, change their order and configure each one: target folder, search engine, upload server
 and so on. All available actions are listed [below](#quick-actions).
+
+Open *Actions → Enabled tiles* to edit or reorder your tiles. Click a shelf tile marked *Needs setup* to open its editor directly.
 
 Only tiles with custom settings or saved credentials appear in the recovery list. Re-enable it or choose a saved configuration under *Disabled tiles*.
 
@@ -112,7 +118,7 @@ Only tiles with custom settings or saved credentials appear in the recovery list
 
 <img src="docs/media/dragout.webp" alt="Dragging several cards out of Traydex into a folder" width="100%">
 
-Select several cards and drag them into a folder or an app. *Drag everything* moves the whole shelf at once. Hold `Ctrl` while dropping to take the cards off the shelf, or make that the default in Settings.<br><br>
+Select several cards and drag them into a folder or an app. *Drag everything* takes the available cards in the current tab or search results. Hold `Ctrl` while dropping to take the cards off the shelf, or make that the default in Settings.<br><br>
 
 </td>
 <td width="50%" valign="top">
@@ -121,7 +127,7 @@ Select several cards and drag them into a folder or an app. *Drag everything* mo
 
 <img src="docs/media/preview.webp" alt="Previewing images and documents inside Traydex" width="100%">
 
-Double-click a card or press `Space`. Images (including animated GIF and WebP), text, code, folders, archives, PDF and
+Double-click a card or press `Space`. After browsing, the shelf shows the last card you viewed. Images (including animated GIF and WebP), text, code, folders, archives, PDF and
 Office files open inside the panel; the arrow keys switch between them. The mouse wheel zooms into a photo, dragging
 moves it.<br><br>
 
@@ -169,6 +175,7 @@ Wi-Fi.<br><br>
 List or grid view, color themes (light, dark, Catppuccin, Dracula, Soft Sand or your own JSON files) with your
 own accent, background and text colors, transparency and blur, interface scale from 90% to 150%, logo and name in
 the title bar or a cleaner title, smooth scrolling. Animations follow the Windows *Animation effects* setting.
+When enabled, the underline glides between shelf tabs.
 Available in English, Russian, Chinese, Hindi, Spanish and French.<br><br>
 
 </td>
@@ -204,6 +211,8 @@ remove yourself doesn't come back.
 
 ## Shortcuts
 
+Selection takes priority over the pointer when copying, opening, pinning or removing cards with the keyboard. With no selection or highlighted card, `Ctrl+C` copies the current list.
+
 | Action | Keys |
 |---|---|
 | Show or hide the shelf | `Ctrl+Shift+Space` |
@@ -212,6 +221,7 @@ remove yourself doesn't come back.
 | Search | `/` or `Ctrl+F` |
 | Preview | `Space` or double-click |
 | Open | `Enter` |
+| Clear the current tab or search results | `Ctrl+Delete` |
 | Copy, delete, undo removal | `Ctrl+C`, `Delete`, `Ctrl+Z` |
 | Undo, redo in text fields | `Ctrl+Z`, `Ctrl+Y` |
 | Select all, select a range | `Ctrl+A`, `Shift`+click |

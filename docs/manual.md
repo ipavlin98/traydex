@@ -49,7 +49,8 @@ check failed; automatic checks only write failures to the log. The version itsel
 ## Features
 
 - The panel appears as soon as a system drag (OLE drag-and-drop) starts in any app: files and folders from Explorer,
-  text, links and images from browsers, attachments from mail clients. Focus doesn't change.
+  text, links and images from browsers, attachments from mail clients. Focus doesn't change. Drop targets replace
+  the open page immediately. Open notes accept attachments, and active Phone Share rejects drops to keep serving files.
 - Selecting text, moving or resizing windows and other moves with a pressed button don't bring the panel up.
 - *Only on shake* (*Off* by default): the panel doesn't appear right away, but when you shake the cursor
   horizontally while dragging. *Low* sensitivity needs three sharp changes of direction of at least 30 px within a
@@ -80,6 +81,13 @@ check failed; automatic checks only write failures to the log. The version itsel
 - Start with Windows (on by default, off in Settings): Traydex starts hidden in the tray. The entry lives in
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 - Accepts files and folders, text, links, PNG and DIB images, and virtual files through the standard OLE stream.
+- Adding a card manually scrolls it into view. Dropping files already on the shelf or pasting the same text
+  makes all matching cards pulse together, even under the pointer and even when dropped alongside new files (only
+  repeats pulse). Unpinned matches move to the top below the pins, right after any newly added cards.
+  The pulse colors the row background or grid border. Selected grid cards keep their accent border and pulse
+  in the background instead.
+  With Windows animation effects off, the highlight stays steady until it clears. Folder scans and background
+  results do not trigger this scroll.
 - Drag one or several cards back out into apps and Explorer; copy them to the clipboard, open the original.
 - Quick actions: while you drag, the panel shows target tiles. Whatever you drop on a tile is moved or copied to a
   folder, zipped, converted to JPEG/PNG or GIF, compressed (MozJPEG or WebP), joined into a PDF, renamed by a rule,
@@ -103,7 +111,7 @@ check failed; automatic checks only write failures to the log. The version itsel
   already attached (never links notes to other notes, so the *Notes* tab stays unchanged). `Enter` or double-click opens an existing note inside Traydex with the caret
   at the end, ready to type. Notes are a separate kind with their own icon and *Notes*
   tab. By default (*Keep notes separate*) they aren't shown under *All* and *Text* and aren't included in *Drag
-  everything*, copying the whole shelf or clearing it; clearing the *Notes* tab removes only notes, while clearing
+  everything*, copying or clearing on *All*. Search can include notes. Clearing the *Notes* tab removes only notes, while clearing
   the main shelf automatically keeps cards linked from surviving notes. Editing a note moves it to the top of its
   section and updates its subtitle (body snippet for custom titles, attachment count, and relative time). If the tabs
   don't fit a narrow window, scroll their row with the mouse wheel. Notes, text and links are edited right in
@@ -206,6 +214,13 @@ while keeping pins and note links.
 
 ## Controls
 
+Hover over a truncated confirmation message to read it in full. Messages that fit have no tooltip.
+
+On the shelf, keyboard commands to copy, open, reveal, pin or remove use the selection first, then the highlighted
+card. While other cards are selected, the button tooltips on a card leave out the keys that would act on the selection
+instead. `Space` can still preview another card without changing the selection. Clearing the search drops selections
+outside the restored tab. In a narrow window the selection bar shows the tab name in place of the tab strip.
+
 | Action | How |
 |---|---|
 | Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings), the tray icon or the hot corner |
@@ -216,22 +231,23 @@ while keeping pins and note links.
 | Resize | Drag an edge or a corner |
 | Add the clipboard contents | `Ctrl+V` or the *Ctrl V paste from clipboard* button on the shelf |
 | Open the folder with saved content | The folder button in the status bar |
-| Copy the selection, or everything | `Ctrl+C` or the button on the *Selected* bar |
+| Copy cards | `Ctrl+C` copies the selection, the highlighted card or, if neither exists, the current filtered list. The *Selected* bar copies the selection |
+| Clear the current list | The trash button beside the tabs or `Ctrl+Delete` asks before removing matching cards on the current tab. The prompt shows the count and only says originals stay in place when all the cards being cleared refer to external files or folders. Pins and cards referenced by notes that will remain are protected. If the set changes, confirm the new count before clearing |
 | Select cards | A click selects or deselects, `Shift` + click selects a range; switching tabs clears the selection |
-| Move between cards | `↑`/`↓` highlight a card as if hovered, and `Space`, `Enter`, `Ctrl+C`, `Delete` act on it; works from the search box too. Moving the mouse brings back normal hover |
+| Move between cards | `↑`/`↓` highlight a card as if hovered, and `Space` previews it. With no selection, `Enter`, `Ctrl+C` and `Delete` act on it; works from the search box too. Moving the mouse brings back normal hover |
 | Select the card under the cursor | `X`, same as clicking the card |
-| Pin a card to the top | The pin button on the card or `P` (acts on the card under the cursor or on the selected ones). Pinned files, notes, images and links always stay at the start of the shelf with a highlighted pin button; new cards go below them. Clearing the shelf keeps pinned cards; remove one with its cross or `Delete` |
+| Pin a card to the top | The pin button on the card or `P` (acts on the selected cards or, without a selection, the highlighted card). Pinned files, notes, images and links always stay at the start of the shelf with a highlighted pin button; new cards go below them. Clearing the shelf keeps pinned cards; remove one with its cross or `Delete` |
 | Move the selected cards at once | Drag any selected card |
-| Move everything at once | Drag the *Drag everything* row above the search; it takes everything visible on the current tab, search included |
+| Move everything at once | Drag the *Drag everything* row above the search; it counts and takes available cards on the current tab, search included. Missing files are skipped |
 | Select all | `Ctrl+A` |
 | Remove the selected cards | `Delete` or the button on the *Selected* bar |
-| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
+| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom. Keyboard shortcuts select the previous query for replacement; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
 | Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the other matches get a lighter tint than the current one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
 | Edit text in a field | In the search box, note titles and other one-line fields `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes, as in notes. `Ctrl+←`/`Ctrl+→` and `Ctrl+Backspace`/`Ctrl+Delete` work by words, which end at spaces and punctuation such as `\` and `.`; a double click selects a word, a triple click everything. Emoji and letters with accents move and erase whole |
 | Open a card | `Enter`, the arrow button, or a double-click when *Preview on double-click* is off |
 | Preview a card | Double-click (*Preview on double-click*, on by default), or hover and press `Space` or the eye button; without hover, the first selected card |
 | Flip through previews | `←`/`→`, the buttons in the preview header, or `↑`/`↓` on non-scrollable previews; `↑`/`↓`, `PageUp`/`PageDown`, `Home` and `End` scroll text, folder and archive previews |
-| Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown |
+| Close the preview | `Space`, `Esc` or the cross; `Esc` also works from a system preview if its handler passes keys to the window. `Enter`, `Ctrl+C` and `Delete` in the preview act on the card shown. After flipping through previews the shelf reveals the last card viewed and highlights it only if no cards are selected |
 | Drag a card out | Hold the left button and move the mouse |
 | Drag a card out and take it off the shelf | Hold `Ctrl` while releasing the button over another app. With *Remove cards dragged out* (Settings, off by default) cards leave without `Ctrl`, and `Ctrl` keeps them. Pinned cards, notes and cards mentioned in notes always stay, and so does everything dropped on Traydex itself or refused by the other app. `Ctrl+Z` brings the cards back. Files kept only in Traydex are deleted (or go to the Recycle Bin) ten minutes later or on quitting, so the other app has time to read them |
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
@@ -262,7 +278,7 @@ two in longer ones. Tab counters show only what was found.
 Files and folders in Traydex are links to the originals. Under the name a card shows the type, the size of a file and
 the folder it's in. If an original is moved or deleted, the card shows *Original unavailable*. Text, pasted images and files from browsers and mail are saved in
 `%LOCALAPPDATA%\Traydex\content`, one folder or file per card; the cards of such files and folders say *Stored only in
-Traydex* instead of a folder. They're deleted together with their card or by *Clear Traydex*, after the change is
+Traydex* instead of a folder. They're deleted together with their card or by *Clear current view*, after the change is
 written to `shelf.json`; originals from Explorer are never touched. With *Delete to the Recycle Bin* (on by default)
 they go to the Windows Recycle Bin without a question: the file itself, under its own name, not its `content`
 folder. Restoring it there brings the card back as it was (kind, title, pin) the next time the window is shown or
@@ -271,7 +287,7 @@ activated, or at startup if Traydex was closed. Traydex remembers the last 100 c
 without a Recycle Bin (a network share, some USB drives with the portable version) deletes for good. With the
 setting off, removing a card whose file is stored only in Traydex (with the cross, `Delete` or the *Selected* bar)
 first asks at the bottom of the window whether to delete it for good; `Enter` confirms and `Esc` cancels, and *Clear
-Traydex* shows the same warning instead of its usual question. Notes and text are removed without asking. Pressing
+current view* says how many files will be deleted for good along with the number of cards. Notes and text are removed without asking. Pressing
 `Ctrl+Z` on the shelf undoes recent removals (including notes, cleared batches, and managed files sent to the Recycle
 Bin). When such a
 file is dropped on a tile, the temporary copy is deleted right after the action, and the result (a converted image,
@@ -296,7 +312,8 @@ the blur switch is locked.
 the whole window in the system compositor (the window is layered, `SetLayeredWindowAttributes` with `LWA_ALPHA`), so
 the blur behind it fades together with the content and both settings work at once. While the Windows *Animation
 effects* setting (*Settings → Accessibility → Visual effects*) is off, Traydex doesn't animate at all, whatever its own
-settings say, and it follows a change of that setting without a restart.
+settings say, and it follows a change of that setting without a restart. The underline slides between shelf tabs
+whenever Windows animation effects are on, independently of the *Window animation* switch.
 
 ### Color themes
 
@@ -386,15 +403,16 @@ upload server, since adding a new server starts with a blank address and no cred
 section deletes the saved configuration after confirmation. Resetting all settings also clears disabled tiles
 in the current workspace. Uninstalling a plugin clears its tile settings in every workspace.
 
-Clicking a tile in the list opens its settings: the name, keys and addresses are entered right in Traydex and saved
+Clicking a tile under *Enabled tiles* opens its settings. The name, keys and addresses are entered right in Traydex and saved
 immediately, and secret keys are masked. Here you also choose whether a folder tile moves or copies, and which
 engine a search tile uses: Google (default for the first search tile), Yandex, Bing, DuckDuckGo, YouTube or your own
 address where `%s` is replaced by the query. An engine already used by another tile can't be picked. A tile missing
-required settings is marked *Needs setup*. The arrows in a row move the tile up or down; dragging a row moves it
+required settings is marked *Needs setup*. Clicking it on the shelf opens the editor before reading the clipboard or picking files. The arrows in a row move the tile up or down; dragging a row moves it
 anywhere, and while you drag, a line shows where the tile will land.
 
 While an action runs, a purple progress ring fills next to the pin in the title bar (an arc spins when the percentage
-is unknown); its tooltip lists all running jobs with their stage and percentage. Errors show up as a red icon in the
+is unknown). Its tooltip lists all running jobs with their stage and percentage. Stop cancels all jobs across workspaces.
+The tooltip names the job or shows how many jobs will stop. Errors show up as a red icon in the
 same place and successes (for example, "Text copied · 245 chars") as a green check: the text is in the tooltip, and a
 click dismisses it. On other pages the message appears as a bar above the bottom strips instead; a click on the bar
 dismisses it too. Text and images from a browser are saved
@@ -595,18 +613,12 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    `icon_lines_land_on_whole_device_pixels_at_any_scale`, `closed_curves_stay_centered_after_pixel_fitting`,
    `arrow_stays_centered_in_its_tray_after_pixel_fitting` and
    `logo_arrow_stays_centered_in_its_pentagon` in `src/gpui_tests.rs`.
-10. **Hover transitions.** With the `HoverTransition` global set to a duration, hover and group hover styles of
-    stateful elements fade instead of switching at once; Traydex sets it while interface animations are on. Colors
-    are mixed and ease out into their target, a transition reversed halfway starts from where it was and takes only
-    the time the distance left needs, opacity fades only for elements without a background of their own (a half
-    transparent panel would show what's beneath through it), and the other properties switch halfway. An element that
-    moved, for example while scrolling, takes its new hover state without fading. Hovering never changes the size or
-    position of anything: upstream applies the whole remembered hover style during layout, the patch only its text
-    color and decoration. The hover state remembered for the next frame is the one just painted, so leaving an element
-    that became hoverable under a still cursor redraws it. Without the global, hover styles apply instantly, as
-    upstream. The patch is `vendor/gpui/src/elements/hover.rs`, and `hover_style`, `compute_style_internal` and the
-    hover listeners in `vendor/gpui/src/elements/div.rs`; the regression tests are the `hover_fade_*`,
-    `blended_hover_*` and other `hover_*` tests in `src/gpui_tests.rs`.
+10. **Hover style stability.** Hovering never changes the size or position of anything: upstream applies the whole
+    remembered hover style during layout, the patch only its text color and decoration (`remembered_hover_style` in
+    `vendor/gpui/src/elements/div.rs`). The hover state remembered for the next frame is synced with the one just
+    painted, so leaving an element that became hoverable under a still cursor redraws it. The regression tests are
+    `hover_applies_text_color_without_changing_size` and
+    `leaving_an_element_that_became_hoverable_under_a_still_cursor_redraws_it` in `src/gpui_tests.rs`.
 11. **Ellipsis.** A text cut at its end never leaves a space or punctuation before the ellipsis, including the
     Unicode dashes and quotes that upstream keeps (`cut_before_ellipsis` in
     `vendor/gpui/src/text_system/line_wrapper.rs`, which Traydex also uses for its own cuts); the regression tests are
