@@ -299,6 +299,16 @@ impl Shelf {
             .flatten()
     }
 
+    fn cover_text(&self, t: Theme, item: &Item) -> StyledText {
+        match self.catalog().excerpt(&item.id) {
+            Some(excerpt) => highlighted(t, excerpt.text.clone(), &excerpt.hits, Highlight::Current),
+            None => {
+                let text = item.shown_text().unwrap_or_default();
+                StyledText::new(text.trim().chars().take(TILE_TEXT).collect::<String>())
+            }
+        }
+    }
+
     pub(super) fn cover(&self, t: Theme, item: &Item, exists: bool, width: f32, height: f32, cx: &App) -> Div {
         let frame = div()
             .relative()
@@ -326,9 +336,7 @@ impl Shelf {
                         .text_size(rem(text::CAPTION))
                         .line_height(rem(line::CAPTION))
                         .text_color(t.muted)
-                        .child(
-                            item.shown_text().unwrap_or_default().trim().chars().take(TILE_TEXT).collect::<String>(),
-                        ),
+                        .child(self.cover_text(t, item)),
                 )
                 .child(div().absolute().left_0().right_0().bottom_0().h(rem(TILE_TEXT_FADE)).bg(fade(t.surface, 180.))),
             Kind::Link => frame.child(

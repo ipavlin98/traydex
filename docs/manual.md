@@ -279,7 +279,8 @@ are stored in `shelf.json` and reset together with the settings.
 
 Search filters the shelf as you type and highlights matches in titles; for text and links it also looks inside the
 content. Case and "ё"/"е" don't matter, and all words of the query must match. A query typed in the wrong keyboard
-layout is found too (`ghbdtn` → «привет»). Without exact matches, typos are allowed: one in words of 4–7 letters,
+layout is found too (`ghbdtn` → «привет»). In the grid, text and note cards also highlight matches in their preview;
+when the first match is further down the text, the preview starts next to it. Without exact matches, typos are allowed: one in words of 4–7 letters,
 two in longer ones. Tab counters show only what was found.
 
 Files and folders in Traydex are links to the originals. Under the name a card shows the type, the size of a file and
