@@ -3571,7 +3571,7 @@ dependencies = [
 
 [[package]]
 name = "traydex"
-version = "1.4.0-alpha"
+version = "1.4.1-alpha"
 dependencies = [
  "anyhow",
  "bzip2",

@@ -2,6 +2,22 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.1-alpha] — 2026-12-27
+
+### New
+
+- Right-click a tab to sort its cards: new first, by name or by size.
+- Right-click a tab to have old cards removed after a day, a week or a month. Off by default; pinned cards, notes and
+  cards mentioned in notes always stay, and `Ctrl+Z` brings the removed cards back.
+- In the grid, search now highlights the found words in the preview of text and note cards and shows the part of the
+  text where they are.
+- A tab stays highlighted while its right-click menu is open.
+
+### Fixes
+
+- Notes and text cards changed in another app, such as Notepad, now show the new text when you return to Traydex.
+  Before, the next edit in Traydex silently overwrote those changes.
+
 ## [1.4.0-alpha] — 2026-12-27
 
 ### New
@@ -305,6 +321,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.4.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.1-alpha
 [1.4.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.0-alpha
 [1.3.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.3.0-alpha
 [1.2.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.2.0-alpha
