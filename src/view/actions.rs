@@ -69,6 +69,7 @@ struct Row<'a> {
     text_width: f32,
     lift: f32,
     finder: Finder<'a>,
+    window: &'a Window,
 }
 
 #[derive(Clone, Copy)]
@@ -282,6 +283,7 @@ impl Shelf {
     fn action_text(&self, t: Theme, index: usize, action: &Action, row: &Row) -> (Div, bool) {
         let ready = self.ready(action);
         let (title, detail) = (action.title(), if ready { action.detail() } else { tr().needs_setup.into() });
+        let full = (measure(row.window, &detail, text::CAPTION) > row.text_width).then(|| detail.clone());
         let found = row.finder.locate(&title, &detail);
         let missed = found.is_none();
         let highlight = row.finder.highlight(!missed);
@@ -295,8 +297,11 @@ impl Shelf {
                 highlight,
             )),
             div()
+                .id(("action-detail", index))
+                .marked(format!("action-detail:{index}"))
                 .w(rem(row.text_width))
                 .truncate()
+                .when_some(full, |d, full| d.tooltip(hint(t, full)))
                 .text_color(if ready { t.muted } else { t.danger })
                 .child(highlighted(t, detail, &detail_hits, highlight)),
         )
@@ -549,6 +554,7 @@ impl Shelf {
                     text_width,
                     lift,
                     finder,
+                    window,
                 };
                 self.action_row(t, index, tile, &row, cx)
             })
