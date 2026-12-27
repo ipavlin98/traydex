@@ -557,6 +557,24 @@ fn an_attachment_tooltip_keeps_a_long_path_on_one_line(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn an_attachment_tooltip_keeps_a_long_text_on_one_line(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| {
+        store.add_text("снимок экрана и ещё много слов ".repeat(10)).expect("text");
+    });
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.new_note(window, cx));
+    h.cx.simulate_input("@сним");
+    h.settle();
+    h.keys("enter");
+    h.settle();
+    h.refresh();
+    let card = hover_attachment(&mut h, &id);
+    let title = h.cx.debug_bounds("hint-title").expect("the title");
+    assert!(title.size.height <= px(16.5), "{title:?} is one line");
+    assert!(card.size.width <= px(348.5) && title.right() <= card.right(), "{title:?} in {card:?}");
+}
+
+#[gpui::test]
 fn a_hidden_attachment_tooltip_offers_no_way_to_the_shelf(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, files(&[REPORT]));
     private_note(&mut h);

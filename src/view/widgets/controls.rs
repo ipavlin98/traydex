@@ -289,7 +289,13 @@ pub(in crate::view) fn heading(
 }
 
 pub(in crate::view) fn page(id: &'static str) -> Stateful<Div> {
-    div().id(SharedString::from(format!("{id}-page"))).px(rem(space::PAGE)).py(rem(space::XL)).flex().flex_col().gap(rem(space::BLOCK))
+    div()
+        .id(SharedString::from(format!("{id}-page")))
+        .px(rem(space::PAGE))
+        .py(rem(space::XL))
+        .flex()
+        .flex_col()
+        .gap(rem(space::BLOCK))
 }
 
 pub(in crate::view) fn heading_width(window: &Window, title: &str) -> f32 {

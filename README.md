@@ -83,7 +83,8 @@ Scroll over the workspace name in the title bar to switch shelves. Click the nam
 one, or hover over a row to rename or delete it. While dragging files, text or cards from the shelf, hold the cursor over the workspace
 name to open the list, hold over a workspace to switch to it, and move back onto the shelf or an action tile to close
 the list and drop or move cards there. Each workspace has its own cards, notes, watched folders and action tiles. New workspaces start
-with a copy of the active tiles in *Main*. You can then change them independently.
+with a copy of the active tiles and tab views in *Main*. You can then change them independently. Right-click a tab and
+turn on *Open first* to choose the tab a workspace opens with.
 
 ### Actions on drop
 
@@ -172,7 +173,7 @@ Wi-Fi.<br><br>
 
 <img src="docs/media/customize.webp" alt="Switching layout, theme and language" width="100%">
 
-List or grid view, color themes (light, dark, Catppuccin, Dracula, Soft Sand or your own JSON files) with your
+List or grid view for each tab, color themes (light, dark, Catppuccin, Dracula, Soft Sand or your own JSON files) with your
 own accent, background and text colors, transparency and blur, interface scale from 90% to 150%, logo and name in
 the title bar or a cleaner title, smooth scrolling. Animations follow the Windows *Animation effects* setting.
 When enabled, the underline glides between shelf tabs.

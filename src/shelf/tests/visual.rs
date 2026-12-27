@@ -347,7 +347,10 @@ fn prepare(h: &mut Harness, scene: Scene) {
             shelf.toggle(&ids[0], cx);
             shelf.toggle(&ids[1], cx);
         }),
-        Scene::Notes => h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx)),
+        Scene::Notes => h.act(|shelf, _, cx| {
+            shelf.set_filter(Filter::Notes, cx);
+            shelf.toggle_tab_menu(Filter::Notes, cx);
+        }),
         Scene::Search => {
             h.keys("/");
             h.cx.simulate_input("о");
@@ -692,6 +695,8 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.at_bottom("status-bar");
             if matches!(scene, Scene::Notes) {
                 check.inside("first-note", "items", true);
+                check.in_window("tab-menu", true);
+                check.inside("switch:tab-first", "tab-menu", true);
                 check.apart(&["items", "status-bar"]);
             } else {
                 check.in_window("drag-all", true);

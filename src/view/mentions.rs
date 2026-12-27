@@ -436,11 +436,7 @@ impl Shelf {
             .children(body.map(|(_, body)| body))
             .children(divided.then(|| div().mx(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border)))
             .children(caption.map(|caption| {
-                caption
-                    .marked("mention-peek-caption")
-                    .pl(rem(caption_left))
-                    .pr(rem(space::M))
-                    .py(rem(caption_y))
+                caption.marked("mention-peek-caption").pl(rem(caption_left)).pr(rem(space::M)).py(rem(caption_y))
             }))
             .into_any_element();
         floated(card, place(peek.bounds, height, window)).into_any_element()

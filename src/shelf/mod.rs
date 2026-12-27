@@ -42,10 +42,10 @@ use gpui::*;
 use std::cell::Cell;
 use std::sync::Arc;
 
+pub use crate::store::Filter;
 pub(crate) use animations::{Animations, Picture};
 pub(crate) use catalog::Catalog;
 use fade::{Fade, FadedOut};
-pub use crate::store::Filter;
 use filter::{PageSearch, Tabs};
 use folders::{Folders, Scan};
 pub(crate) use hover::Hover;

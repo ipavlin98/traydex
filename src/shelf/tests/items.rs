@@ -382,7 +382,7 @@ fn grid_steps_by_rows_and_columns(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["a", "b", "c", "d", "e"]));
     let ids = h.ids();
     h.keys("ctrl-g");
-    assert!(h.saved().settings().layout == Layout::Grid);
+    assert!(h.saved().tab_layout(Filter::All) == Layout::Grid);
     let (width, _) = h.min_size();
     assert_eq!(width, crate::geometry::required_width(Layout::Grid));
     let columns = h.read(|shelf| shelf.rows.get().columns.max(1));
@@ -392,7 +392,7 @@ fn grid_steps_by_rows_and_columns(cx: &mut TestAppContext) {
     h.keys("left up");
     assert_eq!(h.read(|shelf| shelf.hovered_item()), Some(ids[(below - 1).saturating_sub(columns)].clone()));
     h.keys("ctrl-g");
-    assert!(h.saved().settings().layout == Layout::List);
+    assert!(h.saved().tab_layout(Filter::All) == Layout::List);
 }
 
 #[gpui::test]

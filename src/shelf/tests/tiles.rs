@@ -339,6 +339,48 @@ fn dragging_a_row_puts_the_tile_in_the_place_of_the_target(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn hiding_the_window_ends_a_tile_drag(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
+    h.cx.simulate_resize(size(px(540.), px(1100.)));
+    h.settle();
+    let before = h.order();
+    let (from, to) = (h.center("action-row:0"), h.center("action-row:2"));
+    h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    h.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+    assert!(h.cx.debug_bounds("tile-ghost").is_some());
+    h.act(|shelf, _, cx| shelf.hide("test", cx));
+    h.elapse(Duration::from_secs(1));
+    h.refresh();
+    assert!(h.cx.debug_bounds("tile-ghost").is_none(), "nothing follows the cursor when the window opens again");
+    assert_eq!(h.order(), before);
+}
+
+#[gpui::test]
+fn only_a_cut_off_tile_description_has_a_tooltip(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let folder =
+        PathBuf::from(r"C:\Очень длинное имя папки\которое не помещается\в одну строку списка плиток\Загрузки");
+    add_tile(&mut h, actions::Kind::Move { folder });
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
+    h.cx.simulate_resize(size(px(540.), px(1100.)));
+    h.settle();
+    let long = h.read(|shelf| {
+        shelf.tiles.iter().position(|tile| matches!(tile.action.kind, actions::Kind::Move { .. })).expect("the tile")
+    });
+    let zip = h.read(|shelf| {
+        shelf.tiles.iter().position(|tile| matches!(tile.action.kind, actions::Kind::Zip)).expect("the ZIP tile")
+    });
+    for (index, clipped) in [(long, true), (zip, false)] {
+        let at = h.center(&format!("action-detail:{index}"));
+        h.cx.simulate_mouse_move(at, None, Modifiers::default());
+        h.elapse(Duration::from_millis(600));
+        h.refresh();
+        assert_eq!(h.cx.debug_bounds("hint").is_some(), clipped, "row {index}");
+    }
+}
+
+#[gpui::test]
 fn dropping_a_row_on_itself_or_outside_the_list_keeps_the_order(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
