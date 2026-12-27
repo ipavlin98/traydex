@@ -133,7 +133,7 @@ impl Shelf {
                                     .items_center()
                                     .gap(rem(COUNT_GAP))
                                     .cursor_pointer()
-                                    .text_color(if active { t.text } else { t.muted })
+                                    .text_color(if active || open { t.text } else { t.muted })
                                     .hover(move |s| s.text_color(t.text))
                                     .child(filter.label())
                                     .child(div().text_color(t.faint).child(count.to_string()))
