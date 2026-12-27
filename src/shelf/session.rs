@@ -458,14 +458,17 @@ impl Shelf {
         self.sync_animations(cx);
     }
 
-    fn begin_drag(&mut self) {
+    fn begin_drag(&mut self, cx: &mut Context<Self>) {
         self.session.offer = None;
         self.session.dragging = true;
         self.session.lingering = false;
+        if self.note().is_some() {
+            self.adopt_outside_edits(cx);
+        }
     }
 
     pub(super) fn drag_started(&mut self, cx: &mut Context<Self>) {
-        self.begin_drag();
+        self.begin_drag(cx);
         if !self.store.settings().automatic {
             log::debug!("Drag started, auto-show is off");
             return;
@@ -475,7 +478,7 @@ impl Shelf {
 
     pub(super) fn drag_reached_corner(&mut self, cx: &mut Context<Self>) {
         log::debug!("Drag reached the hot corner");
-        self.begin_drag();
+        self.begin_drag(cx);
         self.show_drop_targets(cx);
     }
 

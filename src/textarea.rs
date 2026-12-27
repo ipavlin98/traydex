@@ -139,6 +139,13 @@ impl TextArea {
         self.edit.text()
     }
 
+    pub fn reload(&mut self, text: &str, cx: &mut Context<Self>) {
+        let cursor = self.cursor();
+        let text = self.refs.encode(&clean(text));
+        self.write(0..self.raw().len(), &text, Edit::Other, cx);
+        self.place_cursor(cursor, cx);
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
     }

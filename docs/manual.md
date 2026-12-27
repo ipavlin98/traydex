@@ -122,7 +122,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   your installed keyboard and UI languages (mention chips, URLs, checkboxes and active mention queries are skipped) and
   right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
-  and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
+  and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Text changed and
+  saved there is picked up when you return to Traydex, also in a note left open (`Ctrl+Z` brings back the previous
+  text); an emptied file is ignored. Dragging a note that
   has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
   attached files without the `.txt`, and then Traydex puts the note's text into the field that has the focus there: as
   soon as the app reports that a text field got the focus, or 350 ms after the drop when it reports nothing (most

@@ -1,6 +1,7 @@
 use super::Shelf;
 use crate::i18n::{fill, tr};
-use crate::store::{Snapshot, Unsaved};
+use crate::preview::read_text;
+use crate::store::{SavedText, Snapshot, Unsaved};
 use gpui::*;
 use std::process::Command;
 use std::time::Duration;
@@ -48,6 +49,13 @@ impl Saving {
     }
 }
 
+fn outside_edit(saved: SavedText) -> Option<(SavedText, String)> {
+    let (text, partial) = read_text(&saved.path)?;
+    let text = text.replace("\r\n", "\n");
+    let changed = !partial && !text.is_empty() && text != saved.text.replace("\r\n", "\n");
+    changed.then_some((saved, text))
+}
+
 impl Shelf {
     pub(super) fn commit(&mut self, cx: &mut Context<Self>) {
         match self.store.take_unsaved() {
@@ -92,6 +100,36 @@ impl Shelf {
             self.saving.waiters.push(Box::new(run));
         } else {
             run(self, cx);
+        }
+    }
+
+    pub(super) fn adopt_outside_edits(&mut self, cx: &mut Context<Self>) {
+        self.when_saved(cx, |shelf, cx| {
+            let saved = shelf.store.saved_texts();
+            if saved.is_empty() {
+                return;
+            }
+            shelf.background(
+                cx,
+                move || Ok(saved.into_iter().filter_map(outside_edit).collect::<Vec<_>>()),
+                |shelf, found, cx| match found {
+                    Ok(found) => shelf.apply_outside_edits(found, cx),
+                    Err(error) => log::warn!("Couldn't look for text changed in other apps: {error:#}"),
+                },
+            );
+        });
+    }
+
+    fn apply_outside_edits(&mut self, found: Vec<(SavedText, String)>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for (saved, text) in found {
+            if self.store.adopt_text(&saved, &text) {
+                self.reload_note(&saved.id, &text, cx);
+                changed = true;
+            }
+        }
+        if changed {
+            self.items_changed(cx);
         }
     }
 
