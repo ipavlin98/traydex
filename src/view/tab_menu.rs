@@ -124,13 +124,17 @@ impl Shelf {
             };
             button.marked(id)
         };
+        let padding = (size::BUTTON - glyph::M) / 2.;
+        let slot = size::BUTTON - padding;
         let restore = reset.map(|reset| {
             let id = SharedString::from(format!("{id}-reset"));
             reset_button(t, id.clone(), tr().shortcut_reset)
                 .marked(id)
+                .w(rem(slot))
+                .justify_end()
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, filter, cx)))
         });
-        let edge = (size::BUTTON - glyph::M) / 2. + inset("chevron-left", glyph::M);
+        let edge = padding + inset("chevron-left", glyph::M);
         let control = div()
             .id(id)
             .flex()
@@ -142,7 +146,7 @@ impl Shelf {
                     step(shelf, filter, next, cx);
                 }
             }))
-            .child(div().size(rem(size::BUTTON)).flex_shrink_0().children(restore))
+            .child(div().w(rem(slot)).flex_shrink_0().children(restore))
             .child(arrow(false, back, cx))
             .child(div().marked(format!("{id}-value")).w(rem(width)).text_center().child(value))
             .child(arrow(true, forward, cx));
