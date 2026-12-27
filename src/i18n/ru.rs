@@ -5,7 +5,7 @@ pub(super) static RU: Strings = Strings {
     workspace_scroll: "Прокрутите колесо здесь, чтобы сменить область",
     workspace_main: "Основная",
     workspace_number: "Область {}",
-    workspace_template: "Плитки действий отсюда копируются в новые области",
+    workspace_template: "Плитки действий и вид вкладок отсюда копируются в новые области",
     workspace_new: "Новая область",
     workspace_name: "Название области",
     workspace_create: "Создать",

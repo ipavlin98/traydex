@@ -208,7 +208,8 @@ impl Store {
         }
         let id = WorkspaceId(self.workspaces.last.0.checked_add(1)?);
         self.workspaces.last = id;
-        self.workspaces.list.push(Workspace { id, name, ..Workspace::default() });
+        let layouts = self.workspaces.find(WorkspaceId::MAIN).map(|main| main.layouts.clone()).unwrap_or_default();
+        self.workspaces.list.push(Workspace { id, name, layouts, pinned_tab: None });
         self.touch(Unsaved::Now);
         Some(id)
     }

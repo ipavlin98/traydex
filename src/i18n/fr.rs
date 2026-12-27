@@ -5,7 +5,7 @@ pub(super) static FR: Strings = Strings {
     workspace_scroll: "Utilisez la molette ici pour changer d’espace",
     workspace_main: "Principal",
     workspace_number: "Espace {}",
-    workspace_template: "Les nouveaux espaces copient les tuiles d’action d’ici",
+    workspace_template: "Les nouveaux espaces copient d’ici les tuiles d’action et l’affichage des onglets",
     workspace_new: "Nouvel espace",
     workspace_name: "Nom de l’espace",
     workspace_create: "Créer",

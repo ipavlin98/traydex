@@ -5,7 +5,7 @@ pub(super) static EN: Strings = Strings {
     workspace_scroll: "Scroll here to switch workspaces",
     workspace_main: "Main",
     workspace_number: "Workspace {}",
-    workspace_template: "New workspaces copy action tiles from here",
+    workspace_template: "New workspaces copy action tiles and tab views from here",
     workspace_new: "New workspace",
     workspace_name: "Workspace name",
     workspace_create: "Create",

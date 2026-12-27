@@ -5,7 +5,7 @@ pub(super) static HI: Strings = Strings {
     workspace_scroll: "कार्यस्थान बदलने के लिए यहाँ माउस का पहिया घुमाएँ",
     workspace_main: "मुख्य",
     workspace_number: "कार्यस्थान {}",
-    workspace_template: "नए कार्यस्थान यहाँ से एक्शन टाइलें कॉपी करते हैं",
+    workspace_template: "नए कार्यस्थान यहाँ से एक्शन टाइलें और टैब के दृश्य कॉपी करते हैं",
     workspace_new: "नया कार्यस्थान",
     workspace_name: "कार्यस्थान का नाम",
     workspace_create: "बनाएँ",

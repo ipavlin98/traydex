@@ -5,7 +5,7 @@ pub(super) static ZH: Strings = Strings {
     workspace_scroll: "在这里滚动鼠标滚轮即可切换工作区",
     workspace_main: "主工作区",
     workspace_number: "工作区 {}",
-    workspace_template: "新工作区会复制这里的操作磁贴",
+    workspace_template: "新工作区会复制这里的操作磁贴和标签页视图",
     workspace_new: "新建工作区",
     workspace_name: "工作区名称",
     workspace_create: "创建",
