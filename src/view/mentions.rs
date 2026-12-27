@@ -1,5 +1,5 @@
 use super::preview::{MONO, entry_icon};
-use super::widgets::{ItemHint, MENU_PADDING};
+use super::widgets::ItemHint;
 use super::*;
 use crate::preview::{Content, Entry, Line, Loaded};
 use crate::shelf::{NoteFind, NotePeek, SpellMenu};
@@ -11,6 +11,7 @@ const SPELL_WIDTH: f32 = 200.;
 const VISIBLE_ROWS: f32 = 7.;
 const ROW: f32 = size::CONTROL;
 const LIST_HEIGHT: f32 = ROW * VISIBLE_ROWS;
+const MENU_PADDING: f32 = radius::LARGE - size::HAIRLINE - radius::SMALL;
 const PICK_BADGE: f32 = glyph::XL;
 const DETAIL_WIDTH: f32 = 96.;
 const PEEK_IMAGE: f32 = 168.;

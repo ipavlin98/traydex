@@ -1,4 +1,4 @@
-use super::widgets::{Finder, MENU_PADDING, Marked, hint, icon, reset_button, setting};
+use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
 use crate::design::{glyph, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
 use crate::shelf::{Paint, Picking, SafeListener, Shelf};
@@ -200,7 +200,7 @@ impl Shelf {
             .id("color-picker")
             .marked("color-picker")
             .w(rem(PICKER_WIDTH))
-            .p(rem(MENU_PADDING))
+            .p(rem(space::S))
             .flex()
             .flex_col()
             .gap(rem(space::S))
@@ -307,10 +307,7 @@ fn shade_canvas(t: Theme, hsv: Hsv) -> impl IntoElement {
             window.paint_quad(fill(bounds, across));
             window.paint_quad(fill(bounds, down));
             let mask = Rgba { a: 0., ..t.surface };
-            window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
-                let frame = bounds.dilate(corner);
-                window.paint_quad(quad(frame, corner * 2., mask, corner, t.surface, BorderStyle::Solid));
-            });
+            window.paint_quad(quad(bounds.dilate(corner), corner * 2., mask, corner, t.surface, BorderStyle::Solid));
             let center = point(
                 along(bounds.left(), bounds.size.width, inset, hsv.saturation),
                 along(bounds.top(), bounds.size.height, inset, 1. - hsv.value),

@@ -1,7 +1,7 @@
 use super::motion::chevron;
 use super::slider::Slider;
 use super::widgets::{
-    Finder, Look, MENU_PADDING, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
+    Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
 };
 use crate::actions::{Action, Destination, OutputKind, TileId};
@@ -18,8 +18,9 @@ use gpui::{prelude::*, *};
 const DROPDOWN_MIN: f32 = 172.;
 const DROPDOWN_MAX: f32 = 240.;
 const DROPDOWN_GRID: f32 = space::XS;
-const TRIGGER_PADDING: f32 = space::XL;
-const OPTION_PADDING: f32 = TRIGGER_PADDING - MENU_PADDING;
+const MENU_PADDING: f32 = space::XS;
+const OPTION_PADDING: f32 = space::M;
+const TRIGGER_PADDING: f32 = MENU_PADDING + OPTION_PADDING;
 const OPTION_TEXT: f32 = text::SMALL;
 const MENU_OFFSET: f32 = size::CONTROL + space::XS;
 const SHORTCUT_HEIGHT: f32 = 26.;
@@ -321,7 +322,7 @@ impl Shelf {
             .p(rem(MENU_PADDING))
             .flex()
             .flex_col()
-            .rounded(rem(radius::LARGE))
+            .rounded(rem(radius::CONTROL))
             .border_1()
             .border_color(t.border_strong)
             .bg(t.surface)
