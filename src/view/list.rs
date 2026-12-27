@@ -153,7 +153,7 @@ impl Shelf {
                     .children(self.lane_covers(t, Lane::Tabs, cx)),
             )
             .child(if selection { self.selection_bar(t, false, cx) } else { self.shelf_buttons(t, cx) })
-            .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.animation_effects()))
+            .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.tab_line(), self.animation_effects()))
     }
 
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
