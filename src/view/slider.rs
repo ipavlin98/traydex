@@ -99,7 +99,9 @@ fn scale(t: Theme, chosen: usize, stops: usize) -> impl IntoElement {
         move |bounds, _, window, _| {
             let pixel = window.scale_factor();
             let at = |value: Pixels| px(snap(f32::from(value), pixel));
-            let (rail, side) = (at(scaled(TRACK, window)), at(scaled(KNOB, window)));
+            let rail = at(scaled(TRACK, window));
+            let overhang = at((scaled(KNOB, window) - rail) / 2.);
+            let side = rail + overhang * 2.;
             let pitch = scaled(PITCH, window);
             let start = at(bounds.left());
             let knob = |stop: usize| start + at(pitch * stop as f32);
@@ -111,7 +113,7 @@ fn scale(t: Theme, chosen: usize, stops: usize) -> impl IntoElement {
             if chosen > 0 {
                 window.paint_quad(fill(bar(knob(chosen) + side / 2.), t.accent).corner_radii(round));
             }
-            let face = Bounds::new(point(knob(chosen), top + (rail - side) / 2.), gpui::size(side, side));
+            let face = Bounds::new(point(knob(chosen), top - overhang), gpui::size(side, side));
             let ink = if chosen > 0 { t.accent } else { t.muted };
             window.paint_quad(fill(face, ink).corner_radii(side / 2.));
         },
