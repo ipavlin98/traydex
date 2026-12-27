@@ -128,11 +128,8 @@ impl Shelf {
     fn stepper(&self, t: Theme, filter: Filter, stepper: Stepper, cx: &mut Context<Self>) -> Div {
         let Stepper { id, label, value, width, back, forward, step, reset } = stepper;
         let arrow = |next: bool, enabled: bool, cx: &mut Context<Self>| {
-            let (side, glyph, tip) = if next {
-                ("next", "chevron-right", tr().next)
-            } else {
-                ("previous", "chevron-left", tr().previous)
-            };
+            let (side, glyph, tip) =
+                if next { ("next", "chevron-right", tr().next) } else { ("previous", "chevron-left", tr().previous) };
             let id = SharedString::from(format!("{id}-{side}"));
             let button = if enabled {
                 glyph_button(t, id.clone(), glyph, tip)

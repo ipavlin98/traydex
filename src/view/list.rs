@@ -327,7 +327,11 @@ impl Shelf {
             .flex_col()
             .child(self.drop_area(t, true, drop_hover, cx).mt_0().mb(rem(LIST_PADDING)))
             .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(LIST_PADDING))))
-            .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, window, cx) })
+            .child(if stacked {
+                strip(t).child(self.selection_bar(t, true, cx))
+            } else {
+                self.tabs(t, inline, window, cx)
+            })
             .child(self.scroll_area(t, Page::Shelf, "items", list))
             .when(count > 0, |d| d.child(self.drag_all(t, count, cx)))
             .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds)))

@@ -83,10 +83,8 @@ impl Store {
     }
 
     pub fn expired(&self) -> HashSet<ItemId> {
-        let limits: Vec<(Filter, u64)> = Filter::ALL
-            .into_iter()
-            .filter_map(|tab| Some((tab, self.tab_expiry(tab).seconds()?)))
-            .collect();
+        let limits: Vec<(Filter, u64)> =
+            Filter::ALL.into_iter().filter_map(|tab| Some((tab, self.tab_expiry(tab).seconds()?))).collect();
         if limits.is_empty() {
             return HashSet::new();
         }

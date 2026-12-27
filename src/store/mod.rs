@@ -346,12 +346,9 @@ impl Item {
             }
             Kind::Note => text(self.note_subtitle()),
             Kind::Link => text(fill(tr().link_detail, host(self.text.as_deref().unwrap_or_default()))),
-            Kind::Folder => Meta {
-                exists: self.path.is_dir(),
-                detail: tr().folder.into(),
-                location: self.location(),
-                bytes: None,
-            },
+            Kind::Folder => {
+                Meta { exists: self.path.is_dir(), detail: tr().folder.into(), location: self.location(), bytes: None }
+            }
             Kind::File | Kind::Image => match fs::metadata(&self.path) {
                 Ok(metadata) => {
                     let label = self
