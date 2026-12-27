@@ -415,16 +415,16 @@ impl Shelf {
     fn peek_card(&self, t: Theme, peek: &NotePeek, window: &Window, cx: &App) -> AnyElement {
         let item = self.store().item(&peek.id);
         let body = item.zip(peek.loaded.as_ref()).and_then(|(item, loaded)| self.peek_body(t, item, loaded, cx));
-        let listing = peek.loaded.as_ref().is_some_and(
-            |loaded| matches!(&loaded.content, Content::Entries(entries) if !entries.is_empty()),
-        );
+        let content = peek.loaded.as_ref().map(|loaded| &loaded.content);
+        let listing = matches!(content, Some(Content::Entries(entries)) if !entries.is_empty());
+        let pictured = matches!(content, Some(Content::Image(_) | Content::Thumbnail(_)));
         let (caption_left, caption_y) = if listing { (space::L, space::M) } else { (space::M, space::S) };
         let height = body.as_ref().map_or(0., |(height, _)| *height) + line::SMALL + caption_y * 2.;
         let caption = match (item, &peek.loaded) {
             (Some(item), Some(loaded)) => peek_caption(t, item, loaded),
             _ => Some(div().text_color(t.faint).child(tr().mention_gone)),
         };
-        let divided = body.is_some() && caption.is_some();
+        let divided = body.is_some() && caption.is_some() && !pictured;
         let card = floating(t, WIDTH)
             .w_auto()
             .max_w(rem(WIDTH))
