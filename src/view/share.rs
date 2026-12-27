@@ -122,6 +122,7 @@ impl Shelf {
                     self.copied(SHARE_COPY, cx),
                     Tip::keys(tr().copy, &self.keys(Command::Copy)),
                     t.hover,
+                    animated,
                 )
                 .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_share_link(cx))),
             }),

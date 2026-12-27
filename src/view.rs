@@ -5,6 +5,7 @@ mod items;
 mod list;
 mod media;
 mod mentions;
+mod motion;
 mod password;
 mod preview;
 mod rename;
@@ -19,6 +20,7 @@ mod title;
 mod widgets;
 mod workspaces;
 
+use self::motion::{drawn, faded_in};
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{

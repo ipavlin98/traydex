@@ -1,3 +1,4 @@
+use super::motion::{faded_in, tinted};
 use super::widgets::{
     Finder, Look, Marked, Tip, action_badge, action_icon, badge_icon, choice, disabled_button, edge_reach,
     external_link, grid, heading, highlighted, hint, icon, inset, leading_icon, measure, notice, page, picked,
@@ -152,6 +153,7 @@ enum Mark {
 #[derive(Clone, Copy)]
 struct Chips<'a> {
     full: bool,
+    animated: bool,
     finder: Finder<'a>,
 }
 
@@ -249,10 +251,29 @@ fn chip(
         .relative()
         .when(missed, unmatched)
         .children(chips.finder.hit(!missed))
-        .child(icon(name, color, glyph::M))
+        .child(tinted(
+            icon(name, color, glyph::M),
+            "chip-icon",
+            added,
+            (if blocked { t.faint } else { t.muted }, t.accent_text),
+            chips.animated,
+        ))
         .child(label)
+        .when(matches!(mark, Mark::Added | Mark::Empty), |d| {
+            let check = icon("check", t.accent_text, glyph::S);
+            d.child(
+                div()
+                    .absolute()
+                    .right(rem(space::L))
+                    .top_0()
+                    .bottom_0()
+                    .flex()
+                    .items_center()
+                    .child(faded_in(check, "chip-check", added, chips.animated)),
+            )
+        })
         .map(|d| match mark {
-            Mark::Added => d.child(icon("check", t.accent_text, glyph::S)).tooltip(hint(t, tr().remove_action)),
+            Mark::Added => d.child(div().size(rem(glyph::S)).flex_shrink_0()).tooltip(hint(t, tr().remove_action)),
             Mark::Count(count) if count > 0 => d
                 .child(div().flex_shrink_0().text_size(rem(text::SMALL)).text_color(color).child(count.to_string()))
                 .tooltip(hint(t, tip)),
@@ -403,7 +424,7 @@ impl Shelf {
     }
 
     fn chips(&self, t: Theme, finder: Finder, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let context = Chips { full: self.tiles().full(), finder };
+        let context = Chips { full: self.tiles().full(), animated: self.animation_effects(), finder };
         let mut chips = vec![
             chip(
                 t,
@@ -460,7 +481,7 @@ impl Shelf {
     }
 
     fn plugin_chips(&self, t: Theme, finder: Finder, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let chips = Chips { full: self.tiles().full(), finder };
+        let chips = Chips { full: self.tiles().full(), animated: self.animation_effects(), finder };
         self.plugins()
             .iter()
             .map(|plugin| {

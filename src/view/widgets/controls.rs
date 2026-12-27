@@ -1,3 +1,4 @@
+use super::super::motion::drawn;
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
 use crate::design::{glyph, line, opacity, radius, rem, size, space, text};
 use crate::i18n::tr;
@@ -29,7 +30,7 @@ pub(in crate::view) fn icon_button(
 pub(in crate::view) fn bare_button(
     t: Theme,
     id: impl Into<ElementId>,
-    glyph: Svg,
+    glyph: impl IntoElement,
     tip: impl Into<Tip>,
     active: bool,
     hover: Rgba,
@@ -37,7 +38,7 @@ pub(in crate::view) fn bare_button(
     button_face(t, id, glyph, active, hover, Lit::Own).cursor_pointer().tooltip(hint(t, tip))
 }
 
-fn button_shell(id: impl Into<ElementId>, glyph: Svg) -> Stateful<Div> {
+fn button_shell(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
         .size(rem(size::BUTTON))
@@ -49,7 +50,7 @@ fn button_shell(id: impl Into<ElementId>, glyph: Svg) -> Stateful<Div> {
         .child(glyph)
 }
 
-fn button_face(t: Theme, id: impl Into<ElementId>, glyph: Svg, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
+fn button_face(t: Theme, id: impl Into<ElementId>, glyph: impl IntoElement, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
     let face = button_shell(id, glyph).when(active, |d| d.bg(t.active));
     match lit {
         Lit::Own => face.hover(move |s| s.bg(hover)),
@@ -113,11 +114,12 @@ pub(in crate::view) fn copy_button(
     copied: bool,
     tip: Tip,
     hover: Rgba,
+    animated: bool,
 ) -> Stateful<Div> {
     let (glyph, tip) = if copied {
-        (icon("check", t.success, glyph::M), Tip::from(tr().copied))
+        (drawn(icon("check", t.success, glyph::M), "copied", "check", animated), Tip::from(tr().copied))
     } else {
-        (icon("copy", t.muted, glyph::M), tip)
+        (icon("copy", t.muted, glyph::M).into_any_element(), tip)
     };
     bare_button(t, id, glyph, tip, false, hover).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }

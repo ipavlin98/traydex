@@ -1,3 +1,4 @@
+use super::motion::chevron;
 use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
@@ -266,7 +267,7 @@ impl Shelf {
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover))
                     .child(picker.text(&picker.current))
-                    .child(icon("chevron", t.muted, glyph::XS))
+                    .child(chevron("chevron", open, t.muted, glyph::XS, self.animation_effects()))
                     .when(!fits && !open, |d| d.tooltip(hint(t, label)))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_menu(menu, cx))),
             )

@@ -240,6 +240,7 @@ impl Shelf {
                             self.copied(COPY_SELECTED, cx),
                             Tip::keys(tr().copy, &self.keys(Command::Copy)),
                             t.hover,
+                            self.animation_effects(),
                         )
                         .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_selection(cx))),
                     )
