@@ -531,7 +531,7 @@ impl Shelf {
             id: "transparency",
             current: s.transparency,
             stops: &TRANSPARENCIES,
-            label: |percent| if percent == 0 { tr().off.into() } else { format!("{percent}%").into() },
+            label: |percent| format!("{percent}%").into(),
             pick: |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
         };
         let brand = Picker::of(
@@ -567,7 +567,7 @@ impl Shelf {
                 query,
                 (tr().transparency, None),
                 Preference::Transparency,
-                transparency.render(t, window, cx),
+                transparency.render(t, cx),
                 cx,
             ))
             .child(self.switch_option(
