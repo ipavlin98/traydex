@@ -1,7 +1,7 @@
-use super::{Filter, Item, ItemId, Store, Unsaved, mention, squash};
+use super::{Filter, Item, ItemId, Layout, Store, Unsaved, mention, squash};
 use crate::i18n::{fill, tr};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -35,6 +35,8 @@ pub struct Workspace {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinned_tab: Option<Filter>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    layouts: BTreeMap<Filter, Layout>,
 }
 
 impl Workspace {
@@ -64,6 +66,10 @@ impl Default for Workspaces {
 impl Workspaces {
     fn find(&self, id: WorkspaceId) -> Option<&Workspace> {
         self.list.iter().find(|space| space.id == id)
+    }
+
+    fn active_mut(&mut self) -> Option<&mut Workspace> {
+        self.list.iter_mut().find(|space| space.id == self.active)
     }
 
     fn available(&self, name: &str, except: Option<WorkspaceId>) -> bool {
@@ -152,12 +158,29 @@ impl Store {
         self.workspaces.find(self.workspace())?.pinned_tab
     }
 
+    pub fn tab_layout(&self, tab: Filter) -> Layout {
+        let chosen = self.workspaces.find(self.workspace()).and_then(|space| space.layouts.get(&tab));
+        chosen.copied().unwrap_or(self.settings.layout)
+    }
+
+    pub fn set_tab_layout(&mut self, tab: Filter, layout: Layout) {
+        if let Some(space) = self.workspaces.active_mut() {
+            space.layouts.insert(tab, layout);
+            self.touch(Unsaved::Now);
+        }
+    }
+
+    pub(super) fn reset_tab_layouts(&mut self) {
+        for space in &mut self.workspaces.list {
+            space.layouts.clear();
+        }
+    }
+
     pub fn toggle_tab_pin(&mut self, tab: Filter) {
-        let active = self.workspace();
         if tab == Filter::Found {
             return;
         }
-        if let Some(space) = self.workspaces.list.iter_mut().find(|space| space.id == active) {
+        if let Some(space) = self.workspaces.active_mut() {
             space.pinned_tab = (space.pinned_tab != Some(tab)).then_some(tab);
             self.touch(Unsaved::Now);
         }
@@ -185,7 +208,7 @@ impl Store {
         }
         let id = WorkspaceId(self.workspaces.last.0.checked_add(1)?);
         self.workspaces.last = id;
-        self.workspaces.list.push(Workspace { id, name, pinned_tab: None });
+        self.workspaces.list.push(Workspace { id, name, ..Workspace::default() });
         self.touch(Unsaved::Now);
         Some(id)
     }

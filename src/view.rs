@@ -461,7 +461,7 @@ impl Shelf {
         let state = diagnostics::State {
             pid: std::process::id(),
             page: self.page().name(),
-            layout: match self.store().settings().layout {
+            layout: match self.layout() {
                 Layout::List => "list",
                 Layout::Grid => "grid",
             },

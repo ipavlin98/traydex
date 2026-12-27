@@ -151,7 +151,7 @@ impl Shelf {
     }
 
     pub(super) fn load_thumbnails(&mut self, cx: &mut Context<Self>) {
-        if self.page() != Page::Shelf || self.store.settings().layout != Layout::Grid {
+        if self.page() != Page::Shelf || self.layout() != Layout::Grid {
             return;
         }
         let paths = self

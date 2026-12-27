@@ -169,7 +169,7 @@ impl Shelf {
             return;
         }
         let page = self.page();
-        let grid = self.store.settings().layout == Layout::Grid;
+        let grid = self.layout() == Layout::Grid;
         match key {
             _ if find && page == Page::Preview && self.note().is_some() => {
                 self.open_note_find(window, cx);

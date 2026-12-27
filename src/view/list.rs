@@ -188,7 +188,7 @@ impl Shelf {
     }
 
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let (glyph, tip) = match self.store().settings().layout {
+        let (glyph, tip) = match self.layout() {
             Layout::List => ("grid", tr().layout_grid),
             Layout::Grid => ("list", tr().layout_list),
         };
@@ -337,7 +337,7 @@ impl Shelf {
         let count = items.iter().filter(|item| self.catalog().exists(&item.id)).count();
         let fits = self.selection().is_empty() || self.selection_fits(window);
         let (inline, stacked) = (!self.selection().is_empty() && fits, !fits);
-        let grid_mode = self.store().settings().layout == Layout::Grid;
+        let grid_mode = self.layout() == Layout::Grid;
         let rows =
             if grid_mode { self.grid_rows(t, &items, window, cx) } else { self.list_rows(t, &items, window, cx) };
         let list = div()

@@ -2,7 +2,7 @@ use super::{Item, Kind};
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug))]
 pub enum Filter {
     #[default]

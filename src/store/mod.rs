@@ -644,6 +644,7 @@ impl Store {
 
     pub fn reset_settings(&mut self) {
         *self.settings_mut() = Settings::default();
+        self.reset_tab_layouts();
     }
 
     fn touch(&mut self, unsaved: Unsaved) {

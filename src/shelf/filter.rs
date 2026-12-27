@@ -2,7 +2,7 @@ use super::settings::{Popup, Trigger};
 use super::{Page, Shelf};
 use crate::input::TextInput;
 use crate::search::Query;
-use crate::store::{Filter, Item, ItemId};
+use crate::store::{Filter, Item, ItemId, Layout};
 use gpui::*;
 
 pub(super) struct PageSearch {
@@ -51,6 +51,22 @@ impl Shelf {
 
     pub fn toggle_tab_pin(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.store.toggle_tab_pin(filter);
+        cx.notify();
+    }
+
+    pub fn layout(&self) -> Layout {
+        self.store.tab_layout(self.tabs.chosen)
+    }
+
+    pub fn toggle_layout(&mut self, cx: &mut Context<Self>) {
+        let next = match self.layout() {
+            Layout::List => Layout::Grid,
+            Layout::Grid => Layout::List,
+        };
+        self.store.set_tab_layout(self.tabs.chosen, next);
+        self.fit(cx);
+        self.load_thumbnails(cx);
+        self.sync_animations(cx);
         cx.notify();
     }
 

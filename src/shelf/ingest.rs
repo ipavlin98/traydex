@@ -12,6 +12,7 @@ impl Shelf {
         self.reveal_tab();
         self.navigate(Screen::Shelf, cx);
         self.items_changed(cx);
+        self.fit(cx);
     }
 
     pub(super) fn received(&mut self, count: usize, cx: &mut Context<Self>) {
