@@ -670,6 +670,10 @@ impl Shelf {
 
     pub fn hide(&mut self, reason: &str, cx: &mut Context<Self>) {
         log::debug!("Hiding the window: {reason}");
+        let window = self.window;
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| cx.stop_active_drag(window));
+        });
         self.notices.update(cx, |notices, cx| notices.clear(cx));
         let animated = self.fades();
         if animated {

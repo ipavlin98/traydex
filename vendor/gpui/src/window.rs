@@ -6131,7 +6131,12 @@ impl Window {
         self.rendered_frame.mouse_listeners = mouse_listeners;
 
         if cx.has_active_drag() {
-            if event.is::<MouseMoveEvent>() {
+            if let Some(moved) = event.downcast_ref::<MouseMoveEvent>() {
+                // The button can be released while the window is hidden, and then no mouse up
+                // event arrives.
+                if moved.pressed_button.is_none() {
+                    cx.stop_active_drag(self);
+                }
                 // If this was a mouse move event, redraw the window so that the
                 // active drag can follow the mouse cursor.
                 self.refresh();
