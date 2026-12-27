@@ -22,6 +22,7 @@ const TRIGGER_PADDING: f32 = MENU_PADDING + OPTION_PADDING;
 const OPTION_TEXT: f32 = text::SMALL;
 const MENU_OFFSET: f32 = size::CONTROL + space::XS;
 const SHORTCUT_HEIGHT: f32 = 26.;
+const RECORDING_MIN_WIDTH: f32 = 128.;
 const OPTION: &str = "dropdown-option";
 
 struct Picker<T: 'static> {
@@ -402,6 +403,7 @@ impl Shelf {
         let field = div()
             .id(("shortcut", command as usize))
             .marked(format!("shortcut:{command:?}"))
+            .relative()
             .h(rem(SHORTCUT_HEIGHT))
             .px(rem(space::X2S))
             .flex()
@@ -414,15 +416,31 @@ impl Shelf {
         let field = if recording {
             let held = self.recorder().held().labels();
             field
+                .min_w(rem(RECORDING_MIN_WIDTH))
                 .border_color(t.accent)
-                .when(!held.is_empty(), |d| d.child(kbd(t, &held)))
+                .tooltip(hint(t, tr().shortcut_prompt))
+                .justify_end()
                 .child(
                     div()
-                        .px(rem(space::XS))
-                        .text_size(rem(text::SMALL))
-                        .text_color(t.muted)
-                        .child(tr().shortcut_prompt),
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .child(kbd(t, &keys).h_0().invisible())
+                        .when(!held.is_empty(), |d| d.child(kbd(t, &held))),
                 )
+                .when(held.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .px(rem(space::X2S))
+                            .flex()
+                            .items_center()
+                            .text_size(rem(text::SMALL))
+                            .text_color(t.muted)
+                            .child(div().flex_1().min_w_0().text_center().truncate().child(tr().shortcut_prompt)),
+                    )
+                })
                 .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.stop_recording(cx)))
         } else {
             field
