@@ -1,7 +1,7 @@
 use super::motion::chevron;
 use super::slider::Slider;
 use super::widgets::{
-    Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
+    Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
 };
 use crate::actions::{Action, Destination, OutputKind, TileId};
@@ -457,7 +457,7 @@ impl Shelf {
             .gap(rem(space::XS))
             .when(!recording && changed, |d| {
                 d.child(
-                    icon_button(t, ("shortcut-reset", command as usize), "reset", tr().shortcut_reset, false)
+                    reset_button(t, ("shortcut-reset", command as usize), tr().shortcut_reset)
                         .marked(format!("shortcut-reset:{command:?}"))
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.reset_shortcut(command, cx))),
                 )
@@ -509,7 +509,7 @@ impl Shelf {
                 .gap(rem(space::XS))
                 .when(changed, |d| {
                     d.child(
-                        icon_button(t, ("restore", preference as usize), "reset", tr().shortcut_reset, false)
+                        reset_button(t, ("restore", preference as usize), tr().shortcut_reset)
                             .marked(format!("restore:{preference:?}"))
                             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.restore_setting(preference, cx))),
                     )

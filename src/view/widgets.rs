@@ -630,8 +630,8 @@ mod controls;
 mod item_hint;
 
 pub(super) use controls::{
-    Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, heading, heading_width,
-    icon_button, page, picked, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
+    Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, glyph_button, heading,
+    heading_width, icon_button, page, picked, reset_button, row_button, segment_base, segments, text_button, unmatched, zoned_row_button,
 };
 
 pub(super) use item_hint::ItemHint;

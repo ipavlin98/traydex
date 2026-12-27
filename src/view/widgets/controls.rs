@@ -8,6 +8,7 @@ const BUTTON_PADDING: f32 = space::L;
 const BUTTON_TEXT: f32 = text::SMALL;
 const SAFE_ZONE: &str = "safe-zone";
 const SEGMENT: &str = "segment";
+const GLYPH_BUTTON: &str = "glyph-button";
 const HEADING_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
 
 #[derive(Clone, Copy)]
@@ -35,6 +36,20 @@ pub(in crate::view) fn bare_button(
     hover: Rgba,
 ) -> Stateful<Div> {
     button_face(t, id, glyph, active, hover, Lit::Own).cursor_pointer().tooltip(hint(t, tip))
+}
+
+pub(in crate::view) fn glyph_button(
+    t: Theme,
+    id: impl Into<ElementId>,
+    name: &'static str,
+    tip: impl Into<Tip>,
+) -> Stateful<Div> {
+    let glyph = icon(name, t.muted, glyph::M).group_hover(GLYPH_BUTTON, move |s| s.text_color(t.text));
+    button_shell(id, glyph).group(GLYPH_BUTTON).cursor_pointer().tooltip(hint(t, tip))
+}
+
+pub(in crate::view) fn reset_button(t: Theme, id: impl Into<ElementId>, tip: impl Into<Tip>) -> Stateful<Div> {
+    glyph_button(t, id, "reset", tip)
 }
 
 fn button_shell(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {

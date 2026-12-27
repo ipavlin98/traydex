@@ -1,9 +1,8 @@
-use super::widgets::{disabled_button, inset, switch};
+use super::widgets::{disabled_button, glyph_button, inset, reset_button, switch};
 use super::*;
 use crate::store::{Expiry, Sort};
 
 const ROW: f32 = size::CONTROL;
-const GLYPH_BUTTON: &str = "glyph-button";
 
 type Step = fn(&mut Shelf, Filter, bool, &mut Context<Shelf>);
 type Reset = fn(&mut Shelf, Filter, &mut Context<Shelf>);
@@ -34,20 +33,6 @@ fn expiry_label(expiry: Expiry) -> &'static str {
         Expiry::Week => tr().expiry_week,
         Expiry::Month => tr().expiry_month,
     }
-}
-
-fn glyph_button(t: Theme, id: SharedString, name: &'static str, tip: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .group(GLYPH_BUTTON)
-        .size(rem(size::BUTTON))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .tooltip(hint(t, tip))
-        .child(icon(name, t.muted, glyph::M).group_hover(GLYPH_BUTTON, move |s| s.text_color(t.text)))
 }
 
 fn row(label: &'static str) -> Div {
@@ -141,7 +126,7 @@ impl Shelf {
         };
         let restore = reset.map(|reset| {
             let id = SharedString::from(format!("{id}-reset"));
-            icon_button(t, id.clone(), "reset", tr().shortcut_reset, false)
+            reset_button(t, id.clone(), tr().shortcut_reset)
                 .marked(id)
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, filter, cx)))
         });

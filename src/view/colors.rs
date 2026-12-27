@@ -1,4 +1,4 @@
-use super::widgets::{Finder, Marked, hint, icon, icon_button, setting};
+use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
 use crate::design::{glyph, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
 use crate::shelf::{Paint, Picking, SafeListener, Shelf};
@@ -134,7 +134,7 @@ impl Shelf {
             .marked(format!("{name}-colors"))
             .when(chosen.is_some(), |d| {
                 d.child(
-                    icon_button(t, SharedString::from(format!("{name}-reset")), "reset", tr().shortcut_reset, false)
+                    reset_button(t, SharedString::from(format!("{name}-reset")), tr().shortcut_reset)
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
                 )
             })
@@ -155,7 +155,7 @@ impl Shelf {
             .marked("text-colors")
             .when(custom, |d| {
                 d.child(
-                    icon_button(t, "text-auto", "reset", tr().text_auto, false)
+                    reset_button(t, "text-auto", tr().text_auto)
                         .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_paint(Paint::Text, None, cx))),
                 )
             })
