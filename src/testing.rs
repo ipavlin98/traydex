@@ -107,6 +107,7 @@ pub fn item(kind: Kind, title: &str, path: PathBuf, text: Option<&str>) -> Item 
         pinned: false,
         updated: None,
         attached: false,
+        kept_since: crate::store::now_secs(),
         ephemeral: false,
     }
 }

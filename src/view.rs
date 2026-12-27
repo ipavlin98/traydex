@@ -13,6 +13,7 @@ mod settings;
 mod share;
 mod status;
 mod tab_line;
+mod tab_menu;
 mod tiles;
 mod title;
 mod widgets;

@@ -1,4 +1,4 @@
-use super::{Filter, Item, ItemId, Layout, Store, Unsaved, mention, squash};
+use super::{Expiry, Filter, Item, ItemId, Layout, Sort, Store, Unsaved, mention, now_secs, squash};
 use crate::i18n::{fill, tr};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -37,6 +37,10 @@ pub struct Workspace {
     pinned_tab: Option<Filter>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     layouts: BTreeMap<Filter, Layout>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) sorts: BTreeMap<Filter, Sort>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) expiries: BTreeMap<Filter, Expiry>,
 }
 
 impl Workspace {
@@ -68,7 +72,7 @@ impl Workspaces {
         self.list.iter().find(|space| space.id == id)
     }
 
-    fn active_mut(&mut self) -> Option<&mut Workspace> {
+    pub(super) fn active_mut(&mut self) -> Option<&mut Workspace> {
         self.list.iter_mut().find(|space| space.id == self.active)
     }
 
@@ -154,12 +158,16 @@ impl Store {
         true
     }
 
+    pub(super) fn active_workspace(&self) -> Option<&Workspace> {
+        self.workspaces.find(self.workspace())
+    }
+
     pub fn pinned_tab(&self) -> Option<Filter> {
-        self.workspaces.find(self.workspace())?.pinned_tab
+        self.active_workspace()?.pinned_tab
     }
 
     pub fn tab_layout(&self, tab: Filter) -> Layout {
-        let chosen = self.workspaces.find(self.workspace()).and_then(|space| space.layouts.get(&tab));
+        let chosen = self.active_workspace().and_then(|space| space.layouts.get(&tab));
         chosen.copied().unwrap_or(self.settings.layout)
     }
 
@@ -170,9 +178,11 @@ impl Store {
         }
     }
 
-    pub(super) fn reset_tab_layouts(&mut self) {
+    pub(super) fn reset_tabs(&mut self) {
         for space in &mut self.workspaces.list {
             space.layouts.clear();
+            space.sorts.clear();
+            space.expiries.clear();
         }
     }
 
@@ -208,8 +218,9 @@ impl Store {
         }
         let id = WorkspaceId(self.workspaces.last.0.checked_add(1)?);
         self.workspaces.last = id;
-        let layouts = self.workspaces.find(WorkspaceId::MAIN).map(|main| main.layouts.clone()).unwrap_or_default();
-        self.workspaces.list.push(Workspace { id, name, layouts, pinned_tab: None });
+        let main = self.workspaces.find(WorkspaceId::MAIN);
+        let (layouts, sorts) = main.map(|main| (main.layouts.clone(), main.sorts.clone())).unwrap_or_default();
+        self.workspaces.list.push(Workspace { id, name, layouts, sorts, ..Workspace::default() });
         self.touch(Unsaved::Now);
         Some(id)
     }
@@ -319,7 +330,13 @@ impl Store {
                 let fresh = ItemId::new();
                 aliases.insert(item.id.clone(), fresh.clone());
                 keep_source.insert(item.id.clone());
-                cloned.push(Item { id: fresh, workspace: target, pinned: direct && item.pinned, ..item.clone() });
+                cloned.push(Item {
+                    id: fresh,
+                    workspace: target,
+                    pinned: direct && item.pinned,
+                    kept_since: now_secs(),
+                    ..item.clone()
+                });
             }
         }
         self.items.retain(|item| !dropped.contains(&item.id));
@@ -331,6 +348,7 @@ impl Store {
         }
         for item in &mut moved {
             item.workspace = target;
+            item.kept_since = now_secs();
             if !aliases.is_empty() && item.editable() {
                 self.rewrite_mentions(item, &aliases);
             }

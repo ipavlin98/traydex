@@ -27,6 +27,9 @@ impl Store {
             keys.extend(items.iter().filter(|item| matches(item)).map(|item| item.id.clone()));
             if !keys.is_empty() {
                 items.sort_by_key(|item| !matches(item));
+                for item in items.iter_mut().take(keys.len()) {
+                    item.kept_since = now_secs();
+                }
                 self.touch(Unsaved::Now);
             }
         }
@@ -57,7 +60,7 @@ impl Store {
             }
             if let Some(at) = self.items.iter().position(|item| item.workspace == workspace && item.path == path) {
                 if origin == Origin::Shelf && self.items.get(at).is_some_and(|item| item.attached) {
-                    let item = Item { attached: false, ..self.items.remove(at) };
+                    let item = Item { attached: false, kept_since: now_secs(), ..self.items.remove(at) };
                     self.items.insert(front + count, item);
                     count += 1;
                 }
@@ -156,6 +159,7 @@ impl Store {
                 bump = Some((item.workspace, item.pinned));
             }
             item.text = Some(text.to_owned());
+            item.kept_since = now_secs();
         }
         if let Some((workspace, pinned)) = bump {
             let target = self.front(workspace, pinned);
@@ -207,6 +211,7 @@ impl Store {
         for item in &mut moved {
             item.pinned = pinned;
             item.attached = false;
+            item.kept_since = now_secs();
         }
         let at = self.front(workspace, pinned);
         self.items.splice(at..at, moved);
@@ -321,6 +326,7 @@ impl Store {
             let start = self.front(item.workspace, item.pinned);
             let end = self.group_end(item.workspace, item.pinned);
             let at = (start + slot).min(end);
+            item.kept_since = now_secs();
             restored.insert(item.id.clone());
             self.items.insert(at, item);
         }

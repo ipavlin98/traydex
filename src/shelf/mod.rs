@@ -184,7 +184,12 @@ impl Shelf {
                 } else {
                     shelf.stop_recording(cx);
                     shelf.close_workspaces(cx);
-                    shelf.guarded(cx, |shelf, cx| shelf.dismiss(false, cx));
+                    shelf.guarded(cx, |shelf, cx| {
+                        shelf.dismiss(false, cx);
+                        if !shelf.desktop.buttons_down() && !shelf.desktop.exporting() {
+                            shelf.sweep_expired(cx);
+                        }
+                    });
                 }
             }),
             cx.on_focus_lost(window, |shelf, window, cx| {

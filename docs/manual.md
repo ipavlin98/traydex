@@ -215,6 +215,16 @@ while keeping pins and note links.
   workspace, starting Traydex, or hiding and showing the window (unless a search is active). Only one tab per workspace
   can be chosen, turning the switch on for another tab moves the choice, and the tabs keep their places. New cards
   still open *All*. *Reset all settings* keeps the choice.
+- The same menu has *Sort cards* (*New*, *Name*, *Size*) and, on every tab except *Notes*, *Remove after* (*Never*, *Day*,
+  *Week*, *Month*). The arrows or the wheel change the value. Both belong to the tab in this workspace; new workspaces
+  copy the sorting from *Main*, and *Reset all settings* clears both. Search results use the sorting of the tab the
+  search started from. Pinned cards stay first; folders and missing files come last by size.
+- *Remove after* takes off cards kept longer than the term. A card on *All* and on its own tab follows the shorter term.
+  Pinned cards, notes and cards mentioned in notes always stay. The term starts over when a card is added again, edited,
+  unpinned, brought back or moved to another workspace; cards from versions before this setting count from the update.
+  Cards leave when the menu closes, the window is shown or loses focus, or the workspace is opened, never while the menu
+  is open; the menu shows how many are due. Removal works like the ordinary one: files stored only in Traydex go to the
+  Recycle Bin, and `Ctrl+Z` returns the cards. With *Delete to the Recycle Bin* off such files are kept.
 - Traydex remembers the current workspace on restart. Appearance, keyboard shortcuts, installed plugins, tools
   and the default tile input and output settings are shared. Uninstalling a plugin removes its tiles everywhere.
 

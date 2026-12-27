@@ -1,4 +1,4 @@
-use super::{Item, Store, Unsaved};
+use super::{Item, Store, Unsaved, now_secs};
 use std::path::PathBuf;
 
 const REMEMBERED: usize = 100;
@@ -33,6 +33,7 @@ impl Store {
             }
             item.managed = self.storage.owned(&item.path);
             item.attached = false;
+            item.kept_since = now_secs();
             let at = self.front(item.workspace, item.pinned);
             self.items.insert(at, item);
             count += 1;

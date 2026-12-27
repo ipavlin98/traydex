@@ -1,4 +1,3 @@
-use super::widgets::switch;
 use super::*;
 use crate::design::Raster;
 use crate::shelf::Rows;
@@ -97,7 +96,7 @@ impl Shelf {
             )))
     }
 
-    pub(super) fn tabs(&self, t: Theme, selection: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn tabs(&self, t: Theme, selection: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let active = self.shown_tabs().position(|(_, filter)| filter == self.filter());
         strip_base()
             .marked("tabs")
@@ -148,43 +147,13 @@ impl Shelf {
                                         )
                                         .when(!open, |d| d.tooltip(hint(t, Tip::muted(tr().tab_menu))))
                                     })
-                                    .when(open, |d| d.child(self.tab_menu(t, filter, cx)))
+                                    .when(open, |d| d.child(self.tab_menu(t, filter, window, cx)))
                             })),
                     )
                     .children(self.lane_covers(t, Lane::Tabs, cx)),
             )
             .child(if selection { self.selection_bar(t, false, cx) } else { self.shelf_buttons(t, cx) })
             .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.animation_effects()))
-    }
-
-    fn tab_menu(&self, t: Theme, filter: Filter, cx: &mut Context<Self>) -> Div {
-        let pinned = self.store().pinned_tab() == Some(filter);
-        let menu = div()
-            .id("tab-menu")
-            .marked("tab-menu")
-            .h(rem(size::CONTROL + space::M))
-            .px(rem(space::XL))
-            .flex()
-            .items_center()
-            .gap(rem(space::X3L))
-            .rounded(rem(radius::LARGE))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
-            .whitespace_nowrap()
-            .text_size(rem(text::SMALL))
-            .text_color(t.text)
-            .occlude()
-            .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
-            .child(tr().tab_first)
-            .child(
-                switch(t, "tab-first", pinned)
-                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_tab_pin(filter, cx))),
-            );
-        div().absolute().top_full().left_0().mt(rem(space::M)).child(
-            deferred(anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(menu))
-                .with_priority(1),
-        )
     }
 
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -358,7 +327,7 @@ impl Shelf {
             .flex_col()
             .child(self.drop_area(t, true, drop_hover, cx).mt_0().mb(rem(LIST_PADDING)))
             .when(launcher, |d| d.child(self.tile_strip(t, window, cx).mb(rem(LIST_PADDING))))
-            .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, cx) })
+            .child(if stacked { strip(t).child(self.selection_bar(t, true, cx)) } else { self.tabs(t, inline, window, cx) })
             .child(self.scroll_area(t, Page::Shelf, "items", list))
             .when(count > 0, |d| d.child(self.drag_all(t, count, cx)))
             .child(tiles::probe(move |bounds| regions.set_shelf_area(bounds)))

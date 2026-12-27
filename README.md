@@ -84,7 +84,8 @@ one, or hover over a row to rename or delete it. While dragging files, text or c
 name to open the list, hold over a workspace to switch to it, and move back onto the shelf or an action tile to close
 the list and drop or move cards there. Each workspace has its own cards, notes, watched folders and action tiles. New workspaces start
 with a copy of the active tiles and tab views in *Main*. You can then change them independently. Right-click a tab and
-turn on *Open first* to choose the tab a workspace opens with.
+turn on *Open first* to choose the tab a workspace opens with, sort its cards by date, name or size, or have old cards
+removed after a day, week or month.
 
 ### Actions on drop
 

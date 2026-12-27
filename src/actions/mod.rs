@@ -191,7 +191,7 @@ fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn natural(a: &str, b: &str) -> Order {
+pub(crate) fn natural(a: &str, b: &str) -> Order {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
         let (x, y) = match (a.peek(), b.peek()) {

@@ -1,9 +1,12 @@
 use super::settings::{Popup, Trigger};
 use super::{Page, Shelf};
+use crate::actions::natural;
+use crate::i18n::{fill, tr};
 use crate::input::TextInput;
 use crate::search::Query;
-use crate::store::{Filter, Item, ItemId, Layout};
+use crate::store::{Filter, Item, ItemId, Layout, Sort};
 use gpui::*;
+use std::cmp::Reverse;
 
 pub(super) struct PageSearch {
     input: Entity<TextInput>,
@@ -76,6 +79,33 @@ impl Shelf {
         }
         self.menu.popup = Some(Popup::Tab(filter));
         cx.notify();
+    }
+
+    pub fn step_tab_sort(&mut self, filter: Filter, next: bool, cx: &mut Context<Self>) {
+        self.store.set_tab_sort(filter, self.store.tab_sort(filter).step(next));
+        self.load_thumbnails(cx);
+        self.sync_animations(cx);
+        cx.notify();
+    }
+
+    pub fn step_tab_expiry(&mut self, filter: Filter, next: bool, cx: &mut Context<Self>) {
+        if let Some(expiry) = self.store.tab_expiry(filter).step(next) {
+            self.store.set_tab_expiry(filter, expiry);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn sweep_expired(&mut self, cx: &mut Context<Self>) {
+        if self.page() != Page::Shelf || self.menu.tab().is_some() || self.confirming.is_some() {
+            return;
+        }
+        let expired = self.store.expired();
+        if expired.is_empty() {
+            return;
+        }
+        log::info!("Removing {} expired card(s)", expired.len());
+        self.drop_items(&expired, cx);
+        self.show_toast(fill(tr().expired_removed, expired.len()), cx);
     }
 
     pub(super) fn return_to_pinned_tab(&mut self, cx: &mut Context<Self>) {
@@ -223,7 +253,18 @@ impl Shelf {
     }
 
     pub fn visible_items(&self) -> Vec<&Item> {
-        self.store.items().iter().filter(|i| self.visible(i)).collect()
+        let mut items: Vec<&Item> = self.store.items().iter().filter(|i| self.visible(i)).collect();
+        match self.store.tab_sort(self.tabs.chosen) {
+            Sort::New => {}
+            Sort::Name => {
+                items.sort_by(|a, b| b.pinned.cmp(&a.pinned).then_with(|| natural(&a.title, &b.title)));
+            }
+            Sort::Size => {
+                let bytes = |item: &Item| self.catalog.meta(&item.id).and_then(|meta| meta.bytes);
+                items.sort_by_key(|item| (!item.pinned, Reverse(bytes(item))));
+            }
+        }
+        items
     }
 
     pub(super) fn visible_ids(&self) -> Vec<ItemId> {

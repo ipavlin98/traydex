@@ -1200,3 +1200,30 @@ fn watched_folder_listing_skips_hidden_and_unfinished_files() {
     names.sort();
     assert_eq!(names, ["Папка", "отчёт.pdf"]);
 }
+
+#[test]
+fn expiry_spares_pinned_cards_notes_their_attachments_and_files_that_would_be_lost() {
+    let sandbox = Sandbox::new();
+    let mut store = sandbox.store();
+    let paths = ["старый.txt", "закреплён.txt", "в заметке.txt"].map(|name| sandbox.file(name, "x"));
+    store.add_paths(paths.to_vec());
+    let id = |store: &Store, title: &str| store.items.iter().find(|i| i.title == title).expect("card").id.clone();
+    let (old, pinned, cited) = (id(&store, "старый.txt"), id(&store, "закреплён.txt"), id(&store, "в заметке.txt"));
+    store.set_pinned(&HashSet::from([pinned.clone()]), true);
+    let note = store.add_note();
+    store.edit_text(&note, &mention::token(&cited, "в заметке.txt"));
+    let owned = store.storage.allocate("скриншот.png").expect("slot");
+    fs::write(&owned, "x").expect("image");
+    store.add_image(store.workspace(), owned, "скриншот.png".into(), Origin::Shelf);
+    let image = id(&store, "скриншот.png");
+    for key in [&old, &pinned, &cited, &note, &image] {
+        store.age(key, 8 * 86_400);
+    }
+    assert!(store.expired().is_empty(), "off by default");
+    store.set_tab_expiry(Filter::Files, Expiry::Week);
+    assert_eq!(store.expired(), HashSet::from([old.clone()]));
+    store.set_tab_expiry(Filter::Images, Expiry::Week);
+    assert_eq!(store.expired(), HashSet::from([old.clone(), image]));
+    store.settings.recycle = false;
+    assert_eq!(store.expired(), HashSet::from([old]), "the only copy stays when it can't go to the Recycle Bin");
+}
