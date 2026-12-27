@@ -181,7 +181,7 @@ impl Shelf {
             .child(face.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_picker(paint, cx))))
             .when_some(picking, |d, picking| {
                 d.child(
-                    div().absolute().top(rem(SWATCH + space::XS)).right_0().child(
+                    div().absolute().top(rem(SWATCH + space::S)).right_0().child(
                         deferred(
                             anchored()
                                 .anchor(gpui::Anchor::TopRight)
