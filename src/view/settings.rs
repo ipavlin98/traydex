@@ -398,6 +398,7 @@ impl Shelf {
         }
         let recording = self.recorder().command() == Some(command);
         let on = self.store().settings().hotkey_on(command);
+        let changed = !on || self.store().settings().shortcuts.customized(command);
         let field = div()
             .id(("shortcut", command as usize))
             .marked(format!("shortcut:{command:?}"))
@@ -435,9 +436,10 @@ impl Shelf {
             .flex_shrink_0()
             .items_center()
             .gap(rem(space::XS))
-            .when(!recording && self.store().settings().shortcuts.customized(command), |d| {
+            .when(!recording && changed, |d| {
                 d.child(
                     icon_button(t, ("shortcut-reset", command as usize), "reset", tr().shortcut_reset, false)
+                        .marked(format!("shortcut-reset:{command:?}"))
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.reset_shortcut(command, cx))),
                 )
             })

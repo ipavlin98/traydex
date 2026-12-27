@@ -353,7 +353,13 @@ impl Shelf {
 
     pub fn reset_shortcut(&mut self, command: Command, cx: &mut Context<Self>) {
         self.stop_recording(cx);
-        self.assign(command, command.default_shortcut(), cx);
+        let off = !self.store.settings().hotkey_on(command);
+        if off {
+            self.store.settings_mut().switch_hotkey(command);
+        }
+        if !self.assign(command, command.default_shortcut(), cx) && off {
+            self.store.settings_mut().switch_hotkey(command);
+        }
     }
 
     fn bind(&self, command: Command, shortcut: Shortcut) -> bool {
@@ -372,13 +378,15 @@ impl Shelf {
         cx.notify();
     }
 
-    fn assign(&mut self, command: Command, shortcut: Shortcut, cx: &mut Context<Self>) {
+    fn assign(&mut self, command: Command, shortcut: Shortcut, cx: &mut Context<Self>) -> bool {
         if command.scope() == Scope::System && !self.bind(command, shortcut) {
-            return self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
+            self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
+            return false;
         }
         log::info!("{command:?} is now {}", shortcut.text());
         self.store.settings_mut().shortcuts.set(command, shortcut);
         cx.notify();
+        true
     }
 
     fn translate(&mut self, cx: &mut Context<Self>) {
