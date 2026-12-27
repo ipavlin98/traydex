@@ -245,3 +245,30 @@ fn grade_is_set_by_the_weakest_word() {
     assert_eq!(query.grade(ocr.0, ocr.1, Grade::Fragment), Some(Grade::Fragment));
     assert_eq!(query.grade("Тема", "Светлая", Grade::Fragment), None);
 }
+
+fn marked(query: &str, text: &str) -> Option<(String, Vec<String>)> {
+    let excerpt = Query::parse(query).expect("query").excerpt(text, Grade::Fragment)?;
+    let hits = excerpt.hits.iter().map(|hit| excerpt.text[hit.clone()].to_owned()).collect();
+    Some((excerpt.text, hits))
+}
+
+#[test]
+fn an_excerpt_marks_every_match_and_keeps_the_start_when_the_first_one_is_near() {
+    let (text, hits) = marked("ещё", "  Ещё раз, и еще раз").expect("excerpt");
+    assert_eq!(text, "Ещё раз, и еще раз");
+    assert_eq!(hits, ["Ещё", "еще"]);
+    assert!(marked("нет", "Ещё раз").is_none());
+}
+
+#[test]
+fn an_excerpt_starts_next_to_a_match_far_down_the_text() {
+    let long = format!("{}перед словом иголка и дальше", "сено ".repeat(200));
+    let (text, hits) = marked("иголка", &long).expect("excerpt");
+    assert!(text.starts_with('…') && text.ends_with("иголка и дальше"));
+    assert!(text.chars().count() < 60);
+    assert_eq!(hits, ["иголка"]);
+    let (text, hits) = marked("иголка", &format!("{}иголка", "\n".repeat(30))).expect("trimmed");
+    assert_eq!((text.as_str(), hits.len()), ("иголка", 1));
+    let (text, _) = marked("иголка", &format!("a{}иголка", "\n".repeat(30))).expect("many lines");
+    assert_eq!(text, "…иголка");
+}

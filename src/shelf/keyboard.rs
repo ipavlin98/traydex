@@ -45,7 +45,11 @@ impl Shelf {
     }
 
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.menu.close() || self.confirming.take().is_some() {
+        if self.menu.close() {
+            self.sweep_expired(cx);
+            return cx.notify();
+        }
+        if self.confirming.take().is_some() {
             return cx.notify();
         }
         match self.page() {

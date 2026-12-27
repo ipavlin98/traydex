@@ -456,16 +456,30 @@ impl Shelf {
         let before = self.title_of(&key);
         let text = area.read(cx).text();
         self.store.edit_text(&key, &text);
-        let after = self.title_of(&key);
-        if after != before
-            && let Some(note) = self.note()
-        {
-            note.title.update(cx, |title, cx| title.set_placeholder(placeholder(after), cx));
+        if self.title_of(&key) != before {
+            self.refresh_note_title(&key, cx);
         }
         self.note_edited(key, cx);
         self.refresh_mentions(cx);
         self.update_note_find(false, false, cx);
         self.schedule_spellcheck(SPELL_DELAY, cx);
+    }
+
+    fn refresh_note_title(&self, key: &ItemId, cx: &mut Context<Self>) {
+        if let Some(note) = self.note() {
+            let title = placeholder(self.title_of(key));
+            note.title.update(cx, |input, cx| input.set_placeholder(title, cx));
+        }
+    }
+
+    pub(super) fn reload_note(&self, key: &ItemId, text: &str, cx: &mut Context<Self>) {
+        if self.previewed().as_ref() != Some(key) {
+            return;
+        }
+        self.refresh_note_title(key, cx);
+        if let Some(area) = self.note_area() {
+            area.update(cx, |area, cx| area.reload(text, cx));
+        }
     }
 
     pub(super) fn check_note_spelling(&mut self, cx: &mut Context<Self>) {

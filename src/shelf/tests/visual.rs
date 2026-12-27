@@ -697,6 +697,8 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.inside("first-note", "items", true);
                 check.in_window("tab-menu", true);
                 check.inside("switch:tab-first", "tab-menu", true);
+                check.inside("tab-sort-previous", "tab-menu", true);
+                check.inside("tab-sort-next", "tab-menu", true);
                 check.apart(&["items", "status-bar"]);
             } else {
                 check.in_window("drag-all", true);

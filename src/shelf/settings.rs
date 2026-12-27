@@ -310,6 +310,7 @@ impl Shelf {
             Popup::Tab(tab) => Trigger::Tab(*tab),
         });
         if self.menu.close() {
+            self.sweep_expired(cx);
             cx.notify();
         }
     }

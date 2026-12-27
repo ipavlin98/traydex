@@ -273,6 +273,7 @@ fn qr_item(text: &str, path: PathBuf) -> Item {
         pinned: false,
         updated: None,
         attached: false,
+        kept_since: store::now_secs(),
         ephemeral: false,
     }
 }

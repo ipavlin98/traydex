@@ -1,5 +1,7 @@
+mod excerpt;
 mod index;
 
+pub use excerpt::Excerpt;
 pub use index::{Index, Indexed};
 
 use std::ops::Range;
@@ -164,7 +166,7 @@ impl Query {
     }
 
     pub fn find(&self, title: &str, content: Option<&str>, loosest: Grade) -> Option<Vec<Range<usize>>> {
-        let (offsets, hay): (Vec<usize>, Vec<char>) = title.char_indices().map(|(i, c)| (i, fold(c))).unzip();
+        let (offsets, hay) = located(title);
         let starts = word_starts(title);
         let mut ranges = Vec::new();
         for variants in &self.terms {
@@ -174,16 +176,24 @@ impl Query {
                 .find_map(|grade| term(variants, &hay, &starts, content, grade))?;
             ranges.extend(hits);
         }
-        ranges.sort_by_key(|r| r.start);
-        let mut merged: Vec<Range<usize>> = Vec::new();
-        for range in ranges {
-            match merged.last_mut() {
-                Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-                _ => merged.push(range),
-            }
-        }
-        let byte = |index: usize| offsets.get(index).copied().unwrap_or(title.len());
-        Some(merged.into_iter().map(|r| byte(r.start)..byte(r.end)).collect())
+        Some(merged(ranges, &offsets, title.len()))
+    }
+
+    fn matches(&self, text: &str, loosest: Grade) -> Vec<Range<usize>> {
+        let (offsets, hay) = located(text);
+        let starts = word_starts(text);
+        let ranges = self
+            .terms
+            .iter()
+            .filter_map(|variants| {
+                [Grade::Word, Grade::Fragment]
+                    .into_iter()
+                    .take_while(|grade| *grade <= loosest)
+                    .find_map(|grade| term(variants, &hay, &starts, None, grade))
+            })
+            .flatten()
+            .collect();
+        merged(ranges, &offsets, text.len())
     }
 
     pub fn locate(&self, title: &str, detail: &str, loosest: Grade) -> Option<Located> {
@@ -198,6 +208,23 @@ impl Query {
             .take_while(|grade| *grade <= loosest)
             .find(|grade| self.locate(title, detail, *grade).is_some())
     }
+}
+
+fn located(text: &str) -> (Vec<usize>, Vec<char>) {
+    text.char_indices().map(|(at, c)| (at, fold(c))).unzip()
+}
+
+fn merged(mut ranges: Vec<Range<usize>>, offsets: &[usize], end: usize) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|range| range.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    let byte = |index: usize| offsets.get(index).copied().unwrap_or(end);
+    merged.into_iter().map(|range| byte(range.start)..byte(range.end)).collect()
 }
 
 fn term(

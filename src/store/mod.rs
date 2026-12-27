@@ -7,19 +7,21 @@ mod recycled;
 mod settings;
 mod snapshot;
 mod storage;
+mod tabs;
 mod watched;
 mod workspaces;
 
 pub use files::{is_archive, is_image, restore_note, save_virtual, set_aside, vacant};
 pub use filter::Filter;
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
-pub use items::Origin;
+pub use items::{Origin, SavedText};
 pub use settings::{
     Brand, Corner, DEFAULT_SIZE, Lock, MIN_SIZE, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput,
     TileOutput,
 };
 pub use snapshot::Snapshot;
 pub use storage::{Scratch, Storage, id};
+pub use tabs::{Expiry, Sort};
 pub use watched::{Watched, list_folder};
 pub use workspaces::{Workspace, WorkspaceId, WorkspaceRemoval};
 
@@ -91,6 +93,7 @@ pub struct Item {
     pub updated: Option<u64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) attached: bool,
+    pub(crate) kept_since: u64,
     #[serde(skip)]
     pub(crate) ephemeral: bool,
 }
@@ -113,11 +116,26 @@ struct StoredItem {
     updated: Option<u64>,
     #[serde(default)]
     attached: bool,
+    #[serde(default = "now_secs")]
+    kept_since: u64,
 }
 
 impl From<StoredItem> for Item {
     fn from(stored: StoredItem) -> Self {
-        let StoredItem { id, workspace, kind, title, path, text, managed, named, pinned, updated, attached } = stored;
+        let StoredItem {
+            id,
+            workspace,
+            kind,
+            title,
+            path,
+            text,
+            managed,
+            named,
+            pinned,
+            updated,
+            attached,
+            kept_since,
+        } = stored;
         let mut item = Item {
             id,
             workspace,
@@ -130,6 +148,7 @@ impl From<StoredItem> for Item {
             pinned,
             updated,
             attached,
+            kept_since,
             ephemeral: false,
         };
         if item.editable() {
@@ -150,6 +169,7 @@ pub struct Meta {
     pub exists: bool,
     pub detail: String,
     pub location: Option<Location>,
+    pub bytes: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -223,6 +243,7 @@ impl Item {
             pinned: false,
             updated: None,
             attached: false,
+            kept_since: now_secs(),
             ephemeral: false,
         }
     }
@@ -316,7 +337,8 @@ impl Item {
     }
 
     pub fn describe(&self) -> Meta {
-        let text = |detail| Meta { exists: true, detail, location: None };
+        let bytes = self.text.as_ref().map(|text| text.len() as u64);
+        let text = |detail| Meta { exists: true, detail, location: None, bytes };
         match self.kind {
             Kind::Text => {
                 let count = self.shown_text().map_or(0, |shown| shown.chars().count());
@@ -324,7 +346,9 @@ impl Item {
             }
             Kind::Note => text(self.note_subtitle()),
             Kind::Link => text(fill(tr().link_detail, host(self.text.as_deref().unwrap_or_default()))),
-            Kind::Folder => Meta { exists: self.path.is_dir(), detail: tr().folder.into(), location: self.location() },
+            Kind::Folder => {
+                Meta { exists: self.path.is_dir(), detail: tr().folder.into(), location: self.location(), bytes: None }
+            }
             Kind::File | Kind::Image => match fs::metadata(&self.path) {
                 Ok(metadata) => {
                     let label = self
@@ -336,9 +360,10 @@ impl Item {
                         exists: true,
                         detail: format!("{label} · {}", human_size(metadata.len())),
                         location: self.location(),
+                        bytes: Some(metadata.len()),
                     }
                 }
-                Err(_) => Meta { exists: false, detail: String::new(), location: None },
+                Err(_) => Meta { exists: false, detail: String::new(), location: None, bytes: None },
             },
         }
     }
@@ -644,7 +669,7 @@ impl Store {
 
     pub fn reset_settings(&mut self) {
         *self.settings_mut() = Settings::default();
-        self.reset_tab_layouts();
+        self.reset_tabs();
     }
 
     fn touch(&mut self, unsaved: Unsaved) {

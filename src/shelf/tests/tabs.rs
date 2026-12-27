@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::WorkspaceId;
+use crate::store::{Expiry, Sort, WorkspaceId};
 
 fn right_click(h: &mut Harness, mark: &str) {
     let at = h.center(mark);
@@ -82,4 +82,52 @@ fn each_tab_keeps_its_own_view_and_new_workspaces_copy_it_from_main(cx: &mut Tes
     assert_eq!(layouts(&h), [false, true], "copied from the main workspace, not from the open one");
     switch(&mut h, work);
     assert_eq!(layouts(&h), [true, true]);
+}
+
+#[gpui::test]
+fn sorting_a_tab_reorders_only_its_cards_and_keeps_pinned_ones_first(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["файл 10", "файл 2 и длинный хвост", "ящик"]));
+    let pinned = h.ids().remove(2);
+    h.act(|shelf, _, cx| shelf.toggle_stuck(&pinned, cx));
+    right_click(&mut h, "tab-0");
+    click(&mut h, "tab-sort-next");
+    assert_eq!(h.titles(), ["ящик", "файл 2 и длинный хвост", "файл 10"]);
+    click(&mut h, "tab-sort-next");
+    assert_eq!(h.saved().tab_sort(Filter::All), Sort::Size);
+    assert_eq!(h.titles(), ["ящик", "файл 2 и длинный хвост", "файл 10"]);
+    h.act(|shelf, _, cx| shelf.set_filter(Filter::Text, cx));
+    assert_eq!(h.titles(), ["ящик", "файл 10", "файл 2 и длинный хвост"], "another tab keeps its own order");
+}
+
+#[gpui::test]
+fn expired_cards_leave_only_after_the_menu_closes_and_undo_keeps_them(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старая", "свежая"]));
+    let old = h.ids().remove(0);
+    h.act(|shelf, _, _| shelf.store.age(&old, 2 * 86_400));
+    right_click(&mut h, "tab-3");
+    click(&mut h, "tab-expiry-next");
+    assert_eq!(h.saved().tab_expiry(Filter::Text), Expiry::Day);
+    assert!(h.cx.debug_bounds("tab-expiry-due").is_some());
+    assert_eq!(h.titles().len(), 2, "nothing is removed while the term is being chosen");
+    h.keys("escape");
+    assert_eq!(h.titles(), ["свежая"]);
+    h.act(|shelf, _, cx| shelf.undo_remove(cx));
+    h.act(|shelf, _, cx| shelf.sweep_expired(cx));
+    assert_eq!(h.titles().len(), 2, "a card brought back starts a new term");
+}
+
+#[gpui::test]
+fn stepping_past_a_short_term_removes_nothing(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старая"]));
+    let old = h.ids().remove(0);
+    h.act(|shelf, _, _| shelf.store.age(&old, 2 * 86_400));
+    right_click(&mut h, "tab-3");
+    click(&mut h, "tab-expiry-next");
+    click(&mut h, "tab-expiry-next");
+    h.keys("escape");
+    assert_eq!(h.titles(), ["старая"]);
+    right_click(&mut h, "tab-3");
+    click(&mut h, "tab-expiry-reset");
+    assert_eq!(h.saved().tab_expiry(Filter::Text), Expiry::Never);
+    assert!(h.cx.debug_bounds("tab-expiry-reset").is_none(), "nothing to reset at the default");
 }

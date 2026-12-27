@@ -161,6 +161,7 @@ impl Shelf {
         self.tiles.switch_workspace(id);
         self.apply_workspace_change(window.is_none(), cx);
         if let Some(window) = window {
+            self.sweep_expired(cx);
             window.focus(&self.focus, cx);
         }
     }
@@ -289,6 +290,14 @@ impl Shelf {
         {
             return;
         }
+        if let Some(next) = self.wheel_step(event)
+            && let Some((_, id)) = self.adjacent_workspace(self.store.workspace(), next)
+        {
+            self.switch_workspace(id, window, cx);
+        }
+    }
+
+    pub(crate) fn wheel_step(&mut self, event: &ScrollWheelEvent) -> Option<bool> {
         let delta = match event.delta {
             ScrollDelta::Lines(lines) => {
                 self.menu.wheel_pixels = 0.;
@@ -302,16 +311,12 @@ impl Shelf {
                 }
                 *sum += delta;
                 if sum.abs() < PIXELS_PER_STEP {
-                    return;
+                    return None;
                 }
                 std::mem::take(sum)
             }
         };
-        if delta != 0.
-            && let Some((_, id)) = self.adjacent_workspace(self.store.workspace(), delta < 0.)
-        {
-            self.switch_workspace(id, window, cx);
-        }
+        (delta != 0.).then_some(delta < 0.)
     }
 
     pub(crate) fn workspace_pointer_moved(&mut self, cx: &mut Context<Self>) {

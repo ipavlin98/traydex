@@ -11,6 +11,12 @@ pub enum Origin {
     Note,
 }
 
+pub struct SavedText {
+    pub id: ItemId,
+    pub path: PathBuf,
+    pub text: String,
+}
+
 impl Store {
     pub fn resurface(&mut self, matches: impl Fn(&Item) -> bool) -> Vec<ItemId> {
         let workspace = self.workspace();
@@ -21,6 +27,9 @@ impl Store {
             keys.extend(items.iter().filter(|item| matches(item)).map(|item| item.id.clone()));
             if !keys.is_empty() {
                 items.sort_by_key(|item| !matches(item));
+                for item in items.iter_mut().take(keys.len()) {
+                    item.kept_since = now_secs();
+                }
                 self.touch(Unsaved::Now);
             }
         }
@@ -51,7 +60,7 @@ impl Store {
             }
             if let Some(at) = self.items.iter().position(|item| item.workspace == workspace && item.path == path) {
                 if origin == Origin::Shelf && self.items.get(at).is_some_and(|item| item.attached) {
-                    let item = Item { attached: false, ..self.items.remove(at) };
+                    let item = Item { attached: false, kept_since: now_secs(), ..self.items.remove(at) };
                     self.items.insert(front + count, item);
                     count += 1;
                 }
@@ -106,14 +115,39 @@ impl Store {
     }
 
     pub fn edit_text(&mut self, key: &ItemId, text: &str) {
+        if self.set_text(key, text)
+            && let Some(item) = self.items.iter().find(|item| item.id == *key)
+        {
+            mark_edited(&self.storage, &mut self.edited, key, &item.path);
+        }
+    }
+
+    pub fn saved_texts(&self) -> Vec<SavedText> {
+        self.items
+            .iter()
+            .filter(|item| item.editable() && self.storage.owned(&item.path) && !self.edited.contains(&item.id))
+            .filter_map(|item| {
+                Some(SavedText { id: item.id.clone(), path: item.path.clone(), text: item.text.clone()? })
+            })
+            .collect()
+    }
+
+    pub fn adopt_text(&mut self, saved: &SavedText, text: &str) -> bool {
+        let current = self.items.iter().any(|item| {
+            item.id == saved.id && item.path == saved.path && item.text.as_deref() == Some(saved.text.as_str())
+        });
+        current && !self.edited.contains(&saved.id) && self.set_text(&saved.id, text)
+    }
+
+    fn set_text(&mut self, key: &ItemId, text: &str) -> bool {
         let Some(pos) = self.items.iter().position(|item| item.id == *key && item.editable()) else {
-            return;
+            return false;
         };
         let mut bump = None;
         if let Some(item) = self.items.get_mut(pos) {
             let old = item.text.as_deref().unwrap_or_default();
             if old == text {
-                return;
+                return false;
             }
             if !item.named {
                 item.title = title_of(text);
@@ -125,7 +159,7 @@ impl Store {
                 bump = Some((item.workspace, item.pinned));
             }
             item.text = Some(text.to_owned());
-            mark_edited(&self.storage, &mut self.edited, key, &item.path);
+            item.kept_since = now_secs();
         }
         if let Some((workspace, pinned)) = bump {
             let target = self.front(workspace, pinned);
@@ -135,6 +169,7 @@ impl Store {
             }
         }
         self.touch(Unsaved::Soon);
+        true
     }
 
     pub fn rename(&mut self, key: &ItemId, title: &str) -> bool {
@@ -176,6 +211,7 @@ impl Store {
         for item in &mut moved {
             item.pinned = pinned;
             item.attached = false;
+            item.kept_since = now_secs();
         }
         let at = self.front(workspace, pinned);
         self.items.splice(at..at, moved);
@@ -290,6 +326,7 @@ impl Store {
             let start = self.front(item.workspace, item.pinned);
             let end = self.group_end(item.workspace, item.pinned);
             let at = (start + slot).min(end);
+            item.kept_since = now_secs();
             restored.insert(item.id.clone());
             self.items.insert(at, item);
         }

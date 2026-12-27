@@ -122,7 +122,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   your installed keyboard and UI languages (mention chips, URLs, checkboxes and active mention queries are skipped) and
   right-clicking a misspelled word offers suggestions and *Add to dictionary*. An untitled empty note is deleted when
   closed; a note with a custom title is kept. The note header has attach, copy, open and close buttons,
-  and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Dragging a note that
+  and shelf note cards also keep an *Open* button to open the `.txt` file externally when needed. Text changed and
+  saved there is picked up when you return to Traydex, also in a note left open (`Ctrl+Z` brings back the previous
+  text); an emptied file is ignored. Dragging a note that
   has attached files into Explorer carries its `.txt` file and the attached files together. Any other app gets the
   attached files without the `.txt`, and then Traydex puts the note's text into the field that has the focus there: as
   soon as the app reports that a text field got the focus, or 350 ms after the drop when it reports nothing (most
@@ -213,6 +215,17 @@ while keeping pins and note links.
   workspace, starting Traydex, or hiding and showing the window (unless a search is active). Only one tab per workspace
   can be chosen, turning the switch on for another tab moves the choice, and the tabs keep their places. New cards
   still open *All*. *Reset all settings* keeps the choice.
+- The same menu has *Sort cards* (*New*, *Name*, *Size*) and, on every tab except *Notes*, *Remove after* (*Never*, *Day*,
+  *Week*, *Month*). The arrows or the wheel change the value, and a reset button
+  appears next to a value other than the default. Both belong to the tab in this workspace; new workspaces
+  copy the sorting from *Main*, and *Reset all settings* clears both. Search results use the sorting of the tab the
+  search started from. Pinned cards stay first; folders and missing files come last by size.
+- *Remove after* takes off cards kept longer than the term. A card on *All* and on its own tab follows the shorter term.
+  Pinned cards, notes and cards mentioned in notes always stay. The term starts over when a card is added again, edited,
+  unpinned, brought back or moved to another workspace; cards from versions before this setting count from the update.
+  Cards leave when the menu closes, the window is shown or loses focus, or the workspace is opened, never while the menu
+  is open; the menu shows how many are due. Removal works like the ordinary one: files stored only in Traydex go to the
+  Recycle Bin, and `Ctrl+Z` returns the cards. With *Delete to the Recycle Bin* off such files are kept.
 - Traydex remembers the current workspace on restart. Appearance, keyboard shortcuts, installed plugins, tools
   and the default tile input and output settings are shared. Uninstalling a plugin removes its tiles everywhere.
 
@@ -277,7 +290,8 @@ are stored in `shelf.json` and reset together with the settings.
 
 Search filters the shelf as you type and highlights matches in titles; for text and links it also looks inside the
 content. Case and "ё"/"е" don't matter, and all words of the query must match. A query typed in the wrong keyboard
-layout is found too (`ghbdtn` → «привет»). Without exact matches, typos are allowed: one in words of 4–7 letters,
+layout is found too (`ghbdtn` → «привет»). In the grid, text and note cards also highlight matches in their preview;
+when the first match is further down the text, the preview starts next to it. Without exact matches, typos are allowed: one in words of 4–7 letters,
 two in longer ones. Tab counters show only what was found.
 
 Files and folders in Traydex are links to the originals. Under the name a card shows the type, the size of a file and

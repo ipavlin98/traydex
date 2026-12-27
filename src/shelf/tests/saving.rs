@@ -168,3 +168,79 @@ fn recovery_keeps_files_of_items_not_yet_saved(cx: &mut TestAppContext) {
     });
     assert!(path.expect("the text was added").exists());
 }
+
+fn note_file(h: &mut Harness) -> PathBuf {
+    h.read(|shelf| shelf.store.items()[0].path.clone())
+}
+
+fn shown_text(h: &mut Harness) -> Option<String> {
+    h.read(|shelf| shelf.store.items()[0].text.clone())
+}
+
+#[gpui::test]
+fn a_note_changed_in_another_app_keeps_that_text_through_the_next_edit(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старый текст"]));
+    let id = h.ids().remove(0);
+    let path = note_file(&mut h);
+    std::fs::write(&path, "из Блокнота\r\nвторая строка").expect("edit outside");
+    h.activate();
+    assert_eq!(shown_text(&mut h).as_deref(), Some("из Блокнота\nвторая строка"));
+    assert_eq!(h.titles(), ["из Блокнота вторая строка"]);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    let area = h.note_area();
+    h.act(|_, window, cx| area.update(cx, |area, cx| area.focus_end(window, cx)));
+    h.cx.simulate_input("!");
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(std::fs::read_to_string(path).expect("note"), "из Блокнота\nвторая строка!");
+}
+
+#[gpui::test]
+fn an_open_note_takes_text_changed_in_another_app_and_undo_brings_the_old_one_back(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старый текст"]));
+    h.act(|shelf, _, cx| shelf.toggle_pinned(cx));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    let area = h.note_area();
+    h.activate();
+    h.deactivate();
+    let path = note_file(&mut h);
+    std::fs::write(&path, "из Блокнота").expect("edit outside");
+    h.activate();
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), "из Блокнота");
+    h.act(|_, window, cx| area.update(cx, |area, cx| area.focus(window, cx)));
+    h.keys("ctrl-z");
+    assert_eq!(h.cx.update(|_, cx| area.read(cx).text()), "старый текст");
+}
+
+#[gpui::test]
+fn dragging_to_an_open_note_takes_its_outside_changes_first(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старый текст"]));
+    let id = h.ids().remove(0);
+    h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+    let path = note_file(&mut h);
+    std::fs::write(&path, "из Блокнота").expect("edit outside");
+    h.send(Event::DragStart);
+    assert_eq!(shown_text(&mut h).as_deref(), Some("из Блокнота"));
+}
+
+#[gpui::test]
+fn text_typed_while_the_note_file_is_read_is_not_replaced(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старый текст"]));
+    let id = h.ids().remove(0);
+    let path = note_file(&mut h);
+    std::fs::write(&path, "из Блокнота").expect("edit outside");
+    h.cx.update(|window, _| window.activate_window());
+    h.cx.run_until_parked();
+    h.pending(|shelf, _, _| shelf.store.edit_text(&id, "набрано здесь"));
+    h.settle();
+    assert_eq!(shown_text(&mut h).as_deref(), Some("набрано здесь"));
+}
+
+#[gpui::test]
+fn an_emptied_note_file_does_not_wipe_the_note(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["старый текст"]));
+    let path = note_file(&mut h);
+    std::fs::write(&path, "").expect("edit outside");
+    h.activate();
+    assert_eq!(shown_text(&mut h).as_deref(), Some("старый текст"));
+}

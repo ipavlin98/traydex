@@ -1,5 +1,5 @@
 use super::{Page, Shelf};
-use crate::search::{Grade, Index, Indexed, Query};
+use crate::search::{Excerpt, Grade, Index, Indexed, Query};
 use crate::store::{Item, ItemId, Kind, Layout, Meta, mention};
 use gpui::*;
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ pub struct Catalog {
     thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
     index: Index,
     hits: Option<HashMap<ItemId, Vec<Range<usize>>>>,
+    excerpts: HashMap<ItemId, Excerpt>,
     cited: HashMap<ItemId, Vec<ItemId>>,
     describing: Option<Task<()>>,
 }
@@ -60,7 +61,12 @@ impl Catalog {
         self.hits.as_ref().and_then(|hits| hits.get(id)).map(Vec::as_slice).unwrap_or_default()
     }
 
+    pub fn excerpt(&self, id: &ItemId) -> Option<&Excerpt> {
+        self.excerpts.get(id)
+    }
+
     fn search(&mut self, query: Option<Query>, items: &[Item]) {
+        self.excerpts.clear();
         let Some(query) = query else {
             self.hits = None;
             return;
@@ -71,10 +77,21 @@ impl Catalog {
                 .filter_map(|item| Some((item.id.clone(), query.find(&item.title, self.index.get(&item.id), grade)?)))
                 .collect()
         };
-        self.hits = Some(Grade::ALL.into_iter().map(scan).find(|hits| !hits.is_empty()).unwrap_or_default());
+        let found = Grade::ALL.into_iter().map(|grade| (grade, scan(grade))).find(|(_, hits)| !hits.is_empty());
+        let Some((grade, hits)) = found else {
+            self.hits = Some(HashMap::new());
+            return;
+        };
+        self.excerpts = items
+            .iter()
+            .filter(|item| matches!(item.kind, Kind::Text | Kind::Note) && hits.contains_key(&item.id))
+            .filter_map(|item| Some((item.id.clone(), query.excerpt(&item.shown_text()?, grade)?)))
+            .collect();
+        self.hits = Some(hits);
     }
 
     pub(super) fn clear_search(&mut self) {
+        self.excerpts.clear();
         self.hits = None;
     }
 
