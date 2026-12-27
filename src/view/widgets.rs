@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::time::Duration;
 
+pub(super) const MENU_PADDING: f32 = radius::LARGE - size::HAIRLINE - radius::SMALL;
 const NOTICE_TEXT: f32 = text::BODY;
 const NOTICE_LINE: f32 = line::BODY;
 const NOTICE_MARK: f32 = glyph::S;
