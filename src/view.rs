@@ -12,6 +12,7 @@ mod rename;
 mod scroll;
 mod settings;
 mod share;
+mod slider;
 mod status;
 mod tab_line;
 mod tab_menu;

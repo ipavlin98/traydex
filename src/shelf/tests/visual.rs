@@ -86,7 +86,6 @@ enum Scene {
     Confirm,
     Settings,
     Languages,
-    Transparencies,
     Colors,
     Actions,
     FullActions,
@@ -371,10 +370,6 @@ fn prepare(h: &mut Harness, scene: Scene) {
         Scene::Languages => h.act(|shelf, _, cx| {
             shelf.toggle_page(Page::Settings, cx);
             shelf.toggle_menu(Dropdown::Language, cx);
-        }),
-        Scene::Transparencies => h.act(|shelf, _, cx| {
-            shelf.toggle_page(Page::Settings, cx);
-            shelf.toggle_menu(Dropdown::Transparency, cx);
         }),
         Scene::Colors => h.act(|shelf, _, cx| {
             shelf.toggle_page(Page::Settings, cx);
@@ -730,7 +725,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.apart(&[title_mark, "preview-close"]);
             check.apart(&["title-bar", "preview-header", "preview-content", "preview-footer"]);
         }
-        Scene::Settings | Scene::Languages | Scene::Transparencies | Scene::Colors => {
+        Scene::Settings | Scene::Languages | Scene::Colors => {
             check.in_window("settings-page", false);
             check.in_window("status-bar", true);
             check.at_bottom("status-bar");
@@ -760,9 +755,6 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
             check.all_in_window(&controls, false);
             if matches!(scene, Scene::Languages) {
                 check.in_window("language-menu", true);
-            }
-            if matches!(scene, Scene::Transparencies) {
-                check.in_window("transparency-menu", true);
             }
             if matches!(scene, Scene::Colors) {
                 check.in_window("color-picker", true);
@@ -1026,7 +1018,6 @@ fn side_pages_keep_elements_inside_and_apart(cx: &mut TestAppContext) {
         &[
             Scene::Settings,
             Scene::Languages,
-            Scene::Transparencies,
             Scene::Colors,
             Scene::Actions,
             Scene::Editor,

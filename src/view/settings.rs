@@ -1,4 +1,5 @@
 use super::motion::chevron;
+use super::slider::Slider;
 use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
@@ -94,7 +95,6 @@ fn theme_picks(catalog: &Catalog) -> Vec<ThemePick> {
 
 fn dropdown_name(menu: Dropdown) -> &'static str {
     match menu {
-        Dropdown::Transparency => "transparency",
         Dropdown::Scale => "scale",
         Dropdown::Language => "language",
         Dropdown::TileInput => "tile-input",
@@ -527,13 +527,13 @@ impl Shelf {
 
     fn appearance_section(&self, t: Theme, query: Finder, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = self.store().settings();
-        let transparency = Picker::of(
-            Dropdown::Transparency,
-            s.transparency,
-            TRANSPARENCIES.to_vec(),
-            |percent| if *percent == 0 { tr().off.into() } else { format!("{percent}%").into() },
-            |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
-        );
+        let transparency = Slider {
+            id: "transparency",
+            current: s.transparency,
+            stops: &TRANSPARENCIES,
+            label: |percent| if percent == 0 { tr().off.into() } else { format!("{percent}%").into() },
+            pick: |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
+        };
         let brand = Picker::of(
             Dropdown::Brand,
             s.brand,
@@ -567,7 +567,7 @@ impl Shelf {
                 query,
                 (tr().transparency, None),
                 Preference::Transparency,
-                self.dropdown(t, transparency, window, cx),
+                transparency.render(t, cx),
                 cx,
             ))
             .child(self.switch_option(

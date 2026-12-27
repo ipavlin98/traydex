@@ -8,7 +8,6 @@ use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dropdown {
-    Transparency,
     Scale,
     Language,
     TileInput,

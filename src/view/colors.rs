@@ -39,7 +39,7 @@ fn device(count: f32, window: &Window) -> Pixels {
     px(count / window.scale_factor())
 }
 
-fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+pub(super) fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
     let scale = window.scale_factor();
     let at = |value: Pixels| px(snap(f32::from(value), scale));
     Bounds::from_corners(point(at(bounds.left()), at(bounds.top())), point(at(bounds.right()), at(bounds.bottom())))
@@ -269,7 +269,7 @@ impl Shelf {
     }
 }
 
-fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f32) {
+pub(super) fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f32) {
     let along = |offset: Pixels, length: Pixels| {
         let travel = length - inset * 2.;
         if travel <= px(0.) { 0. } else { ((offset - inset) / travel).clamp(0., 1.) }
@@ -277,7 +277,7 @@ fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f
     (along(at.x - bounds.left(), bounds.size.width), along(at.y - bounds.top(), bounds.size.height))
 }
 
-fn along(start: Pixels, length: Pixels, inset: Pixels, share: f32) -> Pixels {
+pub(super) fn along(start: Pixels, length: Pixels, inset: Pixels, share: f32) -> Pixels {
     start + inset + (length - inset * 2.) * share.clamp(0., 1.)
 }
 
