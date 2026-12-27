@@ -464,7 +464,7 @@ impl Shelf {
             })
             .child(
                 switch(t, format!("hotkey-{command:?}"), on)
-                    .mx(rem(space::S))
+                    .mr(rem(space::S))
                     .tooltip(hint(t, if on { tr().shortcut_off } else { tr().shortcut_on }))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.switch_hotkey(command, cx))),
             )
