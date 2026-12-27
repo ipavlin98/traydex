@@ -1,5 +1,5 @@
 use super::colors::fraction;
-use super::widgets::Marked;
+use super::widgets::{Marked, measure};
 use crate::design::{rem, scaled, size, snap, space, text};
 use crate::shelf::{SafeListener, Shelf};
 use crate::theme::Theme;
@@ -7,7 +7,6 @@ use gpui::{prelude::*, *};
 use std::cell::Cell;
 use std::rc::Rc;
 
-const LABEL_WIDTH: f32 = 36.;
 const PITCH: f32 = 16.;
 const TRACK: f32 = 4.;
 const KNOB: f32 = 14.;
@@ -45,10 +44,12 @@ impl<T: Copy + PartialEq> Slider<T> {
         }
     }
 
-    pub(super) fn render(self, t: Theme, cx: &mut Context<Shelf>) -> Div {
+    pub(super) fn render(self, t: Theme, window: &Window, cx: &mut Context<Shelf>) -> Div {
         let measured: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
         let seen = measured.clone();
         let chosen = self.stops.iter().position(|stop| *stop == self.current).unwrap_or_default();
+        let changed = self.stops.iter().skip(1);
+        let widest = changed.map(|stop| measure(window, &(self.label)(*stop), text::SMALL)).fold(0., f32::max);
         let track = div()
             .id(self.id)
             .marked(format!("slider:{}", self.id))
@@ -81,7 +82,7 @@ impl<T: Copy + PartialEq> Slider<T> {
             .gap(rem(space::M))
             .child(
                 div()
-                    .w(rem(LABEL_WIDTH))
+                    .min_w(rem(widest.ceil()))
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_right()

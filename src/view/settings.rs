@@ -567,7 +567,7 @@ impl Shelf {
                 query,
                 (tr().transparency, None),
                 Preference::Transparency,
-                transparency.render(t, cx),
+                transparency.render(t, window, cx),
                 cx,
             ))
             .child(self.switch_option(
