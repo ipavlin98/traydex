@@ -27,12 +27,7 @@ impl Shelf {
                     .marked("notice")
                     .bg(t.surface)
                     .occlude()
-                    .child(div().w(rem(BAR_ICON)).flex().justify_center().child(drawn(
-                        leading_icon(glyph, color, BAR_ICON),
-                        text.clone(),
-                        glyph,
-                        self.animation_effects(),
-                    )))
+                    .child(div().w(rem(BAR_ICON)).flex().justify_center().child(leading_icon(glyph, color, BAR_ICON)))
                     .child(faded(t, width, text.clone(), t.surface, false, 0.))
                     .when(clipped, |d| d.tooltip(hint(t, text.clone())))
                     .on_hover(
