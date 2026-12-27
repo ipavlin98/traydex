@@ -10,9 +10,6 @@ use std::rc::Rc;
 const LABEL_WIDTH: f32 = 36.;
 const PITCH: f32 = 16.;
 const TRACK: f32 = 4.;
-const TICK_WIDTH: f32 = size::MARKER;
-const TICK_HEIGHT: f32 = 4.;
-const TICK_GAP: f32 = 2.;
 const KNOB: f32 = 14.;
 
 #[derive(Clone)]
@@ -102,30 +99,19 @@ fn scale(t: Theme, chosen: usize, stops: usize) -> impl IntoElement {
         move |bounds, _, window, _| {
             let pixel = window.scale_factor();
             let at = |value: Pixels| px(snap(f32::from(value), pixel));
-            let sized = |design: f32, window: &Window| at(scaled(design, window));
-            let (tick, rail) = (sized(TICK_WIDTH, window), sized(TRACK, window));
-            let half = at((scaled(KNOB, window) - tick) / 2.);
-            let side = half * 2. + tick;
-            let first = at(bounds.left()) + half;
+            let (rail, side) = (at(scaled(TRACK, window)), at(scaled(KNOB, window)));
             let pitch = scaled(PITCH, window);
-            let mark = |stop: usize| first + at(pitch * stop as f32);
+            let start = at(bounds.left());
+            let knob = |stop: usize| start + at(pitch * stop as f32);
             let top = at(bounds.center().y - rail / 2.);
-            let knob_top = top + (rail - side) / 2.;
-            let start = first - half;
-            let end = mark(stops.saturating_sub(1)) + tick + half;
+            let end = knob(stops.saturating_sub(1)) + side;
             let round = rail / 2.;
             let bar = |to: Pixels| Bounds::from_corners(point(start, top), point(to, top + rail));
-            let ticks_top = at(knob_top + side + scaled(TICK_GAP, window));
-            let tick_size = gpui::size(tick, sized(TICK_HEIGHT, window));
             window.paint_quad(fill(bar(end), t.border_strong).corner_radii(round));
             if chosen > 0 {
-                window.paint_quad(fill(bar(mark(chosen) + tick), t.accent).corner_radii(round));
+                window.paint_quad(fill(bar(knob(chosen) + side / 2.), t.accent).corner_radii(round));
             }
-            for stop in 0..stops {
-                let color = if stop == chosen { t.muted } else { t.border_strong };
-                window.paint_quad(fill(Bounds::new(point(mark(stop), ticks_top), tick_size), color));
-            }
-            let face = Bounds::new(point(mark(chosen) - half, knob_top), gpui::size(side, side));
+            let face = Bounds::new(point(knob(chosen), top + (rail - side) / 2.), gpui::size(side, side));
             let ink = if chosen > 0 { t.accent } else { t.muted };
             window.paint_quad(fill(face, ink).corner_radii(side / 2.));
         },
