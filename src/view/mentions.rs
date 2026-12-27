@@ -211,7 +211,7 @@ impl Shelf {
             theme: t,
             picture: self.item_picture(item, cx),
             icon: item.icon(),
-            title: Tip::plain(item.title.clone()),
+            title: item.title.clone().into(),
             meta: self.catalog().meta(&item.id).cloned(),
             keys: (!self.private(item)).then(|| Tip::muted(tr().mention_hint)),
         }
