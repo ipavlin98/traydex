@@ -333,7 +333,11 @@ impl Shelf {
             .gap(rem(space::L))
             .cursor_pointer()
             .when(row.next.is_some(), |d| d.border_b_1().border_color(t.border))
-            .when(lifted, |d| d.opacity(opacity::DISABLED))
+            .when(lifted, |d| {
+                d.opacity(opacity::DISABLED).on_drag_move(|_: &DragMoveEvent<DraggedTile>, window, cx| {
+                    cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+                })
+            })
             .when(missed && !lifted, unmatched)
             .relative()
             .children(row.finder.hit(!missed))
