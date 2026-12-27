@@ -60,8 +60,8 @@ fn peek_entries(t: Theme, entries: &[Entry]) -> (f32, Div) {
             .child(div().min_w_0().truncate().child(entry.name.clone()))
     });
     let count = entries.len().min(PEEK_ROWS) as f32;
-    let height = line::SMALL * count + space::M * (count - 1.) + space::M * 2.;
-    (height, peek_rows().gap(rem(space::M)).children(rows))
+    let height = line::SMALL * count + space::M * (count - 1.) + space::M + space::L;
+    (height, peek_rows().pb(rem(space::L)).gap(rem(space::M)).children(rows))
 }
 
 fn peek_text(t: Theme, lines: &[Line], mono: bool) -> (f32, Div) {
@@ -211,7 +211,7 @@ impl Shelf {
             theme: t,
             picture: self.item_picture(item, cx),
             icon: item.icon(),
-            title: Tip::plain(item.title.clone()),
+            title: item.title.clone().into(),
             meta: self.catalog().meta(&item.id).cloned(),
             keys: (!self.private(item)).then(|| Tip::muted(tr().mention_hint)),
         }
@@ -415,12 +415,16 @@ impl Shelf {
     fn peek_card(&self, t: Theme, peek: &NotePeek, window: &Window, cx: &App) -> AnyElement {
         let item = self.store().item(&peek.id);
         let body = item.zip(peek.loaded.as_ref()).and_then(|(item, loaded)| self.peek_body(t, item, loaded, cx));
-        let height = body.as_ref().map_or(0., |(height, _)| *height) + size::CONTROL;
+        let content = peek.loaded.as_ref().map(|loaded| &loaded.content);
+        let listing = matches!(content, Some(Content::Entries(entries)) if !entries.is_empty());
+        let pictured = matches!(content, Some(Content::Image(_) | Content::Thumbnail(_)));
+        let (caption_left, caption_y) = if listing { (space::L, space::M) } else { (space::M, space::S) };
+        let height = body.as_ref().map_or(0., |(height, _)| *height) + line::SMALL + caption_y * 2.;
         let caption = match (item, &peek.loaded) {
             (Some(item), Some(loaded)) => peek_caption(t, item, loaded),
             _ => Some(div().text_color(t.faint).child(tr().mention_gone)),
         };
-        let divided = body.is_some() && caption.is_some();
+        let divided = body.is_some() && caption.is_some() && !pictured;
         let card = floating(t, WIDTH)
             .w_auto()
             .max_w(rem(WIDTH))
@@ -431,7 +435,9 @@ impl Shelf {
             .line_height(rem(line::SMALL))
             .children(body.map(|(_, body)| body))
             .children(divided.then(|| div().mx(rem(space::XS)).h(px(size::HAIRLINE)).bg(t.border)))
-            .children(caption.map(|caption| caption.marked("mention-peek-caption").px(rem(space::M)).py(rem(space::S))))
+            .children(caption.map(|caption| {
+                caption.marked("mention-peek-caption").pl(rem(caption_left)).pr(rem(space::M)).py(rem(caption_y))
+            }))
             .into_any_element();
         floated(card, place(peek.bounds, height, window)).into_any_element()
     }

@@ -363,6 +363,7 @@ mod plugins;
 mod saving;
 mod session;
 mod settings;
+mod tabs;
 mod tiles;
 mod unpack;
 mod updates;

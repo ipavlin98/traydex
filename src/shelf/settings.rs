@@ -1,7 +1,7 @@
 use super::{Page, Paint, Picking, Screen, Shelf, WorkspacePanel};
 use crate::i18n::{self, Language, fill, tr};
 use crate::keys::{Command, Scope, Shortcut};
-use crate::store::{self, Preference, Settings};
+use crate::store::{self, Filter, Preference, Settings};
 use crate::theme::ThemeColors;
 use gpui::*;
 use std::collections::HashSet;
@@ -22,6 +22,7 @@ pub(super) enum Popup {
     Options(Dropdown),
     Workspaces(WorkspacePanel),
     Color(Picking),
+    Tab(Filter),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,6 +30,7 @@ pub(super) enum Trigger {
     Options(Dropdown),
     Workspaces,
     Color(Paint),
+    Tab(Filter),
 }
 
 #[derive(Default)]
@@ -42,21 +44,28 @@ impl Menu {
     pub fn open(&self) -> Option<Dropdown> {
         match self.popup {
             Some(Popup::Options(menu)) => Some(menu),
-            Some(Popup::Workspaces(_) | Popup::Color(_)) | None => None,
+            Some(Popup::Workspaces(_) | Popup::Color(_) | Popup::Tab(_)) | None => None,
+        }
+    }
+
+    pub fn tab(&self) -> Option<Filter> {
+        match self.popup {
+            Some(Popup::Tab(tab)) => Some(tab),
+            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Color(_)) | None => None,
         }
     }
 
     pub fn picking(&self) -> Option<Picking> {
         match self.popup {
             Some(Popup::Color(picking)) => Some(picking),
-            Some(Popup::Options(_) | Popup::Workspaces(_)) | None => None,
+            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Tab(_)) | None => None,
         }
     }
 
     pub(super) fn picking_mut(&mut self) -> Option<&mut Picking> {
         match &mut self.popup {
             Some(Popup::Color(picking)) => Some(picking),
-            Some(Popup::Options(_) | Popup::Workspaces(_)) | None => None,
+            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Tab(_)) | None => None,
         }
     }
 
@@ -298,6 +307,7 @@ impl Shelf {
             Popup::Options(menu) => Trigger::Options(*menu),
             Popup::Workspaces(_) => Trigger::Workspaces,
             Popup::Color(picking) => Trigger::Color(picking.paint),
+            Popup::Tab(tab) => Trigger::Tab(*tab),
         });
         if self.menu.close() {
             cx.notify();
@@ -353,7 +363,13 @@ impl Shelf {
 
     pub fn reset_shortcut(&mut self, command: Command, cx: &mut Context<Self>) {
         self.stop_recording(cx);
-        self.assign(command, command.default_shortcut(), cx);
+        let off = !self.store.settings().hotkey_on(command);
+        if off {
+            self.store.settings_mut().switch_hotkey(command);
+        }
+        if !self.assign(command, command.default_shortcut(), cx) && off {
+            self.store.settings_mut().switch_hotkey(command);
+        }
     }
 
     fn bind(&self, command: Command, shortcut: Shortcut) -> bool {
@@ -372,13 +388,15 @@ impl Shelf {
         cx.notify();
     }
 
-    fn assign(&mut self, command: Command, shortcut: Shortcut, cx: &mut Context<Self>) {
+    fn assign(&mut self, command: Command, shortcut: Shortcut, cx: &mut Context<Self>) -> bool {
         if command.scope() == Scope::System && !self.bind(command, shortcut) {
-            return self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
+            self.fail(fill(tr().hotkey_busy, shortcut.text()), cx);
+            return false;
         }
         log::info!("{command:?} is now {}", shortcut.text());
         self.store.settings_mut().shortcuts.set(command, shortcut);
         cx.notify();
+        true
     }
 
     fn translate(&mut self, cx: &mut Context<Self>) {

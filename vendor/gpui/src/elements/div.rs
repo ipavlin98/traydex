@@ -2395,6 +2395,9 @@ impl Interactivity {
                             if self.tooltip_builder.is_some()
                                 && let Some(element_state) = element_state.as_mut()
                             {
+                                if let Some(hitbox) = &hitbox {
+                                    window.mark_tooltip_hitbox(hitbox);
+                                }
                                 *element_state
                                     .tooltip_source
                                     .get_or_insert_with(Default::default)
@@ -3228,13 +3231,17 @@ impl Interactivity {
                             && tooltip_source
                                 .borrow()
                                 .as_ref()
-                                .is_some_and(|source| source.is_hovered(window))
+                                .is_some_and(|source| {
+                                    source.is_hovered(window) && source.id.is_tooltip_target(window)
+                                })
                     }
                 });
                 let check_is_hovered = Rc::new({
                     let hitbox = hitbox.clone();
                     move |window: &Window| {
-                        pending_mouse_down.borrow().is_none() && hitbox.is_hovered(window)
+                        pending_mouse_down.borrow().is_none()
+                            && hitbox.is_hovered(window)
+                            && hitbox.id.is_tooltip_target(window)
                     }
                 });
                 register_tooltip_mouse_handlers(

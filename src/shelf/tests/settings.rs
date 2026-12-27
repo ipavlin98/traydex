@@ -62,6 +62,62 @@ fn the_main_hotkey_is_on_at_first_and_can_be_turned_off(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn resetting_a_shortcut_that_is_off_turns_it_back_on(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let main = (Command::Toggle, Command::Toggle.default_shortcut());
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    h.refresh();
+    assert!(h.cx.debug_bounds("shortcut-reset:Toggle").is_none(), "nothing to reset");
+    h.act(|shelf, _, cx| shelf.switch_hotkey(Command::Toggle, cx));
+    h.refresh();
+    assert!(h.cx.debug_bounds("shortcut-reset:Toggle").is_some());
+    h.fake.state().busy.push(main.1);
+    h.act(|shelf, _, cx| shelf.reset_shortcut(Command::Toggle, cx));
+    assert!(h.saved().settings().hotkeys().is_empty(), "a shortcut taken by another app stays off");
+    h.fake.state().busy.clear();
+    h.act(|shelf, _, cx| shelf.reset_shortcut(Command::Toggle, cx));
+    assert_eq!(h.saved().settings().hotkeys(), [main]);
+}
+
+#[gpui::test]
+fn the_recording_field_keeps_its_width_and_grows_only_for_longer_shortcuts(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let width = |h: &mut Harness| {
+        h.refresh();
+        f32::from(h.cx.debug_bounds("shortcut:Toggle").expect("the shortcut field").size.width)
+    };
+    h.act(|shelf, _, cx| {
+        shelf.store.settings_mut().shortcuts.set(Command::Toggle, Shortcut { alt: true, ..shortcut(true, VK_SPACE) });
+        shelf.toggle_page(Page::Settings, cx);
+    });
+    let idle = width(&mut h);
+    h.act(|shelf, _, cx| shelf.record(Command::Toggle, cx));
+    let recording = width(&mut h);
+    assert!(recording >= idle, "{recording} after {idle}");
+    h.send(Event::Recording(shortcut(true, VK_CONTROL)));
+    assert_eq!(width(&mut h), recording, "short keys leave the width alone");
+    h.send(Event::Recording(Shortcut { alt: true, shift: true, win: true, ..shortcut(true, VK_SPACE) }));
+    assert!(width(&mut h) > recording, "long keys fit in the field");
+}
+
+#[gpui::test]
+fn the_tooltip_of_the_open_page_button_stays_where_it_appeared(cx: &mut TestAppContext) {
+    for (page, button) in [(Page::Settings, "settings"), (Page::Actions, "actions")] {
+        let mut h = open(cx, true);
+        h.act(|shelf, _, cx| shelf.toggle_page(page, cx));
+        let at = h.center(button);
+        h.cx.simulate_mouse_move(at, None, Modifiers::default());
+        h.elapse(Duration::from_millis(600));
+        h.refresh();
+        let first = h.cx.debug_bounds("hint").expect("the tooltip");
+        h.cx.simulate_mouse_move(point(at.x - px(4.), at.y + px(4.)), None, Modifiers::default());
+        h.elapse(Duration::from_millis(600));
+        h.refresh();
+        assert_eq!(h.cx.debug_bounds("hint"), Some(first), "{button}");
+    }
+}
+
+#[gpui::test]
 fn system_shortcuts_need_modifiers_and_a_free_hotkey(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| {

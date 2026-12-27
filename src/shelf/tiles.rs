@@ -207,7 +207,7 @@ impl Shelf {
 
     pub(super) fn fit(&self, cx: &mut Context<Self>) {
         let zoom = self.zoom();
-        let (width, height) = geometry::least_size(self.store.settings().layout, self.tiles.len());
+        let (width, height) = geometry::least_size(self.layout(), self.tiles.len());
         let (width, height) = (width * zoom, height * zoom);
         self.after_update(move |desktop| desktop.set_min_size(width, height), cx);
     }

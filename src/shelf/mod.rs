@@ -42,10 +42,10 @@ use gpui::*;
 use std::cell::Cell;
 use std::sync::Arc;
 
+pub use crate::store::Filter;
 pub(crate) use animations::{Animations, Picture};
 pub(crate) use catalog::Catalog;
 use fade::{Fade, FadedOut};
-pub use filter::Filter;
 use filter::{PageSearch, Tabs};
 use folders::{Folders, Scan};
 pub(crate) use hover::Hover;
@@ -222,11 +222,11 @@ impl Shelf {
         ];
         let mut shelf = Self {
             tiles: Tiles::new(store.storage().clone()),
+            tabs: Tabs::opening(store.pinned_tab()),
             store,
             desktop,
             services,
             screen: Screen::Shelf,
-            tabs: Tabs::default(),
             selection: Selection::default(),
             deleted: Deleted::default(),
             hover: Hover::default(),

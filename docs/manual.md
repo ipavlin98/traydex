@@ -149,7 +149,7 @@ check failed; automatic checks only write failures to the log. The version itsel
   screenshot and dropping files on an open note put them on the shelf and mentions to them at the caret; text is
   pasted as text. When a note has attachments, a compact attachment strip appears at the bottom of the note so you can
   see, open or drag individual files — or drag all of them out at once. Hovering an attachment there shows its picture
-  or icon, name, type, size and place (a long path is shortened in the middle) and the click shortcuts. On the shelf, cards cited in notes show a
+  or icon, name (on one line), type, size and place (a long path is shortened in the middle) and the click shortcuts. On the shelf, cards cited in notes show a
   subtle note icon with a tooltip listing the citing notes. Removing a card that another note mentions (with the cross, `Delete` or the *Selected* bar) first
   asks at the bottom of the window, since those links would break; removing the card together with every note that
   mentions it goes at once. A chip of a card removed from the shelf turns grey and says so; restoring the card from the Recycle
@@ -194,8 +194,8 @@ while keeping pins and note links.
 
 - Choose *New workspace* and press `Enter` to accept the suggested name, or type another name first. The new
   workspace opens immediately. Its shelf starts empty, with a copy of the active tiles from *Main*, including
-  their order and configuration. Disabled tiles stay in their original workspace. Editing either set leaves
-  the other untouched. The lightning button always edits the current workspace's tiles.
+  their order and configuration, and of its tab views (list or grid). Disabled tiles stay in their original
+  workspace. Editing either set leaves the other untouched. The lightning button always edits the current workspace's tiles.
 - Hover over a row to rename it with the pencil or delete it with the trash button. The keyboard equivalents
   are `F2` and `Delete`. Names must be unique and nonempty. `Esc` cancels an edit or confirmation, then closes
   the list. Clicking outside closes the list without applying an unfinished edit.
@@ -206,9 +206,13 @@ while keeping pins and note links.
   disk stay in place; managed items follow the *Delete to Recycle Bin* setting). If you delete the current workspace,
   the first one opens.
 - Search, selection, clearing and dragging all cards apply to the current workspace. Switching clears the query
-  and selection and opens the *All* tab. Each workspace tracks its own folders, including while another is open.
+  and selection and opens the *All* tab, or the tab chosen to open first. Each workspace tracks its own folders, including while another is open.
   Drops, pastes and files sent from Explorer go to the current workspace. Background actions deliver shelf
   results to the workspace they started in, or to the first one if it has since been deleted.
+- Right-click a tab and turn on *Open first* to make it the tab this workspace opens with: after switching to the
+  workspace, starting Traydex, or hiding and showing the window (unless a search is active). Only one tab per workspace
+  can be chosen, turning the switch on for another tab moves the choice, and the tabs keep their places. New cards
+  still open *All*. *Reset all settings* keeps the choice.
 - Traydex remembers the current workspace on restart. Appearance, keyboard shortcuts, installed plugins, tools
   and the default tile input and output settings are shared. Uninstalling a plugin removes its tiles everywhere.
 
@@ -223,7 +227,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 
 | Action | How |
 |---|---|
-| Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings), the tray icon or the hot corner |
+| Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings; the reset button brings back the default and turns it on), the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
 | Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |
@@ -253,7 +257,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Hide the panel during a drag | Right-click during a drag (left button still held, panel open): the panel hides even when pinned and the drag goes on, so you can drop onto whatever the panel covered. The next drag shows the panel again. The click itself never reaches Windows, so no context menu appears. Ordinary right clicks without a drag aren't affected |
 | Create a note | The plus button, `Ctrl+N`, or the *Ctrl N new note* button on an empty shelf and an empty *Notes* tab |
 | Rename a note or a link | Click the title in the preview or press `F2` and edit; `Enter`, `Esc` or `Tab` go back to the text. An empty title brings back the automatic one |
-| Show the shelf as a list or a grid | The grid (or list) button next to the storage button, `Ctrl+G` |
+| Show the shelf as a list or a grid | The grid (or list) button next to the storage button, `Ctrl+G`; it changes the open tab only |
 | Keep the panel from hiding | The pin button |
 | Theme, accent, background and text colors, themes folder, transparency and blur, title bar, scale, auto-show, hot corner, autostart, context menu, preview on double-click, keep notes separate, delete to the Recycle Bin, reset position and size, reset all settings | The settings button |
 | Add or remove quick action tiles | The lightning button |
@@ -267,8 +271,9 @@ holds as many as fit. When there are enough tiles for at least one full row, the
 width up to the right edge of the buttons; with fewer tiles than a row holds, they keep the smallest size and don't
 change when the window is resized. In grid mode the window can't be narrower than two columns: switching to the
 grid widens a narrow window as needed. Selection, hover, the copy, preview, open and delete buttons, dragging,
-double-click and right click work as in the list; `←`/`→` move between tiles, `↑`/`↓` between rows. The chosen view
-is stored in `shelf.json` and reset together with the settings.
+double-click and right click work as in the list; `←`/`→` move between tiles, `↑`/`↓` between rows. Every tab
+of every workspace remembers its own view; search results use the view of the tab the search started from. The views
+are stored in `shelf.json` and reset together with the settings.
 
 Search filters the shelf as you type and highlights matches in titles; for text and links it also looks inside the
 content. Case and "ё"/"е" don't matter, and all words of the query must match. A query typed in the wrong keyboard
@@ -408,7 +413,8 @@ immediately, and secret keys are masked. Here you also choose whether a folder t
 engine a search tile uses: Google (default for the first search tile), Yandex, Bing, DuckDuckGo, YouTube or your own
 address where `%s` is replaced by the query. An engine already used by another tile can't be picked. A tile missing
 required settings is marked *Needs setup*. Clicking it on the shelf opens the editor before reading the clipboard or picking files. The arrows in a row move the tile up or down; dragging a row moves it
-anywhere, and while you drag, a line shows where the tile will land.
+anywhere, and while you drag, a line shows where the tile will land. Hiding the window cancels the drag. A description
+that doesn't fit its row is shown in full in a tooltip.
 
 While an action runs, a purple progress ring fills next to the pin in the title bar (an arc spins when the percentage
 is unknown). Its tooltip lists all running jobs with their stage and percentage. Stop cancels all jobs across workspaces.
@@ -439,7 +445,8 @@ The original tiles are Copy to Desktop, ZIP, PNG and Google search. *Reset all s
 in the current workspace and resets shared settings, including the theme, language, behavior, window position
 and size. It keeps all workspaces and their contents.
 
-The data folder contains `shelf.json`, with workspace names, IDs and the active ID under `workspaces`. The
+The data folder contains `shelf.json`, with workspace names, IDs, the active ID, and each workspace's first tab
+(`pinned_tab`) and tab views (`layouts`) under `workspaces`. The
 `items`, `watched` and `recycled` lists use the optional `workspace` field. Missing IDs refer to the first
 workspace. Its tile list stays in `actions.json`. Additional tile lists are stored by ID in
 `workspace-actions.json`. Both files can contain credentials. Restart Traydex after editing them by hand.
@@ -578,7 +585,10 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    its hit area each frame (`tooltip_source` in `InteractiveElementState`), the tooltip checks it against the hit test
    of the frame being drawn, and a change of the element under the cursor redraws the window while a tooltip is
    visible. The tooltip also appears under the cursor (22 px below its tip, aligned to the left) instead of right
-   next to it at the bottom right, where the cursor covered it. The patch is `vendor/gpui/src/elements/div.rs`, and
+   next to it at the bottom right, where the cursor covered it. Of nested elements with tooltips only the topmost one
+   under the cursor shows its tooltip (`HitTest::tooltip`), so moving between them always waits for the usual delay
+   instead of uncovering a tooltip that was already open underneath; the regression test is
+   `a_nested_tooltip_replaces_the_outer_one_only_after_the_usual_delay` in `src/gpui_tests.rs`. The patch is `vendor/gpui/src/elements/div.rs`, and
    `draw_roots`, `prepaint_tooltip` and `dispatch_mouse_event` in `vendor/gpui/src/window.rs`.
 7. **Line breaking.** Lines wrap by the Unicode UAX #14 algorithm (the `unicode-linebreak` crate) instead of
    upstream's list of "word characters", which still breaks a line before an opening bracket, splits Hindi words and
@@ -624,7 +634,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
     `vendor/gpui/src/text_system/line_wrapper.rs`, which Traydex also uses for its own cuts); the regression tests are
     the `truncated_text_*` tests and `truncation_never_leaves_a_space_or_punctuation_before_the_ellipsis`.
 12. **Dragged value.** `App::active_drag_value` returns the value of the current drag if it has the given type, so a
-    view can lift the tile that is being dragged (`vendor/gpui/src/app.rs`); the regression test is
+    view can lift the tile that is being dragged (`vendor/gpui/src/app.rs`). A mouse move without a pressed button
+    ends a drag whose release never reached the window, for example because the window was hidden
+    (`dispatch_mouse_event` in `vendor/gpui/src/window.rs`). The regression test for both is
     `active_drag_value_reports_the_dragged_value_until_release`.
 13. **Tasks during modal loops.** A task that runs a modal loop (Traydex starts its OLE drag out of the window from
     one) no longer blocks the other tasks until it returns: the Windows dispatcher clears its "wake message posted"

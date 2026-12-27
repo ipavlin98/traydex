@@ -199,6 +199,45 @@ fn tooltip_hides_when_its_element_is_covered_or_moves_away(cx: &mut TestAppConte
     }
 }
 
+#[gpui::test]
+fn a_nested_tooltip_replaces_the_outer_one_only_after_the_usual_delay(cx: &mut TestAppContext) {
+    let (outer, inner) = (Rc::new(Probe::default()), Rc::new(Probe::default()));
+    let shared = (outer.clone(), inner.clone());
+    let (_, cx) = cx.add_window_view(move |_, _| {
+        View(move || {
+            let (outer, inner) = shared.clone();
+            let tip = |probe: Rc<Probe>| {
+                move |_: &mut Window, cx: &mut gpui::App| {
+                    let probe = probe.clone();
+                    AnyView::from(cx.new(|_| Tip { probe }))
+                }
+            };
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .id("outer")
+                        .size(px(100.))
+                        .tooltip(tip(outer))
+                        .child(div().id("inner").size(px(40.)).tooltip(tip(inner))),
+                )
+                .into_any_element()
+        })
+    });
+    cx.run_until_parked();
+    let (on_inner, on_outer) = (point(px(20.), px(20.)), point(px(80.), px(80.)));
+    show_tooltip(cx, on_inner);
+    assert_eq!((outer.shown(cx), inner.shown(cx)), (false, true));
+    for (to, from_probe, to_probe) in [(on_outer, &inner, &outer), (on_inner, &outer, &inner)] {
+        cx.simulate_mouse_move(to, None, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!from_probe.shown(cx) && !to_probe.shown(cx), "nothing shows right after the move");
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        assert!(!from_probe.shown(cx) && to_probe.shown(cx), "the new tooltip comes after the delay");
+    }
+}
+
 fn wrapped(cx: &mut VisualTestContext, text: &str, chars: f32) -> Vec<String> {
     cx.update(|window, _| {
         let run = TextRun {
@@ -374,6 +413,11 @@ fn active_drag_value_reports_the_dragged_value_until_release(cx: &mut TestAppCon
     cx.simulate_mouse_up(point(px(20.), px(20.)), MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(lifted(cx), None);
+    cx.simulate_mouse_down(point(px(20.), px(60.)), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(point(px(20.), px(20.)), MouseButton::Left, Modifiers::default());
+    assert_eq!(lifted(cx), Some(Lifted(1)));
+    cx.simulate_mouse_move(point(px(20.), px(30.)), None, Modifiers::default());
+    assert_eq!(lifted(cx), None, "a release the window never heard about ends the drag");
 }
 
 #[gpui::test]

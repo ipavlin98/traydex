@@ -152,6 +152,8 @@ pub struct Strings {
     pub tab_text: &'static str,
     pub tab_notes: &'static str,
     pub tab_found: &'static str,
+    pub tab_menu: &'static str,
+    pub tab_first: &'static str,
     pub no_notes: &'static str,
     pub selected: &'static str,
     pub deselect_hint: &'static str,

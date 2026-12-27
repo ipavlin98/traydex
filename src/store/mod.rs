@@ -1,4 +1,5 @@
 mod files;
+mod filter;
 mod images;
 mod items;
 pub mod mention;
@@ -10,6 +11,7 @@ mod watched;
 mod workspaces;
 
 pub use files::{is_archive, is_image, restore_note, save_virtual, set_aside, vacant};
+pub use filter::Filter;
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
 pub use items::Origin;
 pub use settings::{
@@ -642,6 +644,7 @@ impl Store {
 
     pub fn reset_settings(&mut self) {
         *self.settings_mut() = Settings::default();
+        self.reset_tab_layouts();
     }
 
     fn touch(&mut self, unsaved: Unsaved) {

@@ -3,7 +3,7 @@ use super::{COPY_SELECTED, Confirm, Filter, Hovered, Page, Selection, Shelf, cop
 use crate::design::snap;
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
-use crate::store::{Item, ItemId, Layout, Store};
+use crate::store::{Item, ItemId, Store};
 use crate::system::DragEnd;
 use crate::textarea::CopiedNote;
 use gpui::*;
@@ -356,6 +356,7 @@ impl Shelf {
             }
             self.stop_pulse(cx);
             self.reveal_tab();
+            self.fit(cx);
             self.selection.reset();
             self.hover.clear();
             self.load_thumbnails(cx);
@@ -452,21 +453,6 @@ impl Shelf {
 
     pub(super) fn row_step(&self) -> isize {
         self.rows.get().columns.max(1) as isize
-    }
-
-    pub fn toggle_layout(&mut self, cx: &mut Context<Self>) {
-        self.update_settings(
-            |settings| {
-                settings.layout = match settings.layout {
-                    Layout::List => Layout::Grid,
-                    Layout::Grid => Layout::List,
-                }
-            },
-            cx,
-        );
-        self.fit(cx);
-        self.load_thumbnails(cx);
-        self.sync_animations(cx);
     }
 
     pub fn point(&mut self, key: &ItemId, cx: &mut Context<Self>) {

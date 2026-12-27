@@ -1,3 +1,4 @@
+use super::widgets::switch;
 use super::*;
 use crate::design::Raster;
 use crate::shelf::Rows;
@@ -121,6 +122,7 @@ impl Shelf {
                             .children(self.shown_tabs().map(|(index, filter)| {
                                 let active = self.filter() == filter;
                                 let count = self.count(filter);
+                                let open = self.menu().tab() == Some(filter);
                                 div()
                                     .id(("tab", index))
                                     .marked(format!("tab-{index}"))
@@ -136,6 +138,17 @@ impl Shelf {
                                     .child(filter.label())
                                     .child(div().text_color(t.faint).child(count.to_string()))
                                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_filter(filter, cx)))
+                                    .when(filter != Filter::Found, |d| {
+                                        d.on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.safe_listener(move |shelf, _, _, cx| {
+                                                cx.stop_propagation();
+                                                shelf.toggle_tab_menu(filter, cx);
+                                            }),
+                                        )
+                                        .when(!open, |d| d.tooltip(hint(t, Tip::muted(tr().tab_menu))))
+                                    })
+                                    .when(open, |d| d.child(self.tab_menu(t, filter, cx)))
                             })),
                     )
                     .children(self.lane_covers(t, Lane::Tabs, cx)),
@@ -144,8 +157,38 @@ impl Shelf {
             .child(tab_line::guide(t, self.lane(Lane::Tabs).clone(), active, self.animation_effects()))
     }
 
+    fn tab_menu(&self, t: Theme, filter: Filter, cx: &mut Context<Self>) -> Div {
+        let pinned = self.store().pinned_tab() == Some(filter);
+        let menu = div()
+            .id("tab-menu")
+            .marked("tab-menu")
+            .h(rem(size::CONTROL + space::M))
+            .px(rem(space::XL))
+            .flex()
+            .items_center()
+            .gap(rem(space::X3L))
+            .rounded(rem(radius::LARGE))
+            .border_1()
+            .border_color(t.border_strong)
+            .bg(t.surface)
+            .whitespace_nowrap()
+            .text_size(rem(text::SMALL))
+            .text_color(t.text)
+            .occlude()
+            .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
+            .child(tr().tab_first)
+            .child(
+                switch(t, "tab-first", pinned)
+                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_tab_pin(filter, cx))),
+            );
+        div().absolute().top_full().left_0().mt(rem(space::M)).child(
+            deferred(anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(menu))
+                .with_priority(1),
+        )
+    }
+
     pub(super) fn shelf_buttons(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let (glyph, tip) = match self.store().settings().layout {
+        let (glyph, tip) = match self.layout() {
             Layout::List => ("grid", tr().layout_grid),
             Layout::Grid => ("list", tr().layout_list),
         };
@@ -294,7 +337,7 @@ impl Shelf {
         let count = items.iter().filter(|item| self.catalog().exists(&item.id)).count();
         let fits = self.selection().is_empty() || self.selection_fits(window);
         let (inline, stacked) = (!self.selection().is_empty() && fits, !fits);
-        let grid_mode = self.store().settings().layout == Layout::Grid;
+        let grid_mode = self.layout() == Layout::Grid;
         let rows =
             if grid_mode { self.grid_rows(t, &items, window, cx) } else { self.list_rows(t, &items, window, cx) };
         let list = div()
