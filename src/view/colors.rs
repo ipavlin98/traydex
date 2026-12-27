@@ -1,4 +1,4 @@
-use super::widgets::{Finder, Marked, hint, icon, icon_button, setting};
+use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
 use crate::design::{glyph, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
 use crate::shelf::{Paint, Picking, SafeListener, Shelf};
@@ -39,7 +39,7 @@ fn device(count: f32, window: &Window) -> Pixels {
     px(count / window.scale_factor())
 }
 
-fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+pub(super) fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
     let scale = window.scale_factor();
     let at = |value: Pixels| px(snap(f32::from(value), scale));
     Bounds::from_corners(point(at(bounds.left()), at(bounds.top())), point(at(bounds.right()), at(bounds.bottom())))
@@ -134,7 +134,7 @@ impl Shelf {
             .marked(format!("{name}-colors"))
             .when(chosen.is_some(), |d| {
                 d.child(
-                    icon_button(t, SharedString::from(format!("{name}-reset")), "reset", tr().shortcut_reset, false)
+                    reset_button(t, SharedString::from(format!("{name}-reset")), tr().shortcut_reset)
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
                 )
             })
@@ -155,7 +155,7 @@ impl Shelf {
             .marked("text-colors")
             .when(custom, |d| {
                 d.child(
-                    icon_button(t, "text-auto", "reset", tr().text_auto, false)
+                    reset_button(t, "text-auto", tr().text_auto)
                         .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.set_paint(Paint::Text, None, cx))),
                 )
             })
@@ -181,7 +181,7 @@ impl Shelf {
             .child(face.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_picker(paint, cx))))
             .when_some(picking, |d, picking| {
                 d.child(
-                    div().absolute().top(rem(SWATCH + space::XS)).right_0().child(
+                    div().absolute().top(rem(SWATCH + space::S)).right_0().child(
                         deferred(
                             anchored()
                                 .anchor(gpui::Anchor::TopRight)
@@ -200,11 +200,11 @@ impl Shelf {
             .id("color-picker")
             .marked("color-picker")
             .w(rem(PICKER_WIDTH))
-            .p(rem(space::M))
+            .p(rem(space::S))
             .flex()
             .flex_col()
-            .gap(rem(space::M))
-            .rounded(rem(radius::CONTROL))
+            .gap(rem(space::S))
+            .rounded(rem(radius::LARGE))
             .border_1()
             .border_color(t.border_strong)
             .bg(t.surface)
@@ -269,7 +269,7 @@ impl Shelf {
     }
 }
 
-fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f32) {
+pub(super) fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f32) {
     let along = |offset: Pixels, length: Pixels| {
         let travel = length - inset * 2.;
         if travel <= px(0.) { 0. } else { ((offset - inset) / travel).clamp(0., 1.) }
@@ -277,7 +277,7 @@ fn fraction(at: Point<Pixels>, bounds: Bounds<Pixels>, inset: Pixels) -> (f32, f
     (along(at.x - bounds.left(), bounds.size.width), along(at.y - bounds.top(), bounds.size.height))
 }
 
-fn along(start: Pixels, length: Pixels, inset: Pixels, share: f32) -> Pixels {
+pub(super) fn along(start: Pixels, length: Pixels, inset: Pixels, share: f32) -> Pixels {
     start + inset + (length - inset * 2.) * share.clamp(0., 1.)
 }
 

@@ -5,12 +5,14 @@ mod items;
 mod list;
 mod media;
 mod mentions;
+mod motion;
 mod password;
 mod preview;
 mod rename;
 mod scroll;
 mod settings;
 mod share;
+mod slider;
 mod status;
 mod tab_line;
 mod tab_menu;
@@ -19,6 +21,7 @@ mod title;
 mod widgets;
 mod workspaces;
 
+use self::motion::drawn;
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{

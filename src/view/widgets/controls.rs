@@ -8,6 +8,7 @@ const BUTTON_PADDING: f32 = space::L;
 const BUTTON_TEXT: f32 = text::SMALL;
 const SAFE_ZONE: &str = "safe-zone";
 const SEGMENT: &str = "segment";
+const GLYPH_BUTTON: &str = "glyph-button";
 const HEADING_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
 
 #[derive(Clone, Copy)]
@@ -29,7 +30,7 @@ pub(in crate::view) fn icon_button(
 pub(in crate::view) fn bare_button(
     t: Theme,
     id: impl Into<ElementId>,
-    glyph: Svg,
+    glyph: impl IntoElement,
     tip: impl Into<Tip>,
     active: bool,
     hover: Rgba,
@@ -37,7 +38,21 @@ pub(in crate::view) fn bare_button(
     button_face(t, id, glyph, active, hover, Lit::Own).cursor_pointer().tooltip(hint(t, tip))
 }
 
-fn button_shell(id: impl Into<ElementId>, glyph: Svg) -> Stateful<Div> {
+pub(in crate::view) fn glyph_button(
+    t: Theme,
+    id: impl Into<ElementId>,
+    name: &'static str,
+    tip: impl Into<Tip>,
+) -> Stateful<Div> {
+    let glyph = icon(name, t.muted, glyph::M).group_hover(GLYPH_BUTTON, move |s| s.text_color(t.text));
+    button_shell(id, glyph).group(GLYPH_BUTTON).cursor_pointer().tooltip(hint(t, tip))
+}
+
+pub(in crate::view) fn reset_button(t: Theme, id: impl Into<ElementId>, tip: impl Into<Tip>) -> Stateful<Div> {
+    glyph_button(t, id, "reset", tip)
+}
+
+fn button_shell(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
         .size(rem(size::BUTTON))
@@ -49,7 +64,14 @@ fn button_shell(id: impl Into<ElementId>, glyph: Svg) -> Stateful<Div> {
         .child(glyph)
 }
 
-fn button_face(t: Theme, id: impl Into<ElementId>, glyph: Svg, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
+fn button_face(
+    t: Theme,
+    id: impl Into<ElementId>,
+    glyph: impl IntoElement,
+    active: bool,
+    hover: Rgba,
+    lit: Lit,
+) -> Stateful<Div> {
     let face = button_shell(id, glyph).when(active, |d| d.bg(t.active));
     match lit {
         Lit::Own => face.hover(move |s| s.bg(hover)),

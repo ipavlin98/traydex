@@ -38,7 +38,7 @@ pub struct TextInput {
     history: History,
     placeholder: SharedString,
     secret: bool,
-    bare: bool,
+    corner: Option<f32>,
     layout: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
     scroll: Pixels,
@@ -114,7 +114,7 @@ impl TextInput {
             history: History::default(),
             placeholder: placeholder.into(),
             secret,
-            bare: false,
+            corner: Some(radius::CONTROL),
             layout: None,
             bounds: None,
             scroll: px(0.),
@@ -124,7 +124,12 @@ impl TextInput {
     }
 
     pub fn bare(mut self) -> Self {
-        self.bare = true;
+        self.corner = None;
+        self
+    }
+
+    pub fn nested(mut self) -> Self {
+        self.corner = Some(radius::SMALL);
         self
     }
 
@@ -471,9 +476,9 @@ impl Render for TextInput {
             .h(rem(HEIGHT))
             .flex()
             .items_center()
-            .when(!self.bare, |d| {
+            .when_some(self.corner, |d, corner| {
                 d.px(rem(space::M))
-                    .rounded(rem(radius::CONTROL))
+                    .rounded(rem(corner))
                     .border_1()
                     .border_color(if focused { t.accent } else { t.border_strong })
                     .bg(t.bg)

@@ -448,6 +448,7 @@ impl Shelf {
         self.session.thaw();
         self.find_recycled(cx);
         if !self.desktop.visible() {
+            self.tabs.restart_line();
             self.sweep_expired(cx);
         }
         if self.fades() {

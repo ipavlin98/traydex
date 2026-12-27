@@ -256,10 +256,11 @@ impl Shelf {
             return None;
         }
         let notices = self.notices(cx);
-        let (text, name, glyph) = match notice {
-            Notice::Toast => (notices.toast()?.clone(), "toast-icon", icon("check", t.success, glyph::M)),
-            Notice::Alert => (notices.alert()?.clone(), "alert", icon("alert", t.danger, glyph::M)),
+        let (text, name, picture, color) = match notice {
+            Notice::Toast => (notices.toast()?.clone(), "toast-icon", "check", t.success),
+            Notice::Alert => (notices.alert()?.clone(), "alert", "alert", t.danger),
         };
+        let glyph = drawn(icon(picture, color, glyph::M), text.clone(), picture, self.animation_effects());
         Some(
             widgets::bare_button(t, name, glyph, text.clone(), false, t.hover)
                 .marked(name)

@@ -1,5 +1,7 @@
+use super::motion::chevron;
+use super::slider::Slider;
 use super::widgets::{
-    Finder, Look, Marked, bare_button, dimmed, hint, icon, icon_button, kbd, measure, measure_in, page, searched,
+    Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
     section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
 };
 use crate::actions::{Action, Destination, OutputKind, TileId};
@@ -93,7 +95,6 @@ fn theme_picks(catalog: &Catalog) -> Vec<ThemePick> {
 
 fn dropdown_name(menu: Dropdown) -> &'static str {
     match menu {
-        Dropdown::Transparency => "transparency",
         Dropdown::Scale => "scale",
         Dropdown::Language => "language",
         Dropdown::TileInput => "tile-input",
@@ -266,7 +267,7 @@ impl Shelf {
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover))
                     .child(picker.text(&picker.current))
-                    .child(icon("chevron", t.muted, glyph::XS))
+                    .child(chevron("chevron", open, t.muted, glyph::XS, self.animation_effects()))
                     .when(!fits && !open, |d| d.tooltip(hint(t, label)))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_menu(menu, cx))),
             )
@@ -456,14 +457,14 @@ impl Shelf {
             .gap(rem(space::XS))
             .when(!recording && changed, |d| {
                 d.child(
-                    icon_button(t, ("shortcut-reset", command as usize), "reset", tr().shortcut_reset, false)
+                    reset_button(t, ("shortcut-reset", command as usize), tr().shortcut_reset)
                         .marked(format!("shortcut-reset:{command:?}"))
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.reset_shortcut(command, cx))),
                 )
             })
             .child(
                 switch(t, format!("hotkey-{command:?}"), on)
-                    .mx(rem(space::S))
+                    .mr(rem(space::S))
                     .tooltip(hint(t, if on { tr().shortcut_off } else { tr().shortcut_on }))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.switch_hotkey(command, cx))),
             )
@@ -508,7 +509,7 @@ impl Shelf {
                 .gap(rem(space::XS))
                 .when(changed, |d| {
                     d.child(
-                        icon_button(t, ("restore", preference as usize), "reset", tr().shortcut_reset, false)
+                        reset_button(t, ("restore", preference as usize), tr().shortcut_reset)
                             .marked(format!("restore:{preference:?}"))
                             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.restore_setting(preference, cx))),
                     )
@@ -526,13 +527,13 @@ impl Shelf {
 
     fn appearance_section(&self, t: Theme, query: Finder, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = self.store().settings();
-        let transparency = Picker::of(
-            Dropdown::Transparency,
-            s.transparency,
-            TRANSPARENCIES.to_vec(),
-            |percent| if *percent == 0 { tr().off.into() } else { format!("{percent}%").into() },
-            |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
-        );
+        let transparency = Slider {
+            id: "transparency",
+            current: s.transparency,
+            stops: &TRANSPARENCIES,
+            label: |percent| format!("{percent}%").into(),
+            pick: |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
+        };
         let brand = Picker::of(
             Dropdown::Brand,
             s.brand,
@@ -566,7 +567,7 @@ impl Shelf {
                 query,
                 (tr().transparency, None),
                 Preference::Transparency,
-                self.dropdown(t, transparency, window, cx),
+                transparency.render(t, cx),
                 cx,
             ))
             .child(self.switch_option(

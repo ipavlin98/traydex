@@ -27,11 +27,12 @@ impl PageSearch {
 pub(super) struct Tabs {
     chosen: Filter,
     found: bool,
+    line: usize,
 }
 
 impl Tabs {
     pub(super) fn opening(pinned: Option<Filter>) -> Self {
-        Self { chosen: pinned.unwrap_or_default(), found: false }
+        Self { chosen: pinned.unwrap_or_default(), found: false, line: 0 }
     }
 
     pub(super) fn pick(&mut self, filter: Filter) {
@@ -40,11 +41,19 @@ impl Tabs {
             self.chosen = filter;
         }
     }
+
+    pub(super) fn restart_line(&mut self) {
+        self.line = self.line.wrapping_add(1);
+    }
 }
 
 impl Shelf {
     pub fn filter(&self) -> Filter {
         if self.tabs.found && self.catalog.searching() { Filter::Found } else { self.tabs.chosen }
+    }
+
+    pub(crate) fn tab_line(&self) -> usize {
+        self.tabs.line
     }
 
     pub(crate) fn shown_tabs(&self) -> impl Iterator<Item = (usize, Filter)> {

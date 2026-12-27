@@ -60,7 +60,13 @@ impl Line {
     }
 }
 
-pub(super) fn guide(t: Theme, scroll: ScrollHandle, active: Option<usize>, animated: bool) -> impl IntoElement {
+pub(super) fn guide(
+    t: Theme,
+    scroll: ScrollHandle,
+    active: Option<usize>,
+    line: usize,
+    animated: bool,
+) -> impl IntoElement {
     let buttons = lane_edges(&scroll);
     canvas(
         move |rail, window, cx| {
@@ -70,7 +76,7 @@ pub(super) fn guide(t: Theme, scroll: ScrollHandle, active: Option<usize>, anima
             let right = f32::from(tab.right() - area.left());
             let (left, right) = if animated {
                 let now = cx.background_executor().now();
-                let state = window.use_keyed_state("tab-line", cx, |_, _| Line {
+                let state = window.use_keyed_state(("tab-line", line), cx, |_, _| Line {
                     left: Spring::new(left),
                     right: Spring::new(right),
                     last: now,

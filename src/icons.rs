@@ -1,7 +1,15 @@
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
 
+pub mod motion;
+
 pub struct Assets;
+
+fn stroked(shape: &str) -> String {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>"
+    )
+}
 
 fn shape(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -168,9 +176,10 @@ impl AssetSource for Assets {
         if let Some(svg) = ring(path) {
             return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
-        Ok(shape(path).map(|shape| {
-            Cow::Owned(format!("<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>").into_bytes())
-        }))
+        if let Some(shape) = motion::frame(path) {
+            return Ok(Some(Cow::Owned(stroked(&shape).into_bytes())));
+        }
+        Ok(shape(path).map(|shape| Cow::Owned(stroked(shape).into_bytes())))
     }
 
     fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> {

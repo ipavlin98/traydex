@@ -542,3 +542,35 @@ fn page_search_scrolls_only_to_matches_that_are_not_fully_visible(cx: &mut TestA
     let (hit, view, _, _) = geometry(&mut h);
     assert!(hit.top() >= view.top() && hit.bottom() <= view.bottom(), "a match out of view is scrolled into it");
 }
+
+#[gpui::test]
+fn the_transparency_slider_follows_clicks_and_drags_in_steps(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.cx.simulate_resize(size(px(600.), px(1200.)));
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    h.refresh();
+    let track = h.cx.debug_bounds("slider:transparency").expect("slider");
+    let at = |share: f32| point(track.left() + track.size.width * share, track.center().y);
+    let saved = |h: &Harness| h.saved().settings().transparency;
+    for (share, percent) in [(0.48, 20), (0.99, 40), (0.52, 20), (0.01, 0)] {
+        h.cx.simulate_click(at(share), Modifiers::default());
+        h.settle();
+        assert_eq!(saved(&h), percent, "click at {share}");
+    }
+    h.cx.simulate_mouse_down(at(0.01), MouseButton::Left, Modifiers::default());
+    h.cx.simulate_mouse_move(at(0.1), MouseButton::Left, Modifiers::default());
+    h.cx.simulate_mouse_move(at(0.5), MouseButton::Left, Modifiers::default());
+    h.settle();
+    assert_eq!(saved(&h), 20, "the value changes while dragging");
+    let beyond = point(track.right() + px(40.), track.bottom() + px(60.));
+    h.cx.simulate_mouse_move(beyond, MouseButton::Left, Modifiers::default());
+    h.cx.simulate_mouse_up(beyond, MouseButton::Left, Modifiers::default());
+    h.settle();
+    assert_eq!(saved(&h), 40, "a drag past the end stops at the last step");
+    h.cx.simulate_mouse_move(at(0.01), None, Modifiers::default());
+    h.settle();
+    assert_eq!(saved(&h), 40, "nothing moves after the button is released");
+    h.refresh();
+    click(&mut h, "restore:Transparency");
+    assert_eq!(saved(&h), 0);
+}

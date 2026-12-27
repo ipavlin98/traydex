@@ -156,7 +156,7 @@ impl Shelf {
         .detach();
         let search = cx.new(|cx| TextInput::new(String::new(), tr().search_placeholder, false, cx).bare());
         let find = cx.new(|cx| TextInput::new(String::new(), tr().search_placeholder, false, cx).bare());
-        let hex = cx.new(|cx| TextInput::new(String::new(), "#000000", false, cx));
+        let hex = cx.new(|cx| TextInput::new(String::new(), "#000000", false, cx).nested());
         let notices = cx.new(|_| Notices::default());
         let jobs = cx.new(|_| Jobs::default());
         let updates = cx.new(|_| Updates::default());

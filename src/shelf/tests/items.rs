@@ -1,5 +1,6 @@
 use super::*;
 use crate::system::DragEnd;
+use gpui::ScaledPixels;
 use std::collections::HashSet;
 
 #[gpui::test]
@@ -261,37 +262,54 @@ fn page_tabs(h: &mut Harness, button: &'static str) {
     }
 }
 
+fn underline(h: &mut Harness) -> (ScaledPixels, ScaledPixels) {
+    let theme = h.read(|shelf| shelf.theme());
+    h.refresh();
+    let tabs = h.cx.debug_bounds("tabs").expect("tab strip");
+    h.cx.update(|window, _| {
+        let quads = window.painted_quads();
+        let rail = quads
+            .iter()
+            .find(|q| {
+                q.background == theme.border.into() && q.bounds.bottom() == tabs.bottom().scale(window.scale_factor())
+            })
+            .expect("rule below the tabs");
+        let line = quads
+            .iter()
+            .find(|q| q.background == theme.text.into() && q.bounds.top() == rail.bounds.top())
+            .expect("active tab underline on the rule");
+        assert_eq!(line.bounds.bottom(), rail.bounds.bottom());
+        (line.bounds.left(), line.bounds.right())
+    })
+}
+
+fn tab_edges(h: &mut Harness, mark: &'static str) -> (ScaledPixels, ScaledPixels) {
+    let tab = h.cx.debug_bounds(mark).expect(mark);
+    let scale = h.cx.update(|window, _| window.scale_factor());
+    (tab.left().scale(scale), tab.right().scale(scale))
+}
+
+#[gpui::test]
+fn tab_underline_stands_at_the_opening_tab_when_the_window_is_shown_again(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, every_kind);
+    h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
+    h.act(|shelf, _, cx| shelf.toggle_tab_pin(Filter::Text, cx));
+    let first = tab_edges(&mut h, "tab-0");
+    let text = tab_edges(&mut h, "tab-3");
+    assert_eq!(underline(&mut h), first);
+    h.act(|shelf, _, cx| shelf.hide("test", cx));
+    h.send(Event::Toggle);
+    assert!(h.fake.state().visible);
+    assert_eq!(underline(&mut h), text);
+}
+
 #[gpui::test]
 fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, every_kind);
     h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
     h.refresh();
-    let theme = h.read(|shelf| shelf.theme());
-    let tabs = h.cx.debug_bounds("tabs").expect("tab strip");
-    let first = h.cx.debug_bounds("tab-0").expect("all");
-    let text = h.cx.debug_bounds("tab-3").expect("text");
-    let underline = |h: &mut Harness| {
-        h.refresh();
-        h.cx.update(|window, _| {
-            let quads = window.painted_quads();
-            let rail = quads
-                .iter()
-                .find(|q| {
-                    q.background == theme.border.into()
-                        && q.bounds.bottom() == tabs.bottom().scale(window.scale_factor())
-                })
-                .expect("rule below the tabs");
-            let line = quads
-                .iter()
-                .find(|q| q.background == theme.text.into() && q.bounds.top() == rail.bounds.top())
-                .expect("active tab underline on the rule");
-            assert_eq!(line.bounds.bottom(), rail.bounds.bottom());
-            (line.bounds.left(), line.bounds.right())
-        })
-    };
-    let scale = h.cx.update(|window, _| window.scale_factor());
-    let start = (first.left().scale(scale), first.right().scale(scale));
-    let end = (text.left().scale(scale), text.right().scale(scale));
+    let start = tab_edges(&mut h, "tab-0");
+    let end = tab_edges(&mut h, "tab-3");
     assert_eq!(underline(&mut h), start);
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Text, cx));
     h.refresh();
