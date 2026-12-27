@@ -761,6 +761,7 @@ pub(crate) struct CursorStyleRequest {
 pub(crate) struct HitTest {
     pub(crate) ids: SmallVec<[HitboxId; 8]>,
     pub(crate) hover_hitbox_count: usize,
+    pub(crate) tooltip: Option<HitboxId>,
 }
 
 /// A type of window control area that corresponds to the platform window.
@@ -839,6 +840,10 @@ impl HitboxId {
         window.mouse_hit_test.ids.contains(&self)
     }
 
+    pub(crate) fn is_tooltip_target(self, window: &Window) -> bool {
+        window.mouse_hit_test.tooltip == Some(self)
+    }
+
     fn next(mut self) -> HitboxId {
         HitboxId(self.0.wrapping_add(1))
     }
@@ -857,6 +862,7 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    pub(crate) tooltip: bool,
 }
 
 impl Hitbox {
@@ -1193,6 +1199,9 @@ impl Frame {
                 && y < device(bounds.bottom());
             if inside {
                 hit_test.ids.push(hitbox.id);
+                if hitbox.tooltip && !set_hover_hitbox_count && hit_test.tooltip.is_none() {
+                    hit_test.tooltip = Some(hitbox.id);
+                }
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
                 {
@@ -5433,9 +5442,21 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            tooltip: false,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
+    }
+
+    pub(crate) fn mark_tooltip_hitbox(&mut self, hitbox: &Hitbox) {
+        if let Some(inserted) = self
+            .next_frame
+            .hitboxes
+            .last_mut()
+            .filter(|inserted| inserted.id == hitbox.id)
+        {
+            inserted.tooltip = true;
+        }
     }
 
     /// Set a hitbox which will act as a control area of the platform window.
