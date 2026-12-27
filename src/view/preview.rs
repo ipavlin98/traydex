@@ -399,7 +399,7 @@ impl Shelf {
                         )
                     })
                     .child(
-                        copy_button(t, copy, copied, Tip::keys(tr().copy, &self.keys(Command::Copy)), t.hover, self.animation_effects())
+                        copy_button(t, copy, copied, Tip::keys(tr().copy, &self.keys(Command::Copy)), t.hover)
                             .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.copy_previewed(cx))),
                     )
                     .child(

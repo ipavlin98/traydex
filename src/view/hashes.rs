@@ -51,7 +51,7 @@ fn computed_row(
     label: &'static str,
     value: &str,
     id: SharedString,
-    (copied, animated): (bool, bool),
+    copied: bool,
     cx: &mut Context<Shelf>,
 ) -> Div {
     let lines: Vec<String> =
@@ -68,7 +68,7 @@ fn computed_row(
         t,
         label,
         value,
-        copy_button(t, id.clone(), copied, Tip::from(tr().copy), t.hover, animated)
+        copy_button(t, id.clone(), copied, Tip::from(tr().copy), t.hover)
             .marked(id)
             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.copy_text(text.clone(), origin.clone(), cx))),
     )
@@ -188,8 +188,8 @@ impl Shelf {
                         let (sha, md5) = ids(index);
                         let (sha_copied, md5_copied) = (copied.as_ref() == Some(&sha), copied.as_ref() == Some(&md5));
                         card(t, index, file_name(&digest.path))
-                            .child(computed_row(t, "SHA-256", &digest.sha256, sha, (sha_copied, animated), cx))
-                            .child(computed_row(t, "MD5", &digest.md5, md5, (md5_copied, animated), cx))
+                            .child(computed_row(t, "SHA-256", &digest.sha256, sha, sha_copied, cx))
+                            .child(computed_row(t, "MD5", &digest.md5, md5, md5_copied, cx))
                             .child(self.verdict_row(t, index, digest.verdict.as_ref(), digest.report(), window, cx))
                     })
                     .collect()

@@ -122,7 +122,6 @@ impl Shelf {
                     copied,
                     Tip::keys(tr().copy, &self.card_keys(item, Command::Copy)).or(&[tr().right_click]),
                     t.bg,
-                    self.animation_effects(),
                 )
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| {
                     cx.stop_propagation();
@@ -251,16 +250,11 @@ impl Shelf {
     ) -> Stateful<Div> {
         let key = item.id.clone();
         let (selected, _) = self.item_state(item);
-        let preview = div()
-            .relative()
-            .flex_shrink_0()
-            .child(picture_badge(t, self.item_picture(item, cx), item.icon(), ICON_SIZE))
-            .child(faded_in(
-                badge_icon(t, "check", ICON_SIZE, true).absolute().top_0().left_0(),
-                "selection",
-                selected,
-                self.animation_effects(),
-            ));
+        let preview = if selected {
+            badge_icon(t, "check", ICON_SIZE, true)
+        } else {
+            picture_badge(t, self.item_picture(item, cx), item.icon(), ICON_SIZE)
+        };
         let pointer = !self.hovered().keyboard();
         let lit = self.hovered().lit(&Hovered::Item(key.clone()));
         let level = self.pulse_level(&key, cx);
@@ -408,13 +402,9 @@ impl Shelf {
             .overflow_hidden()
             .when(pointer, |d| d.hover(move |s| s.bg(t.hover).border_color(hover_border)));
         let cover = self.cover(t, item, exists, width - 2., height - TILE_FOOTER - 2., cx);
-        let mark = faded_in(
-            badge_icon(t, "check", TILE_BADGE, true).rounded(rem(TILE_OVERLAY_RADIUS - size::HAIRLINE)),
-            "selection",
-            selected,
-            self.animation_effects(),
-        );
-        let covered = if selected { TILE_BADGE + TILE_BADGE_GAP } else { 0. };
+        let mark = selected
+            .then(|| badge_icon(t, "check", TILE_BADGE, true).rounded(rem(TILE_OVERLAY_RADIUS - size::HAIRLINE)));
+        let covered = if mark.is_some() { TILE_BADGE + TILE_BADGE_GAP } else { 0. };
         self.item_events(tile, item, cx)
             .child(cover)
             .child(
@@ -436,14 +426,14 @@ impl Shelf {
                             .line_height(rem(line::CAPTION)),
                     ),
             )
-            .child(
-                div()
-                    .absolute()
-                    .bottom(rem(TILE_BADGE_MARGIN))
-                    .right(rem(TILE_PADDING))
-                    .when(selected, |d| d.marked(format!("tile-badge:{key}")))
-                    .child(mark),
-            )
+            .when_some(mark, |d, mark| {
+                d.child(
+                    mark.absolute()
+                        .bottom(rem(TILE_BADGE_MARGIN))
+                        .right(rem(TILE_PADDING))
+                        .marked(format!("tile-badge:{key}")),
+                )
+            })
             .child(
                 div()
                     .absolute()

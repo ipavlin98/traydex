@@ -6,7 +6,7 @@ impl Shelf {
         if saved.is_empty() {
             return None;
         }
-        let chips = Chips { full: self.tiles().full(), animated: self.animation_effects(), finder };
+        let chips = Chips { full: self.tiles().full(), finder };
         let buttons = saved
             .iter()
             .rev()

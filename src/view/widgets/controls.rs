@@ -1,4 +1,3 @@
-use super::super::motion::drawn;
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
 use crate::design::{glyph, line, opacity, radius, rem, size, space, text};
 use crate::i18n::tr;
@@ -114,12 +113,11 @@ pub(in crate::view) fn copy_button(
     copied: bool,
     tip: Tip,
     hover: Rgba,
-    animated: bool,
 ) -> Stateful<Div> {
     let (glyph, tip) = if copied {
-        (drawn(icon("check", t.success, glyph::M), "copied", "check", animated), Tip::from(tr().copied))
+        (icon("check", t.success, glyph::M), Tip::from(tr().copied))
     } else {
-        (icon("copy", t.muted, glyph::M).into_any_element(), tip)
+        (icon("copy", t.muted, glyph::M), tip)
     };
     bare_button(t, id, glyph, tip, false, hover).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }

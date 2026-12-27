@@ -20,7 +20,7 @@ mod title;
 mod widgets;
 mod workspaces;
 
-use self::motion::{drawn, faded_in};
+use self::motion::drawn;
 use self::scroll::glide;
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
