@@ -104,7 +104,7 @@ impl Shelf {
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_tab_pin(filter, cx))),
                 ),
             )
-            .child(div().h(px(size::HAIRLINE)).mx(rem(-space::XL)).my(rem(space::XS)).bg(t.border))
+            .child(div().h(px(size::HAIRLINE)).mx(rem(space::XS - space::XL)).my(rem(space::XS)).bg(t.border))
             .child(self.stepper(t, filter, sort, cx))
             .when(filter != Filter::Notes, |d| {
                 d.child(self.stepper(t, filter, expires, cx)).when(due > 0, |d| {
@@ -144,7 +144,7 @@ impl Shelf {
         };
         let restore = reset.map(|reset| {
             let id = SharedString::from(format!("{id}-reset"));
-            glyph_button(t, id.clone(), "reset", tr().shortcut_reset)
+            icon_button(t, id.clone(), "reset", tr().shortcut_reset, false)
                 .marked(id)
                 .on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, filter, cx)))
         });
