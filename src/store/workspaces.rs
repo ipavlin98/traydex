@@ -1,4 +1,4 @@
-use super::{Item, ItemId, Store, Unsaved, mention, squash};
+use super::{Filter, Item, ItemId, Store, Unsaved, mention, squash};
 use crate::i18n::{fill, tr};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -33,6 +33,8 @@ impl fmt::Display for WorkspaceId {
 pub struct Workspace {
     id: WorkspaceId,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinned_tab: Option<Filter>,
 }
 
 impl Workspace {
@@ -146,6 +148,21 @@ impl Store {
         true
     }
 
+    pub fn pinned_tab(&self) -> Option<Filter> {
+        self.workspaces.find(self.workspace())?.pinned_tab
+    }
+
+    pub fn toggle_tab_pin(&mut self, tab: Filter) {
+        let active = self.workspace();
+        if tab == Filter::Found {
+            return;
+        }
+        if let Some(space) = self.workspaces.list.iter_mut().find(|space| space.id == active) {
+            space.pinned_tab = (space.pinned_tab != Some(tab)).then_some(tab);
+            self.touch(Unsaved::Now);
+        }
+    }
+
     pub fn suggested_workspace(&self) -> String {
         let mut number = self.workspaces.list.len() + 1;
         loop {
@@ -168,7 +185,7 @@ impl Store {
         }
         let id = WorkspaceId(self.workspaces.last.0.checked_add(1)?);
         self.workspaces.last = id;
-        self.workspaces.list.push(Workspace { id, name });
+        self.workspaces.list.push(Workspace { id, name, pinned_tab: None });
         self.touch(Unsaved::Now);
         Some(id)
     }

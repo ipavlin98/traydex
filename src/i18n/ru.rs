@@ -39,6 +39,8 @@ pub(super) static RU: Strings = Strings {
     tab_text: "Текст",
     tab_notes: "Заметки",
     tab_found: "Поиск",
+    tab_menu: "ПКМ — меню вкладки",
+    tab_first: "Открывать первой",
     no_notes: "Заметок пока нет",
     selected: "Выбрано: {}",
     deselect_hint: "Снять выделение",

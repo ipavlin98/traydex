@@ -39,6 +39,8 @@ pub(super) static HI: Strings = Strings {
     tab_text: "टेक्स्ट",
     tab_notes: "नोट्स",
     tab_found: "खोज",
+    tab_menu: "टैब मेनू के लिए राइट-क्लिक करें",
+    tab_first: "पहले खोलें",
     no_notes: "अभी कोई नोट नहीं",
     selected: "चयनित: {}",
     deselect_hint: "चयन हटाएँ",

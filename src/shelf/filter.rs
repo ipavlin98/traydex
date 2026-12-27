@@ -1,8 +1,8 @@
+use super::settings::{Popup, Trigger};
 use super::{Page, Shelf};
-use crate::i18n::tr;
 use crate::input::TextInput;
 use crate::search::Query;
-use crate::store::{Item, ItemId, Kind};
+use crate::store::{Filter, Item, ItemId};
 use gpui::*;
 
 pub(super) struct PageSearch {
@@ -21,50 +21,16 @@ impl PageSearch {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Default)]
-pub enum Filter {
-    #[default]
-    All,
-    Files,
-    Images,
-    Text,
-    Notes,
-    Found,
-}
-
-impl Filter {
-    pub const ALL: [Filter; 5] = [Filter::All, Filter::Files, Filter::Images, Filter::Text, Filter::Notes];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Filter::All => tr().tab_all,
-            Filter::Files => tr().tab_files,
-            Filter::Images => tr().tab_images,
-            Filter::Text => tr().tab_text,
-            Filter::Notes => tr().tab_notes,
-            Filter::Found => tr().tab_found,
-        }
-    }
-
-    pub fn matches(self, item: &Item, separate_notes: bool) -> bool {
-        match self {
-            Filter::All => !(separate_notes && item.note()),
-            Filter::Files => matches!(item.kind, Kind::File | Kind::Folder),
-            Filter::Images => item.kind == Kind::Image,
-            Filter::Text => matches!(item.kind, Kind::Text | Kind::Link) || (item.note() && !separate_notes),
-            Filter::Notes => item.note(),
-            Filter::Found => true,
-        }
-    }
-}
-
-#[derive(Default)]
 pub(super) struct Tabs {
     chosen: Filter,
     found: bool,
 }
 
 impl Tabs {
+    pub(super) fn opening(pinned: Option<Filter>) -> Self {
+        Self { chosen: pinned.unwrap_or_default(), found: false }
+    }
+
     pub(super) fn pick(&mut self, filter: Filter) {
         self.found = filter == Filter::Found;
         if !self.found {
@@ -81,6 +47,27 @@ impl Shelf {
     pub(crate) fn shown_tabs(&self) -> impl Iterator<Item = (usize, Filter)> {
         let found = self.catalog.searching().then_some((Filter::ALL.len(), Filter::Found));
         found.into_iter().chain(Filter::ALL.into_iter().enumerate())
+    }
+
+    pub fn toggle_tab_pin(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.store.toggle_tab_pin(filter);
+        cx.notify();
+    }
+
+    pub fn toggle_tab_menu(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        if self.menu.dismissed.take() == Some(Trigger::Tab(filter)) {
+            return;
+        }
+        self.menu.popup = Some(Popup::Tab(filter));
+        cx.notify();
+    }
+
+    pub(super) fn return_to_pinned_tab(&mut self, cx: &mut Context<Self>) {
+        if let Some(pinned) = self.store.pinned_tab()
+            && !self.catalog.searching()
+        {
+            self.set_filter(pinned, cx);
+        }
     }
 
     pub(super) fn search_started(&mut self) {

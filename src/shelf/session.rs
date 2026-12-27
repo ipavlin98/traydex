@@ -690,6 +690,7 @@ impl Shelf {
         self.confirming = None;
         self.menu.close();
         self.navigate(Screen::Shelf, cx);
+        self.return_to_pinned_tab(cx);
         self.animations.update(cx, |animations, cx| animations.set_active(false, cx));
         self.after_update(|desktop| desktop.hide(), cx);
     }

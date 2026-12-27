@@ -1,5 +1,5 @@
 use super::settings::{Popup, Trigger};
-use super::{Filter, Page, Screen, Shelf, WorkspaceHover};
+use super::{Page, Screen, Shelf, WorkspaceHover};
 use crate::i18n::tr;
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::{WorkspaceId, WorkspaceRemoval};
@@ -19,7 +19,7 @@ impl Shelf {
     pub(crate) fn workspace_panel(&self) -> Option<&WorkspacePanel> {
         match &self.menu.popup {
             Some(Popup::Workspaces(panel)) => Some(panel),
-            Some(Popup::Options(_) | Popup::Color(_)) | None => None,
+            Some(Popup::Options(_) | Popup::Color(_) | Popup::Tab(_)) | None => None,
         }
     }
 
@@ -178,10 +178,11 @@ impl Shelf {
         self.hover.clear();
         self.clear_search(cx);
         self.clear_page_search(cx);
-        self.tabs.pick(Filter::All);
+        self.tabs.pick(self.store.pinned_tab().unwrap_or_default());
         for scroll in [self.scroll(Page::Shelf), self.scroll(Page::Actions), &self.tab_strip, &self.tile_strip] {
             scroll.set_offset(Point::default());
         }
+        self.reveal_tab();
         self.notices.update(cx, |notices, cx| notices.clear(cx));
         self.items_changed(cx);
         self.fit(cx);

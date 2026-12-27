@@ -39,6 +39,8 @@ pub(super) static ZH: Strings = Strings {
     tab_text: "文本",
     tab_notes: "笔记",
     tab_found: "搜索",
+    tab_menu: "右键单击打开标签页菜单",
+    tab_first: "优先打开",
     no_notes: "还没有笔记",
     selected: "已选择：{}",
     deselect_hint: "取消选择",

@@ -39,6 +39,8 @@ pub(super) static EN: Strings = Strings {
     tab_text: "Text",
     tab_notes: "Notes",
     tab_found: "Search",
+    tab_menu: "Right-click for the tab menu",
+    tab_first: "Open first",
     no_notes: "No notes yet",
     selected: "Selected: {}",
     deselect_hint: "Clear selection",
