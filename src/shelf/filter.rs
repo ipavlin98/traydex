@@ -4,7 +4,7 @@ use crate::actions::natural;
 use crate::i18n::{fill, tr};
 use crate::input::TextInput;
 use crate::search::Query;
-use crate::store::{Filter, Item, ItemId, Layout, Sort};
+use crate::store::{Expiry, Filter, Item, ItemId, Layout, Sort};
 use gpui::*;
 use std::cmp::Reverse;
 
@@ -82,7 +82,15 @@ impl Shelf {
     }
 
     pub fn step_tab_sort(&mut self, filter: Filter, next: bool, cx: &mut Context<Self>) {
-        self.store.set_tab_sort(filter, self.store.tab_sort(filter).step(next));
+        self.sort_tab(filter, self.store.tab_sort(filter).step(next), cx);
+    }
+
+    pub fn reset_tab_sort(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.sort_tab(filter, Sort::default(), cx);
+    }
+
+    fn sort_tab(&mut self, filter: Filter, sort: Sort, cx: &mut Context<Self>) {
+        self.store.set_tab_sort(filter, sort);
         self.load_thumbnails(cx);
         self.sync_animations(cx);
         cx.notify();
@@ -93,6 +101,11 @@ impl Shelf {
             self.store.set_tab_expiry(filter, expiry);
             cx.notify();
         }
+    }
+
+    pub fn reset_tab_expiry(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.store.set_tab_expiry(filter, Expiry::default());
+        cx.notify();
     }
 
     pub(super) fn sweep_expired(&mut self, cx: &mut Context<Self>) {

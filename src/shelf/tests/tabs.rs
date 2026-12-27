@@ -126,4 +126,8 @@ fn stepping_past_a_short_term_removes_nothing(cx: &mut TestAppContext) {
     click(&mut h, "tab-expiry-next");
     h.keys("escape");
     assert_eq!(h.titles(), ["старая"]);
+    right_click(&mut h, "tab-3");
+    click(&mut h, "tab-expiry-reset");
+    assert_eq!(h.saved().tab_expiry(Filter::Text), Expiry::Never);
+    assert!(h.cx.debug_bounds("tab-expiry-reset").is_none(), "nothing to reset at the default");
 }

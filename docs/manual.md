@@ -216,7 +216,8 @@ while keeping pins and note links.
   can be chosen, turning the switch on for another tab moves the choice, and the tabs keep their places. New cards
   still open *All*. *Reset all settings* keeps the choice.
 - The same menu has *Sort cards* (*New*, *Name*, *Size*) and, on every tab except *Notes*, *Remove after* (*Never*, *Day*,
-  *Week*, *Month*). The arrows or the wheel change the value. Both belong to the tab in this workspace; new workspaces
+  *Week*, *Month*). The arrows or the wheel change the value, and a reset button
+  appears next to a value other than the default. Both belong to the tab in this workspace; new workspaces
   copy the sorting from *Main*, and *Reset all settings* clears both. Search results use the sorting of the tab the
   search started from. Pinned cards stay first; folders and missing files come last by size.
 - *Remove after* takes off cards kept longer than the term. A card on *All* and on its own tab follows the shorter term.

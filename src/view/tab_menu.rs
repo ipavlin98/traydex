@@ -1,10 +1,12 @@
-use super::widgets::{disabled_button, switch};
+use super::widgets::{disabled_button, inset, switch};
 use super::*;
 use crate::store::{Expiry, Sort};
 
 const ROW: f32 = size::CONTROL;
+const GLYPH_BUTTON: &str = "glyph-button";
 
 type Step = fn(&mut Shelf, Filter, bool, &mut Context<Shelf>);
+type Reset = fn(&mut Shelf, Filter, &mut Context<Shelf>);
 
 struct Stepper {
     id: &'static str,
@@ -14,6 +16,7 @@ struct Stepper {
     back: bool,
     forward: bool,
     step: Step,
+    reset: Option<Reset>,
 }
 
 fn sort_label(sort: Sort) -> &'static str {
@@ -33,6 +36,20 @@ fn expiry_label(expiry: Expiry) -> &'static str {
     }
 }
 
+fn glyph_button(t: Theme, id: SharedString, name: &'static str, tip: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .group(GLYPH_BUTTON)
+        .size(rem(size::BUTTON))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .tooltip(hint(t, tip))
+        .child(icon(name, t.muted, glyph::M).group_hover(GLYPH_BUTTON, move |s| s.text_color(t.text)))
+}
+
 fn row(label: &'static str) -> Div {
     div().h(rem(ROW)).flex().items_center().justify_between().gap(rem(space::X3L)).child(label)
 }
@@ -42,14 +59,16 @@ impl Shelf {
         let pinned = self.store().pinned_tab() == Some(filter);
         let labels = Sort::ALL.map(sort_label).into_iter().chain(Expiry::ALL.map(expiry_label));
         let width = labels.map(|label| measure(window, label, text::SMALL)).fold(0., f32::max).ceil();
+        let sorting = self.store().tab_sort(filter);
         let sort = Stepper {
             id: "tab-sort",
             label: tr().tab_sort,
-            value: sort_label(self.store().tab_sort(filter)),
+            value: sort_label(sorting),
             width,
             back: true,
             forward: true,
             step: Shelf::step_tab_sort,
+            reset: (sorting != Sort::default()).then_some(Shelf::reset_tab_sort),
         };
         let expiry = self.store().tab_expiry(filter);
         let expires = Stepper {
@@ -60,6 +79,7 @@ impl Shelf {
             back: expiry.step(false).is_some(),
             forward: expiry.step(true).is_some(),
             step: Shelf::step_tab_expiry,
+            reset: (expiry != Expiry::default()).then_some(Shelf::reset_tab_expiry),
         };
         let due = self.store().expired().len();
         let menu = div()
@@ -84,6 +104,7 @@ impl Shelf {
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_tab_pin(filter, cx))),
                 ),
             )
+            .child(div().h(px(size::HAIRLINE)).mx(rem(-space::XL)).my(rem(space::XS)).bg(t.border))
             .child(self.stepper(t, filter, sort, cx))
             .when(filter != Filter::Notes, |d| {
                 d.child(self.stepper(t, filter, expires, cx)).when(due > 0, |d| {
@@ -105,7 +126,7 @@ impl Shelf {
     }
 
     fn stepper(&self, t: Theme, filter: Filter, stepper: Stepper, cx: &mut Context<Self>) -> Div {
-        let Stepper { id, label, value, width, back, forward, step } = stepper;
+        let Stepper { id, label, value, width, back, forward, step, reset } = stepper;
         let arrow = |next: bool, enabled: bool, cx: &mut Context<Self>| {
             let (side, glyph, tip) = if next {
                 ("next", "chevron-right", tr().next)
@@ -114,24 +135,32 @@ impl Shelf {
             };
             let id = SharedString::from(format!("{id}-{side}"));
             let button = if enabled {
-                icon_button(t, id.clone(), glyph, tip, false)
+                glyph_button(t, id.clone(), glyph, tip)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| step(shelf, filter, next, cx)))
             } else {
                 disabled_button(t, id.clone(), glyph)
             };
             button.marked(id)
         };
+        let restore = reset.map(|reset| {
+            let id = SharedString::from(format!("{id}-reset"));
+            glyph_button(t, id.clone(), "reset", tr().shortcut_reset)
+                .marked(id)
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| reset(shelf, filter, cx)))
+        });
+        let edge = (size::BUTTON - glyph::M) / 2. + inset("chevron-left", glyph::M);
         let control = div()
             .id(id)
             .flex()
             .items_center()
-            .mr(rem(-space::XS))
+            .mr(rem(-edge))
             .on_scroll_wheel(cx.safe_listener(move |shelf, event: &ScrollWheelEvent, _, cx| {
                 cx.stop_propagation();
                 if let Some(next) = shelf.wheel_step(event) {
                     step(shelf, filter, next, cx);
                 }
             }))
+            .child(div().size(rem(size::BUTTON)).flex_shrink_0().children(restore))
             .child(arrow(false, back, cx))
             .child(div().marked(format!("{id}-value")).w(rem(width)).text_center().child(value))
             .child(arrow(true, forward, cx));
