@@ -753,6 +753,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 )
                 .collect();
             check.all_in_window(&controls, false);
+            check.group_inside("transparency", &["slider-value:transparency", "slider:transparency"], true);
             if matches!(scene, Scene::Languages) {
                 check.in_window("language-menu", true);
             }
@@ -760,6 +761,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 check.in_window("color-picker", true);
                 check.inside("picker-shade", "color-picker", true);
                 check.inside("picker-hue", "color-picker", true);
+                check.inside("picker-hex", "color-picker", true);
             }
         }
         Scene::Actions | Scene::FullActions => {

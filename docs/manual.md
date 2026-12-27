@@ -322,7 +322,7 @@ the initial format list that Windows builds when the drag starts does include th
 accept it. Images are offered as a file and in the available image formats, and the target picks the one it
 supports. Unsupported formats show an error message.
 
-Window transparency (*Off* by default, or 5–40% in steps of 5%, a drop-down list) and blurring what's behind the
+Window transparency (a slider, 0–40% in steps of 5%, 0% by default) and blurring what's behind the
 window are set in *Appearance*. Transparency applies to the whole window, text and tiles included. Blur is the system
 one (*Light*, Aero); Windows doesn't let apps set its strength. With transparency off there's nothing to see through, so
 the blur switch is locked.
@@ -332,7 +332,9 @@ the whole window in the system compositor (the window is layered, `SetLayeredWin
 the blur behind it fades together with the content and both settings work at once. While the Windows *Animation
 effects* setting (*Settings → Accessibility → Visual effects*) is off, Traydex doesn't animate at all, whatever its own
 settings say, and it follows a change of that setting without a restart. The underline slides between shelf tabs
-whenever Windows animation effects are on, independently of the *Window animation* switch.
+whenever Windows animation effects are on, independently of the *Window animation* switch; when the window opens, it
+already stands at the tab that opens first. The check mark and the error icon in the title bar draw themselves when they
+appear, and the arrow of an open drop-down list turns up. With animation effects off, both change at once.
 
 ### Color themes
 

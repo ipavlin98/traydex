@@ -64,7 +64,14 @@ fn button_shell(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<D
         .child(glyph)
 }
 
-fn button_face(t: Theme, id: impl Into<ElementId>, glyph: impl IntoElement, active: bool, hover: Rgba, lit: Lit) -> Stateful<Div> {
+fn button_face(
+    t: Theme,
+    id: impl Into<ElementId>,
+    glyph: impl IntoElement,
+    active: bool,
+    hover: Rgba,
+    lit: Lit,
+) -> Stateful<Div> {
     let face = button_shell(id, glyph).when(active, |d| d.bg(t.active));
     match lit {
         Lit::Own => face.hover(move |s| s.bg(hover)),
