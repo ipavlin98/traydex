@@ -11,7 +11,7 @@ pub struct Due;
 
 #[derive(Default)]
 pub struct Updates {
-    checking: bool,
+    running: Option<Check>,
     declined: Option<Version>,
     schedule: Option<Task<()>>,
 }
@@ -20,7 +20,7 @@ impl EventEmitter<Due> for Updates {}
 
 impl Updates {
     pub fn checking(&self) -> bool {
-        self.checking
+        self.running == Some(Check::Manual)
     }
 
     pub(super) fn schedule(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -38,9 +38,18 @@ impl Updates {
         });
     }
 
-    fn set_checking(&mut self, checking: bool, cx: &mut Context<Self>) {
-        self.checking = checking;
+    fn start(&mut self, check: Check, cx: &mut Context<Self>) -> bool {
+        let idle = self.running.is_none();
+        if idle || check == Check::Manual {
+            self.running = Some(check);
+            cx.notify();
+        }
+        idle
+    }
+
+    fn finish(&mut self, cx: &mut Context<Self>) -> Option<Check> {
         cx.notify();
+        self.running.take()
     }
 }
 
@@ -60,16 +69,15 @@ impl Shelf {
     }
 
     pub(super) fn check(&mut self, check: Check, cx: &mut Context<Self>) {
-        if self.checking_updates(cx) {
+        if !self.updates.update(cx, |updates, cx| updates.start(check, cx)) {
             return;
         }
-        self.updates.update(cx, |updates, cx| updates.set_checking(true, cx));
         let services = self.services.clone();
         self.background(
             cx,
             move || update::check(&*services),
             move |shelf, result, cx| {
-                shelf.updates.update(cx, |updates, cx| updates.set_checking(false, cx));
+                let check = shelf.updates.update(cx, |updates, cx| updates.finish(cx)).unwrap_or(check);
                 match (result, check) {
                     (Ok(Some(release)), _) => shelf.offer_update(release, check, cx),
                     (Ok(None), Check::Manual) => shelf.show_toast(tr().update_none.into(), cx),

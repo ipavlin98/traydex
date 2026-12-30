@@ -61,6 +61,21 @@ fn manual_check_says_when_nothing_is_newer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn automatic_check_stays_out_of_sight_until_asked_by_hand(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    answer(&h, "[]");
+    h.act(|shelf, _, cx| {
+        shelf.check(crate::shelf::updates::Check::Auto, cx);
+        assert!(!shelf.checking_updates(cx), "the check button stays while the app checks on its own");
+        shelf.check_updates(cx);
+        assert!(shelf.checking_updates(cx));
+    });
+    assert_eq!(h.toast().as_deref(), Some(tr().update_none), "the running check answers the click");
+    assert!(!h.read_cx(|shelf, cx| shelf.checking_updates(cx)));
+    assert_eq!(h.fake.calls().iter().filter(|call| matches!(call, Call::Output(_))).count(), 1);
+}
+
+#[gpui::test]
 fn accepted_update_starts_the_verified_installer(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     answer(&h, &releases());
