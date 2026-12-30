@@ -5,4 +5,5 @@ patch
 - Sliders, dropdown lists and the hot corner picker in Settings line up.
 - Icons look sharper: the soft edges of their lines are no longer brightened.
 - Spinning icons no longer leave flickering dots around them.
+- Tabs, the tile strip and note attachments scroll sideways as smoothly as lists do, with the wheel and the arrow buttons.
 - The automatic update check no longer hides the check button in Settings, and a check gives up after 20 seconds.

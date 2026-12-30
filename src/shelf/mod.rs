@@ -67,6 +67,7 @@ pub(crate) use settings::{Menu, Recorder};
 pub use tasks::SafeListener;
 use themes::Themes;
 pub use themes::{Paint, Picking};
+use tiles::Strip;
 pub use tiles::{Edge, Lane};
 use undo::Deleted;
 use updates::{Check, Due, Updates};
@@ -125,8 +126,8 @@ pub struct Shelf {
     window: AnyWindowHandle,
     focus: FocusHandle,
     scrolls: [ScrollHandle; 11],
-    tab_strip: ScrollHandle,
-    tile_strip: ScrollHandle,
+    tab_strip: Strip,
+    tile_strip: Strip,
     fitting_width: Cell<f32>,
     rows: Cell<Rows>,
     _subscriptions: Vec<Subscription>,
@@ -258,8 +259,8 @@ impl Shelf {
             window: window.window_handle(),
             focus,
             scrolls: Default::default(),
-            tab_strip: ScrollHandle::new(),
-            tile_strip: ScrollHandle::new(),
+            tab_strip: Strip::new(cx),
+            tile_strip: Strip::new(cx),
             fitting_width: Cell::default(),
             rows: Cell::default(),
             _subscriptions: subscriptions,

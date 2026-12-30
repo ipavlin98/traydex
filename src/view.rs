@@ -22,7 +22,7 @@ mod widgets;
 mod workspaces;
 
 use self::motion::drawn;
-use self::scroll::glide;
+use self::scroll::{glide, glide_lane, glide_sideways};
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
     Highlight, KEYS_SEARCH, Look, Marked, Tip, badge_icon, bare_button, copy_button, highlighted, hint, hint_card,

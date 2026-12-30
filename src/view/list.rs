@@ -110,6 +110,7 @@ impl Shelf {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
+                    .child(glide_lane(self.lane(Lane::Tabs).clone(), self.lane_glide(Lane::Tabs).clone()))
                     .child(
                         div()
                             .id("tab-strip")

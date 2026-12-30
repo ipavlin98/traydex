@@ -258,6 +258,7 @@ fn page_tabs(h: &mut Harness, button: &'static str) {
         clicks += 1;
         assert!(clicks <= Filter::ALL.len(), "{button} keeps the tabs moving");
         click(h, button);
+        h.glide();
         h.render();
     }
 }
@@ -1138,11 +1139,7 @@ fn the_wheel_glides_the_list_by_exactly_one_notch(cx: &mut TestAppContext) {
     h.settle();
     let first = offset(&mut h);
     assert!(first < px(0.) && first > px(-NOTCH), "the first frame moves part of the way, got {first:?}");
-    for _ in 0..60 {
-        h.cx.executor().advance_clock(Duration::from_millis(16));
-        h.cx.update(|window, _| window.refresh());
-        h.settle();
-    }
+    h.glide();
     assert_eq!(offset(&mut h), px(-NOTCH), "the list stops one notch down, not two");
 }
 

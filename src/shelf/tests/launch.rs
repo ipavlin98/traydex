@@ -1,4 +1,5 @@
 use super::*;
+use crate::shelf::Lane;
 use crate::store::TileInput;
 use crate::testing::plant_plugin;
 use gpui::{Bounds, ScrollDelta, ScrollWheelEvent};
@@ -162,12 +163,34 @@ fn the_strip_shows_a_scroll_button_on_each_side_that_hides_tiles(cx: &mut TestAp
     let mut h = overflowing_strip(cx);
     let position = h.center("strip-tile:0");
     h.cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Lines(point(0., -1.)), ..Default::default() });
-    h.settle();
+    h.glide();
     h.render();
     assert!(
         shown(&mut h, "strip-start") && shown(&mut h, "strip-end"),
         "a strip scrolled halfway hides tiles on both sides"
     );
+}
+
+#[gpui::test]
+fn the_wheel_and_the_scroll_buttons_glide_the_strip_sideways(cx: &mut TestAppContext) {
+    const NOTCH: f32 = 60.;
+    let mut h = overflowing_strip(cx);
+    let offset = |h: &mut Harness| h.read(|shelf| shelf.lane(Lane::Tiles).offset().x);
+    let position = h.center("strip-tile:0");
+    let delta = ScrollDelta::Pixels(point(px(0.), px(-NOTCH)));
+    h.cx.simulate_event(ScrollWheelEvent { position, delta, ..Default::default() });
+    h.settle();
+    let first = offset(&mut h);
+    assert!(first < px(0.) && first > px(-NOTCH), "the first frame moves part of the way, got {first:?}");
+    h.glide();
+    assert_eq!(offset(&mut h), px(-NOTCH), "the strip stops exactly one notch away");
+    h.render();
+    click(&mut h, "strip-end");
+    h.refresh();
+    let started = offset(&mut h);
+    h.glide();
+    let stopped = offset(&mut h);
+    assert!(stopped < started && started < px(-NOTCH), "the button glides too: {started:?}, then {stopped:?}");
 }
 
 #[gpui::test]
@@ -209,6 +232,7 @@ fn page_through(h: &mut Harness, button: &'static str) -> Vec<usize> {
         clicks += 1;
         assert!(clicks <= actions::MAX_TILES, "{button} keeps the strip moving");
         click(h, button);
+        h.glide();
         h.render();
         seen.extend(fully_seen(h));
     }

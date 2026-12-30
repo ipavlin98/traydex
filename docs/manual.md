@@ -245,7 +245,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings; the reset button brings back the default and turns it on), the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
-| Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |
+| Scroll | The mouse wheel scrolls the shelf, the pages, folder and archive previews, and sideways the tabs, the tile strip and a note's attachments smoothly: each notch glides to its place, quick notches add up. The arrow buttons of the tabs and the tile strip glide too. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |
 | Resize | Drag an edge or a corner |
 | Add the clipboard contents | `Ctrl+V` or the *Ctrl V paste from clipboard* button on the shelf |

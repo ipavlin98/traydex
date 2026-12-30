@@ -3,7 +3,7 @@ use super::*;
 const MAX: f32 = 400.;
 const NOTCH: f32 = 60.;
 const FAR: f32 = 1_000.;
-const SPEED: f32 = MIN_SPEED;
+const SPEED: f32 = 320.;
 const DISPLAY_FRAME: Duration = Duration::from_millis(16);
 
 fn settle(glide: &mut Glide, mut offset: Pixels, frame: Duration) -> (Pixels, u32) {

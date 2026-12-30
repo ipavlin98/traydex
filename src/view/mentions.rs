@@ -298,7 +298,6 @@ impl Shelf {
                     }),
                 )
         });
-        let wheel_scroll = scroll.clone();
         let strip_fades = horizontal_fades(t, scroll.clone());
         Some(
             bottom_bar(t)
@@ -312,20 +311,7 @@ impl Shelf {
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .on_scroll_wheel(cx.safe_listener(move |_, event: &ScrollWheelEvent, window, cx| {
-                            let max = wheel_scroll.max_offset().x;
-                            if max <= px(0.) {
-                                return;
-                            }
-                            let delta = event.delta.pixel_delta(window.line_height());
-                            let step = if delta.x != px(0.) { delta.x } else { delta.y };
-                            if step != px(0.) {
-                                let next = (wheel_scroll.offset().x + step).clamp(-max, px(0.));
-                                wheel_scroll.set_offset(point(next, px(0.)));
-                                cx.stop_propagation();
-                                cx.notify();
-                            }
-                        }))
+                        .child(glide_sideways("note-attachments-glide", scroll.clone()))
                         .child(
                             div()
                                 .id("note-attachments-list")
