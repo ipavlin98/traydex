@@ -15,7 +15,7 @@ use crate::store::{
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 
-pub(super) const DROPDOWN_MIN: f32 = 176.;
+pub(super) const DROPDOWN_MIN: f32 = 168.;
 const DROPDOWN_MAX: f32 = 240.;
 const DROPDOWN_GRID: f32 = space::XS;
 const MENU_PADDING: f32 = space::XS;
@@ -149,19 +149,20 @@ impl Shelf {
         pick: fn(&mut Self, T, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> Div {
-        segments(t).marked(format!("segmented:{id}")).flex_shrink_0().children(options.into_iter().enumerate().map(
-            |(index, (value, name, label, compact))| {
+        segments(t).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
+            options.into_iter().enumerate().map(|(index, (value, name, label, compact))| {
                 let active = current == value;
                 let face = div()
                     .px(rem(if compact { space::S } else { space::M }))
                     .gap(rem(space::S))
                     .when_some(name, |d, name| d.child(icon(name, if active { t.text } else { t.muted }, glyph::S)))
-                    .when(!compact, |d| d.child(label));
+                    .when(!compact, |d| d.flex_1().justify_center().whitespace_nowrap().child(label));
                 segment_base(t, (id, index), active, face)
+                    .when(!compact, |d| d.flex_1())
                     .when(compact, |d| d.tooltip(hint(t, label)))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| pick(shelf, value, cx)))
-            },
-        ))
+            }),
+        )
     }
 
     fn theme_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
