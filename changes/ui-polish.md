@@ -3,3 +3,4 @@ patch
   previous choice is kept.
 - Transparency can be set in steps of 1%.
 - Sliders, dropdown lists and the hot corner picker in Settings line up.
+- Icons look sharper: the soft edges of their lines are no longer brightened.

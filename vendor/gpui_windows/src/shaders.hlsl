@@ -1169,7 +1169,7 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
 
 struct MonochromeSprite {
     uint order;
-    uint pad;
+    uint plain;
     Bounds bounds;
     ContentMask content_mask;
     Hsla color;
@@ -1216,7 +1216,9 @@ MonochromeSpriteVertexOutput monochrome_sprite_vertex(uint vertex_id: SV_VertexI
 
 float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Target {
     float sample = t_sprite.Sample(s_sprite, input.tile_position).r;
-    float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
+    float alpha_corrected = mono_sprites[input.sprite_id].plain != 0
+        ? sample
+        : apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
     float mask = content_mask_alpha(input.position.xy, mono_sprites[input.sprite_id].content_mask);
     return float4(input.color.rgb, input.color.a * alpha_corrected * mask);
 }

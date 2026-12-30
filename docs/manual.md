@@ -625,7 +625,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    rasterizing, `vendor/gpui/src/svg_renderer/hint.rs` moves straight horizontal and vertical lines so that their
    whole pixels are solid (to a pixel center when a line is 1–2 pixels wide, to a pixel edge when 2–3 wide and for the
    edges of fills) and moves every other point in proportion between them, like font hinting. Stroke widths stay as
-   they are, so icons keep their weight. Snapping each line on its own broke symmetry: when the middle of a tray fell
+   they are, so icons keep their weight. Icons are also drawn without the contrast and gamma correction that text gets
+   (`plain` in `MonochromeSprite`), which brightened their soft edges and made them look blurred. Snapping
+   each line on its own broke symmetry: when the middle of a tray fell
    on a pixel edge, its walls landed on both sides of it equally but the one-pixel arrow between them could only go
    half a pixel to the right. So, like font hinters, the fitter first finds the axis between the outermost lines,
    snaps that axis (to a pixel center when a line lies on it and is 1–2 pixels wide), and places every pair of equal
