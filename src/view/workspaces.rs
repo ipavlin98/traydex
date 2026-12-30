@@ -150,9 +150,12 @@ impl Shelf {
             .overflow_y_scroll()
             .track_scroll(scroll)
             .children(rows);
+        let drag_lit = self.session().workspace_hover() == Some(WorkspaceHover::New);
+        let regions = self.regions().clone();
         let add = div()
             .id("workspace-new")
             .marked("workspace-new")
+            .relative()
             .h(rem(ROW))
             .flex()
             .items_center()
@@ -161,7 +164,9 @@ impl Shelf {
             .rounded(rem(radius::SMALL))
             .text_color(t.muted)
             .cursor_pointer()
+            .when(drag_lit, |d| d.bg(t.hover).text_color(t.text))
             .hover(move |s| s.bg(t.hover).text_color(t.text))
+            .child(tiles::probe(move |bounds| regions.set_workspace_new(bounds)))
             .child(icon("plus", t.accent_text, glyph::S))
             .child(tr().workspace_new)
             .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.name_workspace(None, window, cx)));

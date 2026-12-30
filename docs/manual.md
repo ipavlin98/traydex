@@ -190,9 +190,10 @@ The name in the shelf title bar shows the current workspace. Scroll down over it
 or up to go back. The list wraps in both directions. Click the name to open the list (right-click it to return to
 the shelf from Actions or the tile editor, just like clicking the app title). A check marks the current
 workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
-When you have more than one workspace and are dragging files, text or cards from the shelf, holding the cursor over the
-workspace name in the title bar opens the list without taking focus, holding over a row switches to that workspace
-while keeping the list open in place, and moving onto the shelf drop zone or an action tile closes the list so you
+When you are dragging files, text or cards from the shelf, holding the cursor over the workspace name in the title bar
+for 0.35 s opens the list without taking focus, even with a single workspace. Holding over a row for 0.35 s switches to
+that workspace while keeping the list open in place, holding over *New workspace* for 0.6 s creates one with the
+suggested name and switches to it (one per visit of the cursor), and moving onto the shelf drop zone or an action tile closes the list so you
 can drop right away. Dropping shelf cards onto another workspace's shelf moves them there, merging duplicate files
 while keeping pins and note links.
 

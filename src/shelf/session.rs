@@ -31,18 +31,21 @@ pub struct Look {
 pub(crate) enum WorkspaceHover {
     Trigger,
     Row(WorkspaceId),
+    New,
 }
 
 #[derive(Default)]
 pub(super) struct WorkspaceDwell {
     hover: Option<WorkspaceHover>,
     armed: Option<(WorkspaceHover, Task<()>)>,
+    created: bool,
 }
 
 impl WorkspaceDwell {
     pub(super) fn set_hover(&mut self, hover: Option<WorkspaceHover>) -> bool {
         let changed = self.hover != hover;
         self.hover = hover;
+        self.created &= hover == Some(WorkspaceHover::New);
         changed
     }
 
@@ -58,8 +61,17 @@ impl WorkspaceDwell {
         self.armed = None;
     }
 
+    pub(super) fn created(&self) -> bool {
+        self.created
+    }
+
+    pub(super) fn mark_created(&mut self) {
+        self.created = true;
+    }
+
     pub(super) fn clear(&mut self) -> bool {
         self.armed = None;
+        self.created = false;
         self.hover.take().is_some()
     }
 }
@@ -240,6 +252,7 @@ struct RegionData {
     workspace_trigger: Option<Bounds<Pixels>>,
     workspace_menu: Option<Bounds<Pixels>>,
     workspace_rows: Vec<(Bounds<Pixels>, WorkspaceId)>,
+    workspace_new: Option<Bounds<Pixels>>,
     hits: Vec<(usize, Bounds<Pixels>)>,
     found: usize,
 }
@@ -305,6 +318,12 @@ impl Regions {
         }
     }
 
+    pub fn set_workspace_new(&self, bounds: Bounds<Pixels>) {
+        if !bounds.is_empty() {
+            self.0.borrow_mut().workspace_new = Some(bounds);
+        }
+    }
+
     pub fn zone(&self) -> Option<Bounds<Pixels>> {
         self.0.borrow().zone
     }
@@ -323,6 +342,10 @@ impl Regions {
 
     pub(super) fn workspace_row_at(&self, position: Point<Pixels>) -> Option<WorkspaceId> {
         self.0.borrow().workspace_rows.iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| *id)
+    }
+
+    pub(super) fn in_workspace_new(&self, position: Point<Pixels>) -> bool {
+        self.0.borrow().workspace_new.is_some_and(|bounds| bounds.contains(&position))
     }
 
     pub(super) fn in_drop_area(&self, position: Point<Pixels>) -> bool {

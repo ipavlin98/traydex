@@ -8,6 +8,7 @@ use std::time::Duration;
 
 const PIXELS_PER_STEP: f32 = 80.;
 const WORKSPACE_DWELL: Duration = Duration::from_millis(350);
+const CREATE_DWELL: Duration = Duration::from_millis(600);
 
 pub(crate) enum WorkspacePanel {
     List { scroll: ScrollHandle, chosen: Option<WorkspaceId>, drag_anchor: Option<Pixels> },
@@ -96,10 +97,25 @@ impl Shelf {
             if self.store.rename_workspace(id, &name) {
                 self.workspace_list(id, window, cx);
             }
-        } else if let Some(id) = self.store.create_workspace(&name) {
-            self.tiles.add_workspace(id, None);
-            self.save_tiles_in(id, cx);
+        } else if let Some(id) = self.add_workspace(&name, cx) {
             self.switch_workspace(id, window, cx);
+        }
+    }
+
+    fn add_workspace(&mut self, name: &str, cx: &mut Context<Self>) -> Option<WorkspaceId> {
+        let id = self.store.create_workspace(name)?;
+        self.tiles.add_workspace(id, None);
+        self.save_tiles_in(id, cx);
+        Some(id)
+    }
+
+    fn create_workspace_in_drag(&mut self, cx: &mut Context<Self>) {
+        let name = self.store.suggested_workspace();
+        let Some(id) = self.add_workspace(&name, cx) else { return };
+        self.select_workspace(id, None, cx);
+        self.session.dwell_mut().mark_created();
+        if let Some(WorkspacePanel::List { scroll, .. }) = self.workspace_panel() {
+            scroll.scroll_to_item(self.store.workspaces().len().saturating_sub(1));
         }
     }
 
@@ -207,12 +223,18 @@ impl Shelf {
     pub(super) fn drag_workspace_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
             let (hover, reject) = if self.regions.in_workspace_menu(position) {
-                let row = self.regions.workspace_row_at(position);
-                match row {
-                    Some(id) if id != self.store.workspace() => self.arm_workspace_dwell(WorkspaceHover::Row(id), cx),
+                let create = self.regions.in_workspace_new(position).then_some(WorkspaceHover::New);
+                let hover = create.or_else(|| self.regions.workspace_row_at(position).map(WorkspaceHover::Row));
+                let idle = match hover {
+                    Some(WorkspaceHover::Row(id)) => id == self.store.workspace(),
+                    Some(WorkspaceHover::New) => self.session.dwell_mut().created(),
+                    Some(WorkspaceHover::Trigger) | None => true,
+                };
+                match hover {
+                    Some(target) if !idle => self.arm_workspace_dwell(target, cx),
                     _ => self.session.dwell_mut().disarm(),
                 }
-                (row.map(WorkspaceHover::Row), true)
+                (hover, true)
             } else if self.regions.in_workspace_trigger(position) {
                 self.session.dwell_mut().disarm();
                 (Some(WorkspaceHover::Trigger), self.desktop.exporting() || self.regions.zone().is_some())
@@ -231,7 +253,7 @@ impl Shelf {
             }
             return true;
         }
-        if self.store.workspaces().len() > 1 && self.regions.in_workspace_trigger(position) {
+        if self.regions.in_workspace_trigger(position) {
             let changed = self.session.dwell_mut().set_hover(Some(WorkspaceHover::Trigger));
             self.arm_workspace_dwell(WorkspaceHover::Trigger, cx);
             if changed {
@@ -247,8 +269,12 @@ impl Shelf {
         if self.session.dwell_mut().armed() == Some(target) {
             return;
         }
+        let dwell = match target {
+            WorkspaceHover::Trigger | WorkspaceHover::Row(_) => WORKSPACE_DWELL,
+            WorkspaceHover::New => CREATE_DWELL,
+        };
         let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(WORKSPACE_DWELL).await;
+            cx.background_executor().timer(dwell).await;
             let _ = this.update(cx, |shelf, cx| {
                 shelf.guarded(cx, |shelf, cx| shelf.workspace_dwell_fired(target, cx));
             });
@@ -263,7 +289,7 @@ impl Shelf {
         self.session.dwell_mut().disarm();
         match target {
             WorkspaceHover::Trigger => {
-                if self.store.workspaces().len() > 1 && self.workspace_panel().is_none() && self.page() == Page::Shelf {
+                if self.workspace_panel().is_none() && self.page() == Page::Shelf {
                     let anchor = self.regions.workspace_trigger().map(|bounds| bounds.size.width);
                     self.open_workspace_list(self.store.workspace(), anchor, cx);
                 }
@@ -271,6 +297,11 @@ impl Shelf {
             WorkspaceHover::Row(id) => {
                 if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
                     self.select_workspace(id, None, cx);
+                }
+            }
+            WorkspaceHover::New => {
+                if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
+                    self.create_workspace_in_drag(cx);
                 }
             }
         }
