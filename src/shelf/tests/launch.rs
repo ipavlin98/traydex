@@ -193,6 +193,45 @@ fn the_wheel_and_the_scroll_buttons_glide_the_strip_sideways(cx: &mut TestAppCon
     assert!(stopped < started && started < px(-NOTCH), "the button glides too: {started:?}, then {stopped:?}");
 }
 
+fn notch(h: &mut Harness, lines: f32) -> Pixels {
+    let position = h.cx.debug_bounds("tile-strip").expect("strip").center();
+    h.cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Lines(point(0., lines)), ..Default::default() });
+    h.glide();
+    h.render();
+    h.read(|shelf| shelf.lane(Lane::Tiles).offset().x)
+}
+
+#[gpui::test]
+fn one_notch_crosses_a_strip_that_hides_only_its_last_tile(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["kittens"]));
+    h.clear_tiles();
+    let mut index = 0;
+    while !shown(&mut h, "strip-end") {
+        h.act(|shelf, _, cx| shelf.add_action(search(index), cx)).expect("tile");
+        h.render();
+        index += 1;
+    }
+    let max = h.read(|shelf| shelf.lane(Lane::Tiles).max_offset().x);
+    assert_eq!(notch(&mut h, -1.), -max, "no stop with both ends cut");
+    assert_eq!(notch(&mut h, 1.), px(0.));
+}
+
+#[gpui::test]
+fn the_wheel_shows_every_tile_of_a_long_strip_whole(cx: &mut TestAppContext) {
+    let mut h = overflowing_strip(cx);
+    for (lines, button) in [(-3., "strip-end"), (3., "strip-start")] {
+        let mut seen = fully_seen(&mut h);
+        while shown(&mut h, button) {
+            let before = h.read(|shelf| shelf.lane(Lane::Tiles).offset().x);
+            assert_ne!(notch(&mut h, lines), before, "the wheel keeps the strip moving");
+            seen.extend(fully_seen(&mut h));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..actions::MAX_TILES).collect::<Vec<_>>());
+    }
+}
+
 #[gpui::test]
 fn tiles_in_a_scrolling_strip_keep_their_whole_titles(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["kittens"]));

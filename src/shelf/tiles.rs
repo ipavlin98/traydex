@@ -35,6 +35,16 @@ impl Edge {
         hidden > px(1.)
     }
 
+    pub fn target(self, strip: &ScrollHandle, from: Pixels, cover: Pixels) -> Pixels {
+        let view = strip.bounds();
+        let tiles: Vec<(f32, f32)> = (0..)
+            .map_while(|index| strip.bounds_for_item(index))
+            .map(|tile| ((tile.left() - view.left()).into(), (tile.right() - view.left()).into()))
+            .collect();
+        let target = px(self.page(f32::from(-from), view.size.width.into(), &tiles, cover.into()));
+        -target.min(strip.max_offset().x).max(px(0.))
+    }
+
     fn page(self, offset: f32, width: f32, tiles: &[(f32, f32)], cover: f32) -> f32 {
         let clear = width - cover * 2.;
         match self {
@@ -266,19 +276,11 @@ impl Shelf {
         &self.strip(lane).glide
     }
 
-    pub fn scroll_lane(&mut self, lane: Lane, edge: Edge, cover: f32, cx: &mut Context<Self>) {
-        let Strip { scroll: strip, glide } = self.strip(lane);
-        let current = strip.offset().x;
-        let view = strip.bounds();
-        let left = f32::from(view.left());
-        let tiles: Vec<(f32, f32)> = (0..)
-            .map_while(|index| strip.bounds_for_item(index))
-            .map(|tile| (f32::from(tile.left()) - left, f32::from(tile.right()) - left))
-            .collect();
-        let offset = -f32::from(glide.read(cx).destination(current));
-        let target = edge.page(offset, view.size.width.into(), &tiles, cover);
-        let target = target.min(strip.max_offset().x.into()).max(0.);
-        glide.update(cx, |glide, _| glide.aim(current, px(-target)));
+    pub fn scroll_lane(&mut self, lane: Lane, edge: Edge, cover: Pixels, cx: &mut Context<Self>) {
+        let Strip { scroll, glide } = self.strip(lane);
+        let current = scroll.offset().x;
+        let target = edge.target(scroll, glide.read(cx).destination(current), cover);
+        glide.update(cx, |glide, _| glide.aim(current, target));
         cx.notify();
     }
 

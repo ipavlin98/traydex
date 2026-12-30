@@ -1,22 +1,45 @@
+use super::{FADE, STRIP_COVER};
 use crate::design::scaled;
 use crate::glide::Glide;
+use crate::shelf::Edge;
 use gpui::{
-    Along, App, Axis, DispatchPhase, Entity, HitboxBehavior, IntoElement, ScrollHandle, ScrollWheelEvent,
+    Along, App, Axis, DispatchPhase, Entity, HitboxBehavior, IntoElement, Pixels, ScrollHandle, ScrollWheelEvent,
     Styled, Window, canvas, px,
 };
 
 const MIN_SPEED: f32 = 320.;
 
+#[derive(Clone, Copy)]
+enum Way {
+    Down,
+    Across { cover: f32 },
+}
+
+impl Way {
+    fn axis(self) -> Axis {
+        match self {
+            Way::Down => Axis::Vertical,
+            Way::Across { .. } => Axis::Horizontal,
+        }
+    }
+
+    fn end_in_reach(self, delta: Pixels, from: Pixels, handle: &ScrollHandle, window: &Window) -> Option<Pixels> {
+        let Way::Across { cover } = self else { return None };
+        let (edge, end) = if delta < px(0.) { (Edge::End, -handle.max_offset().x) } else { (Edge::Start, px(0.)) };
+        (edge.target(handle, from, scaled(cover, window)) == end).then_some(end)
+    }
+}
+
 pub(super) fn glide(id: &'static str, handle: ScrollHandle) -> impl IntoElement {
-    glide_with(Axis::Vertical, handle, kept(id))
+    glide_with(Way::Down, handle, kept(id))
 }
 
 pub(super) fn glide_sideways(id: &'static str, handle: ScrollHandle) -> impl IntoElement {
-    glide_with(Axis::Horizontal, handle, kept(id))
+    glide_with(Way::Across { cover: FADE }, handle, kept(id))
 }
 
 pub(super) fn glide_lane(handle: ScrollHandle, state: Entity<Glide>) -> impl IntoElement {
-    glide_with(Axis::Horizontal, handle, move |_, _| state)
+    glide_with(Way::Across { cover: STRIP_COVER }, handle, move |_, _| state)
 }
 
 fn kept(id: &'static str) -> impl FnOnce(&mut Window, &mut App) -> Entity<Glide> {
@@ -24,10 +47,11 @@ fn kept(id: &'static str) -> impl FnOnce(&mut Window, &mut App) -> Entity<Glide>
 }
 
 fn glide_with(
-    axis: Axis,
+    way: Way,
     handle: ScrollHandle,
     state: impl FnOnce(&mut Window, &mut App) -> Entity<Glide> + 'static,
 ) -> impl IntoElement {
+    let axis = way.axis();
     let listened = handle.clone();
     canvas(
         move |bounds, window, cx| {
@@ -56,7 +80,18 @@ fn glide_with(
                 cx.stop_propagation();
                 let turned = event.delta.pixel_delta(line);
                 let delta = if axis == Axis::Horizontal && turned.x != px(0.) { turned.x } else { turned.y };
-                state.update(cx, |glide, _| glide.wheel(listened.offset().along(axis), max, delta));
+                if delta == px(0.) {
+                    return;
+                }
+                let current = listened.offset().along(axis);
+                state.update(cx, |glide, _| {
+                    let from = glide.destination(current);
+                    let notched = !event.delta.precise();
+                    match way.end_in_reach(delta, from, &listened, window).filter(|_| notched) {
+                        Some(end) => glide.aim(current, end),
+                        None => glide.wheel(current, max, delta),
+                    }
+                });
                 cx.notify(view);
             });
         },
