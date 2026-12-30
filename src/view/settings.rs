@@ -10,12 +10,12 @@ use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
 use crate::store::{
-    Brand, Corner, Lock, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput, TileOutput,
+    Brand, Corner, Lock, MAX_TRANSPARENCY, Preference, SCALES, Settings, ShakeLevel, TileInput, TileOutput,
 };
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 
-const DROPDOWN_MIN: f32 = 172.;
+pub(super) const DROPDOWN_MIN: f32 = 176.;
 const DROPDOWN_MAX: f32 = 240.;
 const DROPDOWN_GRID: f32 = space::XS;
 const MENU_PADDING: f32 = space::XS;
@@ -217,22 +217,17 @@ impl Shelf {
         )
     }
 
-    fn shake_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let options = vec![
-            (ShakeLevel::Off, None, tr().off, false),
-            (ShakeLevel::Low, None, tr().shake_low, false),
-            (ShakeLevel::High, None, tr().shake_high, false),
-        ];
+    fn shake_slider(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let settings = self.store().settings();
-        let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::Off };
-        self.segmented(
-            t,
-            "shake",
-            current,
-            options,
-            |shelf, level, cx| shelf.update_settings(|s| s.set_shake(level), cx),
-            cx,
-        )
+        let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::OFF };
+        Slider {
+            id: "shake",
+            current: current.get(),
+            max: ShakeLevel::MAX.get(),
+            label: |level| if level == 0 { tr().off.into() } else { level.to_string().into() },
+            pick: |shelf, level, cx| shelf.update_settings(|s| s.set_shake(ShakeLevel::new(level)), cx),
+        }
+        .render(t, cx)
     }
 
     fn dropdown<T: Clone + PartialEq + 'static>(
@@ -530,7 +525,7 @@ impl Shelf {
         let transparency = Slider {
             id: "transparency",
             current: s.transparency,
-            stops: &TRANSPARENCIES,
+            max: MAX_TRANSPARENCY,
             label: |percent| format!("{percent}%").into(),
             pick: |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
         };
@@ -692,7 +687,7 @@ impl Shelf {
                 query,
                 (tr().shake_to_show, Some(tr().shake_hint)),
                 Preference::Shake,
-                self.shake_picker(t, cx),
+                self.shake_slider(t, cx),
                 cx,
             ))
             .child(self.option(

@@ -182,7 +182,7 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
         shelf.set_theme(ThemeChoice::Named("Dark".into()), cx);
         shelf.update_settings(
             |s| {
-                s.set_shake(ShakeLevel::High);
+                s.set_shake(ShakeLevel::HIGH);
                 s.automatic = false;
                 s.corner = Some(Corner::BottomRight);
                 s.autostart = false;
@@ -198,7 +198,7 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
     let calls = h.fake.calls();
     for expected in [
         Call::Automatic(false),
-        Call::Shake(ShakeLevel::High),
+        Call::Shake(ShakeLevel::HIGH),
         Call::Corner(Some(Corner::BottomRight)),
         Call::Autostart(false),
         Call::Tray(false),
@@ -209,7 +209,7 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
     let saved = h.saved();
     assert!(
         !saved.settings().automatic
-            && saved.settings().shake == ShakeLevel::High
+            && saved.settings().shake == ShakeLevel::HIGH
             && !saved.settings().autostart
             && !saved.settings().context_menu
     );
@@ -288,7 +288,7 @@ fn reset_settings_restores_defaults_everywhere(cx: &mut TestAppContext) {
     let _language = language(Language::Russian);
     let mut h = open_with(cx, true, |_, store, _| {
         store.settings_mut().automatic = false;
-        store.settings_mut().shake = ShakeLevel::High;
+        store.settings_mut().shake = ShakeLevel::HIGH;
         store.settings_mut().corner = Some(Corner::TopRight);
         store.settings_mut().pinned = true;
         store.settings_mut().layout = Layout::Grid;
@@ -308,7 +308,7 @@ fn reset_settings_restores_defaults_everywhere(cx: &mut TestAppContext) {
     for expected in [
         Call::Capture(false),
         Call::Automatic(true),
-        Call::Shake(ShakeLevel::Off),
+        Call::Shake(ShakeLevel::OFF),
         Call::Corner(None),
         Call::CornerDrag(false),
         Call::Tray(true),
@@ -324,7 +324,7 @@ fn reset_settings_restores_defaults_everywhere(cx: &mut TestAppContext) {
     let saved = h.saved();
     assert!(
         saved.settings().automatic
-            && saved.settings().shake == ShakeLevel::Off
+            && saved.settings().shake == ShakeLevel::OFF
             && !saved.settings().pinned
             && saved.settings().corner.is_none()
             && saved.settings().tray_icon
@@ -544,7 +544,7 @@ fn page_search_scrolls_only_to_matches_that_are_not_fully_visible(cx: &mut TestA
 }
 
 #[gpui::test]
-fn the_transparency_slider_follows_clicks_and_drags_in_steps(cx: &mut TestAppContext) {
+fn the_transparency_slider_follows_clicks_and_drags_by_one_percent(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.cx.simulate_resize(size(px(600.), px(1200.)));
     h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
@@ -552,7 +552,7 @@ fn the_transparency_slider_follows_clicks_and_drags_in_steps(cx: &mut TestAppCon
     let track = h.cx.debug_bounds("slider:transparency").expect("slider");
     let at = |share: f32| point(track.left() + track.size.width * share, track.center().y);
     let saved = |h: &Harness| h.saved().settings().transparency;
-    for (share, percent) in [(0.48, 20), (0.99, 40), (0.52, 20), (0.01, 0)] {
+    for (share, percent) in [(0.48, 19), (0.99, 40), (0.52, 21), (0.01, 0)] {
         h.cx.simulate_click(at(share), Modifiers::default());
         h.settle();
         assert_eq!(saved(&h), percent, "click at {share}");
@@ -573,4 +573,20 @@ fn the_transparency_slider_follows_clicks_and_drags_in_steps(cx: &mut TestAppCon
     h.refresh();
     click(&mut h, "restore:Transparency");
     assert_eq!(saved(&h), 0);
+}
+
+#[gpui::test]
+fn the_shake_slider_picks_every_level_and_turns_off_at_its_start(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.cx.simulate_resize(size(px(600.), px(1600.)));
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    h.refresh();
+    let track = h.cx.debug_bounds("slider:shake").expect("slider");
+    for (share, level) in [(0.5, 5), (0.58, 6), (0.99, 10), (0.01, 0)] {
+        let at = point(track.left() + track.size.width * share, track.center().y);
+        h.cx.simulate_click(at, Modifiers::default());
+        h.settle();
+        assert_eq!(h.saved().settings().shake, ShakeLevel::new(level), "click at {share}");
+        assert_eq!(h.fake.calls().last(), Some(&Call::Shake(ShakeLevel::new(level))));
+    }
 }

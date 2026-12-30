@@ -16,7 +16,7 @@ pub use filter::Filter;
 pub use images::{decode, dib_bytes, open_image, open_oriented, png_bytes, save_image, title, write_png};
 pub use items::{Origin, SavedText};
 pub use settings::{
-    Brand, Corner, DEFAULT_SIZE, Lock, MIN_SIZE, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput,
+    Brand, Corner, DEFAULT_SIZE, Lock, MAX_TRANSPARENCY, MIN_SIZE, Preference, SCALES, Settings, ShakeLevel, TileInput,
     TileOutput,
 };
 pub use snapshot::Snapshot;

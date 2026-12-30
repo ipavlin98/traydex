@@ -1,0 +1,4 @@
+patch
+- *Only on shake* is now a slider: pick a sensitivity from 1 to 10, or move it all the way left to turn it off. Your
+  previous choice is kept.
+- Transparency can be set in steps of 1%.

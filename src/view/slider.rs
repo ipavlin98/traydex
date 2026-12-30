@@ -1,4 +1,5 @@
 use super::colors::fraction;
+use super::settings::DROPDOWN_MIN;
 use super::widgets::Marked;
 use crate::design::{radius, rem, scaled, size, snap, space, text};
 use crate::shelf::{SafeListener, Shelf};
@@ -8,7 +9,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 const VALUE_WIDTH: f32 = 40.;
-const PITCH: f32 = 16.;
+const VALUE_GAP: f32 = space::L;
+const LENGTH: f32 = DROPDOWN_MIN - VALUE_WIDTH - VALUE_GAP;
 const TRACK: f32 = 4.;
 const KNOB: f32 = 14.;
 
@@ -16,19 +18,19 @@ const KNOB: f32 = 14.;
 struct Slide(&'static str);
 
 #[derive(Clone, Copy)]
-pub(super) struct Slider<T: 'static> {
+pub(super) struct Slider {
     pub id: &'static str,
-    pub current: T,
-    pub stops: &'static [T],
-    pub label: fn(T) -> SharedString,
-    pub pick: fn(&mut Shelf, T, &mut Context<Shelf>),
+    pub current: u8,
+    pub max: u8,
+    pub label: fn(u8) -> SharedString,
+    pub pick: fn(&mut Shelf, u8, &mut Context<Shelf>),
 }
 
-fn nearest(share: f32, stops: usize) -> usize {
-    (share * stops.saturating_sub(1) as f32).round() as usize
+fn nearest(share: f32, max: u8) -> u8 {
+    (share * f32::from(max)).round() as u8
 }
 
-impl<T: Copy + PartialEq> Slider<T> {
+impl Slider {
     fn slide(
         &self,
         shelf: &mut Shelf,
@@ -38,9 +40,8 @@ impl<T: Copy + PartialEq> Slider<T> {
         cx: &mut Context<Shelf>,
     ) {
         let (share, _) = fraction(at, bounds, scaled(KNOB / 2., window));
-        if let Some(&value) = self.stops.get(nearest(share, self.stops.len()))
-            && value != self.current
-        {
+        let value = nearest(share, self.max);
+        if value != self.current {
             (self.pick)(shelf, value, cx);
         }
     }
@@ -48,17 +49,17 @@ impl<T: Copy + PartialEq> Slider<T> {
     pub(super) fn render(self, t: Theme, cx: &mut Context<Shelf>) -> Div {
         let measured: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
         let seen = measured.clone();
-        let chosen = self.stops.iter().position(|stop| *stop == self.current).unwrap_or_default();
+        let share = f32::from(self.current.min(self.max)) / f32::from(self.max);
         let track = div()
             .id(self.id)
             .marked(format!("slider:{}", self.id))
             .relative()
-            .w(rem(PITCH * self.stops.len().saturating_sub(1) as f32 + KNOB))
+            .w(rem(LENGTH))
             .h(rem(size::CONTROL))
             .flex_shrink_0()
             .cursor_pointer()
             .child(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
-            .child(scale(t, chosen, self.stops.len()))
+            .child(scale(t, share))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.safe_listener(move |shelf, event: &MouseDownEvent, window, cx| {
@@ -86,11 +87,11 @@ impl<T: Copy + PartialEq> Slider<T> {
             .whitespace_nowrap()
             .text_size(rem(text::SMALL))
             .child((self.label)(self.current));
-        div().marked(self.id).flex().flex_shrink_0().items_center().gap(rem(space::L)).child(value).child(track)
+        div().marked(self.id).flex().flex_shrink_0().items_center().gap(rem(VALUE_GAP)).child(value).child(track)
     }
 }
 
-fn scale(t: Theme, chosen: usize, stops: usize) -> impl IntoElement {
+fn scale(t: Theme, share: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -99,19 +100,19 @@ fn scale(t: Theme, chosen: usize, stops: usize) -> impl IntoElement {
             let rail = at(scaled(TRACK, window));
             let overhang = at((scaled(KNOB, window) - rail) / 2.);
             let side = rail + overhang * 2.;
-            let pitch = scaled(PITCH, window);
+            let travel = scaled(LENGTH - KNOB, window);
             let start = at(bounds.left());
-            let knob = |stop: usize| start + at(pitch * stop as f32);
+            let knob = start + at(travel * share);
             let top = at(bounds.center().y - rail / 2.);
-            let end = knob(stops.saturating_sub(1)) + side;
+            let end = start + at(travel) + side;
             let round = rail / 2.;
             let bar = |to: Pixels| Bounds::from_corners(point(start, top), point(to, top + rail));
             window.paint_quad(fill(bar(end), t.border_strong).corner_radii(round));
-            if chosen > 0 {
-                window.paint_quad(fill(bar(knob(chosen) + side / 2.), t.accent).corner_radii(round));
+            if share > 0. {
+                window.paint_quad(fill(bar(knob + side / 2.), t.accent).corner_radii(round));
             }
-            let face = Bounds::new(point(knob(chosen), top - overhang), gpui::size(side, side));
-            let ink = if chosen > 0 { t.accent } else { t.muted };
+            let face = Bounds::new(point(knob, top - overhang), gpui::size(side, side));
+            let ink = if share > 0. { t.accent } else { t.muted };
             window.paint_quad(fill(face, ink).corner_radii(side / 2.));
         },
     )

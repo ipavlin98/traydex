@@ -228,8 +228,6 @@ pub struct Strings {
     pub auto_show_hint: &'static str,
     pub shake_to_show: &'static str,
     pub shake_hint: &'static str,
-    pub shake_low: &'static str,
-    pub shake_high: &'static str,
     pub hot_corner: &'static str,
     pub hot_corner_hint: &'static str,
     pub corner_drag: &'static str,

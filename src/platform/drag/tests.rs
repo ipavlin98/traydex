@@ -6,8 +6,8 @@ fn press() -> Press {
     Press { thread: 7, source: None, shown: false, shake: Shake::default(), released: 0 }
 }
 
-const OFF: ShakeLevel = ShakeLevel::Off;
-const LOW: ShakeLevel = ShakeLevel::Low;
+const OFF: ShakeLevel = ShakeLevel::OFF;
+const LOW: ShakeLevel = ShakeLevel::LOW;
 
 fn poll(held: bool, automatic: bool, shake: ShakeLevel, now: Instant) -> Poll {
     Poll { held, exporting: false, automatic, shake, span: shake.span(), now }
@@ -146,10 +146,18 @@ fn shake_shows_window(level: ShakeLevel, moves: &[i32]) -> bool {
 #[test]
 fn high_sensitivity_reacts_to_a_short_light_shake() {
     let light = [20, 0, 20];
-    assert!(shake_shows_window(ShakeLevel::High, &light));
-    assert!(!shake_shows_window(ShakeLevel::Low, &light));
-    assert!(!shake_shows_window(ShakeLevel::High, &[10, 0, 10, 0, 10]));
-    assert!(!shake_shows_window(ShakeLevel::High, &[20, 40, 60]));
+    assert!(shake_shows_window(ShakeLevel::HIGH, &light));
+    assert!(!shake_shows_window(ShakeLevel::LOW, &light));
+    assert!(!shake_shows_window(ShakeLevel::HIGH, &[10, 0, 10, 0, 10]));
+    assert!(!shake_shows_window(ShakeLevel::HIGH, &[20, 40, 60]));
+}
+
+#[test]
+fn every_next_level_needs_a_shake_no_stronger_than_the_previous() {
+    let levels: Vec<_> = (1..=ShakeLevel::MAX.get()).map(|level| ShakeLevel::new(level).sensitivity()).collect();
+    for pair in levels.windows(2) {
+        assert!(pair[1] != pair[0] && pair[1].0 <= pair[0].0 && pair[1].1 <= pair[0].1, "{pair:?}");
+    }
 }
 
 #[test]

@@ -53,8 +53,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   the open page immediately. Open notes accept attachments, and active Phone Share rejects drops to keep serving files.
 - Selecting text, moving or resizing windows and other moves with a pressed button don't bring the panel up.
 - *Only on shake* (*Off* by default): the panel doesn't appear right away, but when you shake the cursor
-  horizontally while dragging. *Low* sensitivity needs three sharp changes of direction of at least 30 px within a
-  second, *High* needs two changes of direction of at least 15 px.
+  horizontally while dragging. A slider sets the sensitivity from 1 to 10; its leftmost position is *Off*. Level 1
+  needs three sharp changes of direction of at least 50 px within a second, level 10 needs two of at least 8 px. The
+  former *Low* and *High* choices become 3 (three of 30 px) and 7 (two of 15 px).
 - *Hot corner* (off by default): pick a screen corner in Settings, and pushing the cursor into it shows or hides the
   panel. Only outer corners of the desktop, where the cursor actually stops, work; a corner between two monitors
   doesn't. The corner fires again once the cursor has moved 60 px away from it or has been inside the Traydex
@@ -322,7 +323,7 @@ the initial format list that Windows builds when the drag starts does include th
 accept it. Images are offered as a file and in the available image formats, and the target picks the one it
 supports. Unsupported formats show an error message.
 
-Window transparency (a slider, 0–40% in steps of 5%, 0% by default) and blurring what's behind the
+Window transparency (a slider, 0–40% in steps of 1%, 0% by default) and blurring what's behind the
 window are set in *Appearance*. Transparency applies to the whole window, text and tiles included. Blur is the system
 one (*Light*, Aero); Windows doesn't let apps set its strength. With transparency off there's nothing to see through, so
 the blur switch is locked.
