@@ -295,7 +295,7 @@ impl Shelf {
 
     pub(super) fn reveal_tab(&self) {
         if let Some(index) = self.shown_tabs().position(|(_, filter)| filter == self.filter()) {
-            self.tab_strip.scroll_to_item(index);
+            self.tab_strip.scroll.scroll_to_item(index);
         }
     }
 }

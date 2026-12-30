@@ -34,7 +34,7 @@ const SWITCHES: [&str; 12] = [
     "drag-removes",
     "check-updates-auto",
 ];
-const SEGMENTS: [&str; 2] = ["shake", "corner"];
+const SEGMENTS: [&str; 1] = ["corner"];
 const CHIPS: [&str; 22] = [
     "add-folder",
     "add-run",
@@ -740,6 +740,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                         "text-colors",
                         "themes-folder",
                         "transparency",
+                        "shake",
                         "scale",
                         "brand",
                         "language",
@@ -754,6 +755,7 @@ fn verify(check: &mut Check, scene: Scene, ids: &[ItemId]) {
                 .collect();
             check.all_in_window(&controls, false);
             check.group_inside("transparency", &["slider-value:transparency", "slider:transparency"], true);
+            check.group_inside("shake", &["slider-value:shake", "slider:shake"], true);
             if matches!(scene, Scene::Languages) {
                 check.in_window("language-menu", true);
             }

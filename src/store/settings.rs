@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 
 pub const DEFAULT_SIZE: (f32, f32) = (540., 540.);
 pub const MIN_SIZE: (f32, f32) = DEFAULT_SIZE;
-const MAX_TRANSPARENCY: u8 = 40;
-pub const TRANSPARENCIES: [u8; 9] = [0, 5, 10, 15, 20, 25, 30, 35, 40];
+pub const MAX_TRANSPARENCY: u8 = 40;
 pub const SCALES: [u16; 5] = [90, 100, 110, 125, 150];
 const DEFAULT_SCALE: u16 = 100;
 const LEGACY_FONT_SIZES: std::ops::RangeInclusive<u8> = 12..=16;
@@ -28,16 +27,22 @@ impl Corner {
     pub const ALL: [Corner; 4] = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight];
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
-pub enum ShakeLevel {
-    #[default]
-    Off,
-    Low,
-    High,
-}
+#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize)]
+pub struct ShakeLevel(u8);
 
 impl ShakeLevel {
-    pub const ALL: [ShakeLevel; 3] = [ShakeLevel::Off, ShakeLevel::Low, ShakeLevel::High];
+    pub const OFF: Self = Self(0);
+    pub const LOW: Self = Self(3);
+    pub const HIGH: Self = Self(7);
+    pub const MAX: Self = Self(10);
+
+    pub fn new(level: u8) -> Self {
+        Self(level.min(Self::MAX.0))
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -223,7 +228,7 @@ impl Default for Settings {
             window_animations: false,
             language: None,
             pinned: false,
-            shake: ShakeLevel::Off,
+            shake: ShakeLevel::OFF,
             corner: None,
             corner_drag: false,
             near_cursor: false,
@@ -266,7 +271,7 @@ impl Settings {
     }
 
     pub fn shows_at_once(&self) -> bool {
-        self.automatic && self.shake == ShakeLevel::Off
+        self.automatic && self.shake == ShakeLevel::OFF
     }
 
     pub fn corner_drag_on(&self) -> bool {
@@ -381,7 +386,9 @@ fn nearest_scale(font_size: u8) -> u16 {
 
 fn shake<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ShakeLevel, D::Error> {
     Ok(match serde_json::Value::deserialize(deserializer)? {
-        serde_json::Value::Bool(true) => ShakeLevel::Low,
-        value => serde_json::from_value(value).unwrap_or_default(),
+        serde_json::Value::Bool(true) => ShakeLevel::LOW,
+        serde_json::Value::String(level) if level == "Low" => ShakeLevel::LOW,
+        serde_json::Value::String(level) if level == "High" => ShakeLevel::HIGH,
+        value => serde_json::from_value(value).map(ShakeLevel::new).unwrap_or_default(),
     })
 }

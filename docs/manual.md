@@ -27,7 +27,8 @@ Traydex again, and tray notifications aren't shown.
 With *Check for updates automatically* on (the default; off in the `--test-profile` profile), Traydex asks the
 GitHub API for the repository's releases a minute after startup and then every 24 hours while it runs. The button
 next to the version at the bottom of Settings checks right away and also reports when the version is current or the
-check failed; automatic checks only write failures to the log. The version itself is a link to the Releases page.
+check failed; automatic checks run without a sign in Settings and only write failures to the log. A check gives up after
+20 seconds. The version itself is a link to the Releases page.
 
 - **What fits this copy.** The architecture is the one Traydex was built for (x64, x86 or ARM64), the form is
   portable when `portable.txt` sits next to the exe and the installer otherwise, and the channel follows the running
@@ -53,8 +54,9 @@ check failed; automatic checks only write failures to the log. The version itsel
   the open page immediately. Open notes accept attachments, and active Phone Share rejects drops to keep serving files.
 - Selecting text, moving or resizing windows and other moves with a pressed button don't bring the panel up.
 - *Only on shake* (*Off* by default): the panel doesn't appear right away, but when you shake the cursor
-  horizontally while dragging. *Low* sensitivity needs three sharp changes of direction of at least 30 px within a
-  second, *High* needs two changes of direction of at least 15 px.
+  horizontally while dragging. A slider sets the sensitivity from 1 to 10; its leftmost position is *Off*. Level 1
+  needs three sharp changes of direction of at least 50 px within a second, level 10 needs two of at least 8 px. The
+  former *Low* and *High* choices become 3 (three of 30 px) and 7 (two of 15 px).
 - *Hot corner* (off by default): pick a screen corner in Settings, and pushing the cursor into it shows or hides the
   panel. Only outer corners of the desktop, where the cursor actually stops, work; a corner between two monitors
   doesn't. The corner fires again once the cursor has moved 60 px away from it or has been inside the Traydex
@@ -188,9 +190,10 @@ The name in the shelf title bar shows the current workspace. Scroll down over it
 or up to go back. The list wraps in both directions. Click the name to open the list (right-click it to return to
 the shelf from Actions or the tile editor, just like clicking the app title). A check marks the current
 workspace. Click a row to switch, or use the arrow keys and press `Enter`. The list scrolls when it gets long.
-When you have more than one workspace and are dragging files, text or cards from the shelf, holding the cursor over the
-workspace name in the title bar opens the list without taking focus, holding over a row switches to that workspace
-while keeping the list open in place, and moving onto the shelf drop zone or an action tile closes the list so you
+When you are dragging files, text or cards from the shelf, holding the cursor over the workspace name in the title bar
+for 0.35 s opens the list without taking focus, even with a single workspace. Holding over a row for 0.35 s switches to
+that workspace while keeping the list open in place, holding over *New workspace* for 0.6 s creates one with the
+suggested name and switches to it (one per visit of the cursor), and moving onto the shelf drop zone or an action tile closes the list so you
 can drop right away. Dropping shelf cards onto another workspace's shelf moves them there, merging duplicate files
 while keeping pins and note links.
 
@@ -243,7 +246,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings; the reset button brings back the default and turns it on), the tray icon or the hot corner |
 | Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
-| Scroll | The mouse wheel scrolls the shelf, the pages and folder and archive previews smoothly: each notch glides to its place, quick notches add up. Text previews and notes keep ordinary scrolling |
+| Scroll | The mouse wheel scrolls the shelf, the pages, folder and archive previews, and sideways the tabs, the tile strip and a note's attachments smoothly: each notch glides to its place, quick notches add up. The arrow buttons of the tabs and the tile strip glide too. Sideways, a notch goes straight to the end of the row when that hides nothing you haven't seen whole, instead of stopping with both sides cut. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |
 | Resize | Drag an edge or a corner |
 | Add the clipboard contents | `Ctrl+V` or the *Ctrl V paste from clipboard* button on the shelf |
@@ -322,7 +325,7 @@ the initial format list that Windows builds when the drag starts does include th
 accept it. Images are offered as a file and in the available image formats, and the target picks the one it
 supports. Unsupported formats show an error message.
 
-Window transparency (a slider, 0–40% in steps of 5%, 0% by default) and blurring what's behind the
+Window transparency (a slider, 0–40% in steps of 1%, 0% by default) and blurring what's behind the
 window are set in *Appearance*. Transparency applies to the whole window, text and tiles included. Blur is the system
 one (*Light*, Aero); Windows doesn't let apps set its strength. With transparency off there's nothing to see through, so
 the blur switch is locked.
@@ -624,7 +627,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    rasterizing, `vendor/gpui/src/svg_renderer/hint.rs` moves straight horizontal and vertical lines so that their
    whole pixels are solid (to a pixel center when a line is 1–2 pixels wide, to a pixel edge when 2–3 wide and for the
    edges of fills) and moves every other point in proportion between them, like font hinting. Stroke widths stay as
-   they are, so icons keep their weight. Snapping each line on its own broke symmetry: when the middle of a tray fell
+   they are, so icons keep their weight. Icons are also drawn without the contrast and gamma correction that text gets
+   (`plain` in `MonochromeSprite`), which brightened their soft edges and made them look blurred. Snapping
+   each line on its own broke symmetry: when the middle of a tray fell
    on a pixel edge, its walls landed on both sides of it equally but the one-pixel arrow between them could only go
    half a pixel to the right. So, like font hinters, the fitter first finds the axis between the outermost lines,
    snaps that axis (to a pixel center when a line lies on it and is 1–2 pixels wide), and places every pair of equal
@@ -639,6 +644,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    `icon_lines_land_on_whole_device_pixels_at_any_scale`, `closed_curves_stay_centered_after_pixel_fitting`,
    `arrow_stays_centered_in_its_tray_after_pixel_fitting` and
    `logo_arrow_stays_centered_in_its_pentagon` in `src/gpui_tests.rs`.
+   A spinning icon turns around the center of the pixels it's drawn on (`vendor/gpui/src/elements/svg.rs`), so it doesn't
+   wobble, and never samples the neighboring icons of the atlas (`clamp_to_tile` in `shaders.hlsl`), which used to
+   flicker as stray dots around it.
 10. **Hover style stability.** Hovering never changes the size or position of anything: upstream applies the whole
     remembered hover style during layout, the patch only its text color and decoration (`remembered_hover_style` in
     `vendor/gpui/src/elements/div.rs`). The hover state remembered for the next frame is synced with the one just

@@ -22,7 +22,7 @@ mod widgets;
 mod workspaces;
 
 use self::motion::drawn;
-use self::scroll::glide;
+use self::scroll::{glide, glide_lane, glide_sideways};
 pub(crate) use self::tiles::STRIP_COVER;
 use self::widgets::{
     Highlight, KEYS_SEARCH, Look, Marked, Tip, badge_icon, bare_button, copy_button, highlighted, hint, hint_card,
@@ -234,7 +234,7 @@ impl Shelf {
         };
         let button = div().h_full().flex().items_center().bg(t.bg).child(
             icon_button(t, mark, name, Tip::plain(tip), false).marked(mark).on_click(cx.safe_listener(
-                move |shelf, _, window, cx| shelf.scroll_lane(lane, edge, scaled(STRIP_COVER, window).into(), cx),
+                move |shelf, _, window, cx| shelf.scroll_lane(lane, edge, scaled(STRIP_COVER, window), cx),
             )),
         );
         let shade = div().w(rem(FADE)).h_full().bg(fade(t.bg, fade_angle(edge)));

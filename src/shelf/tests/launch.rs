@@ -1,4 +1,5 @@
 use super::*;
+use crate::shelf::Lane;
 use crate::store::TileInput;
 use crate::testing::plant_plugin;
 use gpui::{Bounds, ScrollDelta, ScrollWheelEvent};
@@ -162,12 +163,77 @@ fn the_strip_shows_a_scroll_button_on_each_side_that_hides_tiles(cx: &mut TestAp
     let mut h = overflowing_strip(cx);
     let position = h.center("strip-tile:0");
     h.cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Lines(point(0., -1.)), ..Default::default() });
-    h.settle();
+    h.glide();
     h.render();
     assert!(
         shown(&mut h, "strip-start") && shown(&mut h, "strip-end"),
         "a strip scrolled halfway hides tiles on both sides"
     );
+}
+
+#[gpui::test]
+fn the_wheel_and_the_scroll_buttons_glide_the_strip_sideways(cx: &mut TestAppContext) {
+    const NOTCH: f32 = 60.;
+    let mut h = overflowing_strip(cx);
+    let offset = |h: &mut Harness| h.read(|shelf| shelf.lane(Lane::Tiles).offset().x);
+    let position = h.center("strip-tile:0");
+    let delta = ScrollDelta::Pixels(point(px(0.), px(-NOTCH)));
+    h.cx.simulate_event(ScrollWheelEvent { position, delta, ..Default::default() });
+    h.settle();
+    let first = offset(&mut h);
+    assert!(first < px(0.) && first > px(-NOTCH), "the first frame moves part of the way, got {first:?}");
+    h.glide();
+    assert_eq!(offset(&mut h), px(-NOTCH), "the strip stops exactly one notch away");
+    h.render();
+    click(&mut h, "strip-end");
+    h.refresh();
+    let started = offset(&mut h);
+    h.glide();
+    let stopped = offset(&mut h);
+    assert!(stopped < started && started < px(-NOTCH), "the button glides too: {started:?}, then {stopped:?}");
+}
+
+fn notch(h: &mut Harness, lines: f32) -> Pixels {
+    let position = h.cx.debug_bounds("tile-strip").expect("strip").center();
+    h.cx.simulate_event(ScrollWheelEvent {
+        position,
+        delta: ScrollDelta::Lines(point(0., lines)),
+        ..Default::default()
+    });
+    h.glide();
+    h.render();
+    h.read(|shelf| shelf.lane(Lane::Tiles).offset().x)
+}
+
+#[gpui::test]
+fn one_notch_crosses_a_strip_that_hides_only_its_last_tile(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["kittens"]));
+    h.clear_tiles();
+    let mut index = 0;
+    while !shown(&mut h, "strip-end") {
+        h.act(|shelf, _, cx| shelf.add_action(search(index), cx)).expect("tile");
+        h.render();
+        index += 1;
+    }
+    let max = h.read(|shelf| shelf.lane(Lane::Tiles).max_offset().x);
+    assert_eq!(notch(&mut h, -1.), -max, "no stop with both ends cut");
+    assert_eq!(notch(&mut h, 1.), px(0.));
+}
+
+#[gpui::test]
+fn the_wheel_shows_every_tile_of_a_long_strip_whole(cx: &mut TestAppContext) {
+    let mut h = overflowing_strip(cx);
+    for (lines, button) in [(-3., "strip-end"), (3., "strip-start")] {
+        let mut seen = fully_seen(&mut h);
+        while shown(&mut h, button) {
+            let before = h.read(|shelf| shelf.lane(Lane::Tiles).offset().x);
+            assert_ne!(notch(&mut h, lines), before, "the wheel keeps the strip moving");
+            seen.extend(fully_seen(&mut h));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..actions::MAX_TILES).collect::<Vec<_>>());
+    }
 }
 
 #[gpui::test]
@@ -209,6 +275,7 @@ fn page_through(h: &mut Harness, button: &'static str) -> Vec<usize> {
         clicks += 1;
         assert!(clicks <= actions::MAX_TILES, "{button} keeps the strip moving");
         click(h, button);
+        h.glide();
         h.render();
         seen.extend(fully_seen(h));
     }

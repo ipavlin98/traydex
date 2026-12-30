@@ -18,7 +18,7 @@ pub const WAIT_FLAG: &str = "--after-update";
 const RELEASES: &str = "https://api.github.com/repos/ipavlin98/traydex/releases?per_page=30";
 pub const RELEASES_PAGE: &str = "https://github.com/ipavlin98/traydex/releases";
 const ACCEPT: &str = "Accept: application/vnd.github+json";
-const CHECK_TIMEOUT: &str = "60";
+const CHECK_TIMEOUT: &str = "20";
 const SUMS: &str = "SHA256SUMS.txt";
 const EXE: &str = "Traydex.exe";
 const FOLDER: &str = "Traydex-update";

@@ -180,12 +180,12 @@ fn saved_store_round_trips() {
     store.settings.tray_icon = false;
     store.settings.theme = ThemeChoice::Named("Dark".into());
     store.settings.layout = Layout::Grid;
-    store.settings.transparency = 30;
+    store.settings.transparency = 33;
     store.settings.blur = true;
     store.settings.window_animations = true;
     store.settings.language = Some(Language::Russian);
     store.settings.pinned = true;
-    store.settings.shake = ShakeLevel::High;
+    store.settings.shake = ShakeLevel::new(5);
     store.settings.corner = Some(Corner::BottomLeft);
     store.settings.position = Some((-1200, 40));
     store.settings.size = Some((700., 650.));
@@ -322,10 +322,14 @@ fn deleting_a_workspace_with_contents_drops_its_cards_and_watched_folders_but_ke
 #[test]
 fn shake_switch_from_older_versions_becomes_a_level() {
     for (value, expected) in [
-        ("true", ShakeLevel::Low),
-        ("false", ShakeLevel::Off),
-        (r#""High""#, ShakeLevel::High),
-        (r#""Max""#, ShakeLevel::Off),
+        ("true", ShakeLevel::LOW),
+        ("false", ShakeLevel::OFF),
+        (r#""High""#, ShakeLevel::HIGH),
+        (r#""Low""#, ShakeLevel::LOW),
+        (r#""Off""#, ShakeLevel::OFF),
+        (r#""Max""#, ShakeLevel::OFF),
+        ("5", ShakeLevel::new(5)),
+        ("99", ShakeLevel::MAX),
     ] {
         let sandbox = Sandbox::new();
         shelf(&sandbox, &format!(r#"{{"items": [], "shake": {value}}}"#));

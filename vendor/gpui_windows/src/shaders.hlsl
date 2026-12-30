@@ -267,6 +267,15 @@ float2 to_tile_position(float2 unit_vertex, AtlasTile tile) {
     return (float2(tile.bounds.origin) + unit_vertex * float2(tile.bounds.size)) / atlas_size;
 }
 
+// Keeps bilinear sampling of a rotated sprite off the neighboring tiles of the atlas.
+float2 clamp_to_tile(float2 tile_position, AtlasTile tile) {
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float2 origin = float2(tile.bounds.origin);
+    float2 size = float2(tile.bounds.size);
+    return clamp(tile_position, (origin + 0.5) / atlas_size, (origin + size - 0.5) / atlas_size);
+}
+
 // Selects corner radius based on quadrant.
 float pick_corner_radius(float2 center_to_point, Corners corner_radii) {
     if (center_to_point.x < 0.) {
@@ -1169,7 +1178,7 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
 
 struct MonochromeSprite {
     uint order;
-    uint pad;
+    uint plain;
     Bounds bounds;
     ContentMask content_mask;
     Hsla color;
@@ -1215,8 +1224,11 @@ MonochromeSpriteVertexOutput monochrome_sprite_vertex(uint vertex_id: SV_VertexI
 }
 
 float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Target {
-    float sample = t_sprite.Sample(s_sprite, input.tile_position).r;
-    float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
+    float2 tile_position = clamp_to_tile(input.tile_position, mono_sprites[input.sprite_id].tile);
+    float sample = t_sprite.Sample(s_sprite, tile_position).r;
+    float alpha_corrected = mono_sprites[input.sprite_id].plain != 0
+        ? sample
+        : apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
     float mask = content_mask_alpha(input.position.xy, mono_sprites[input.sprite_id].content_mask);
     return float4(input.color.rgb, input.color.a * alpha_corrected * mask);
 }

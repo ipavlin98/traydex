@@ -1,4 +1,5 @@
 use super::FADE;
+use super::scroll::glide_lane;
 use super::widgets::{Marked, Tip, action_glyph, dimmed, hint, measure, spinner, subtitle_lift, subtitled};
 use crate::actions::{Action, Tile, TileId};
 use crate::design::{Raster, glyph, line, radius, rem, size, snap_up, space, text};
@@ -320,6 +321,7 @@ impl Shelf {
             .h(rem(size::CHIP))
             .mx(rem(GUTTER))
             .overflow_hidden()
+            .child(glide_lane(self.lane(Lane::Tiles).clone(), self.lane_glide(Lane::Tiles).clone()))
             .child(
                 div()
                     .id("tile-strip")

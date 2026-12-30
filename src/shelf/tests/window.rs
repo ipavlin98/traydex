@@ -4,7 +4,7 @@ use super::*;
 fn startup_configures_the_system_and_shows_the_window(cx: &mut TestAppContext) {
     let h = open(cx, true);
     let calls = h.fake.calls();
-    assert_eq!(calls[..3], [Call::Automatic(true), Call::Shake(ShakeLevel::Off), Call::Corner(None)]);
+    assert_eq!(calls[..3], [Call::Automatic(true), Call::Shake(ShakeLevel::OFF), Call::Corner(None)]);
     let (width, height) = store::DEFAULT_SIZE;
     for expected in [
         Call::Prepare(width, height),

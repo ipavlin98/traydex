@@ -64,19 +64,19 @@ fn drag_shows_window_without_focus_and_hides_after_drop_elsewhere(cx: &mut TestA
 fn shake_level_is_locked_while_auto_show_is_off_and_kept_for_later(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.configure(|s| {
-        s.set_shake(ShakeLevel::Low);
+        s.set_shake(ShakeLevel::LOW);
         s.automatic = false;
     });
     h.fake.take_calls();
-    h.configure(|s| s.set_shake(ShakeLevel::High));
-    assert_eq!(h.saved().settings().shake, ShakeLevel::Low, "a pick while auto-show is off is ignored");
+    h.configure(|s| s.set_shake(ShakeLevel::HIGH));
+    assert_eq!(h.saved().settings().shake, ShakeLevel::LOW, "a pick while auto-show is off is ignored");
     assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::Shake(_))));
     h.configure(|s| {
         s.automatic = true;
-        s.set_shake(ShakeLevel::High);
+        s.set_shake(ShakeLevel::HIGH);
     });
-    assert_eq!(h.saved().settings().shake, ShakeLevel::High);
-    assert_eq!(h.fake.calls().last(), Some(&Call::Shake(ShakeLevel::High)));
+    assert_eq!(h.saved().settings().shake, ShakeLevel::HIGH);
+    assert_eq!(h.fake.calls().last(), Some(&Call::Shake(ShakeLevel::HIGH)));
 }
 
 #[gpui::test]
@@ -93,14 +93,14 @@ fn corner_drag_is_locked_only_while_the_window_shows_at_once(cx: &mut TestAppCon
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "without auto-show the kept choice comes back");
     h.configure(|s| s.automatic = true);
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
-    h.configure(|s| s.set_shake(ShakeLevel::Low));
+    h.configure(|s| s.set_shake(ShakeLevel::LOW));
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "the corner works alongside the shake");
     h.configure(Settings::toggle_corner_drag);
     assert!(!h.saved().settings().corner_drag, "the switch is free while the window waits for a shake");
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
     h.configure(|s| {
         s.toggle_corner_drag();
-        s.set_shake(ShakeLevel::Off);
+        s.set_shake(ShakeLevel::OFF);
     });
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
 }

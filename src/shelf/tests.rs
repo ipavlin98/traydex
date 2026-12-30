@@ -176,6 +176,14 @@ impl Harness<'_> {
         self.settle();
     }
 
+    fn glide(&mut self) {
+        for _ in 0..60 {
+            self.cx.executor().advance_clock(Duration::from_millis(16));
+            self.cx.update(|window, _| window.refresh());
+            self.settle();
+        }
+    }
+
     fn ids(&mut self) -> Vec<ItemId> {
         self.read(|shelf| shelf.store.items().iter().map(|item| item.id.clone()).collect())
     }

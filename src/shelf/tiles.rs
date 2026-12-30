@@ -1,6 +1,7 @@
 use super::{Editor, Ended, Job, JobKind, Page, Screen, Shelf, Waiting};
 use crate::actions::{self, Action, Field, Presence, Slot, TileId, Tiles, Tool};
 use crate::geometry;
+use crate::glide::Glide;
 use crate::i18n::{fill, tr};
 use crate::input::{Changed, Submitted, TextInput};
 use crate::store::Payload;
@@ -34,6 +35,16 @@ impl Edge {
         hidden > px(1.)
     }
 
+    pub fn target(self, strip: &ScrollHandle, from: Pixels, cover: Pixels) -> Pixels {
+        let view = strip.bounds();
+        let tiles: Vec<(f32, f32)> = (0..)
+            .map_while(|index| strip.bounds_for_item(index))
+            .map(|tile| ((tile.left() - view.left()).into(), (tile.right() - view.left()).into()))
+            .collect();
+        let target = px(self.page(f32::from(-from), view.size.width.into(), &tiles, cover.into()));
+        -target.min(strip.max_offset().x).max(px(0.))
+    }
+
     fn page(self, offset: f32, width: f32, tiles: &[(f32, f32)], cover: f32) -> f32 {
         let clear = width - cover * 2.;
         match self {
@@ -52,6 +63,17 @@ impl Edge {
                 if end - width + cover < offset { end - width + cover } else { offset - clear }
             }
         }
+    }
+}
+
+pub(super) struct Strip {
+    pub(super) scroll: ScrollHandle,
+    glide: Entity<Glide>,
+}
+
+impl Strip {
+    pub(super) fn new(cx: &mut App) -> Self {
+        Self { scroll: ScrollHandle::new(), glide: cx.new(|_| Glide::default()) }
     }
 }
 
@@ -239,25 +261,26 @@ impl Shelf {
         self.fitting_width.set(width);
     }
 
-    pub(crate) fn lane(&self, lane: Lane) -> &ScrollHandle {
+    fn strip(&self, lane: Lane) -> &Strip {
         match lane {
             Lane::Tiles => &self.tile_strip,
             Lane::Tabs => &self.tab_strip,
         }
     }
 
-    pub fn scroll_lane(&mut self, lane: Lane, edge: Edge, cover: f32, cx: &mut Context<Self>) {
-        let strip = self.lane(lane);
-        let view = strip.bounds();
-        let left = f32::from(view.left());
-        let tiles: Vec<(f32, f32)> = (0..)
-            .map_while(|index| strip.bounds_for_item(index))
-            .map(|tile| (f32::from(tile.left()) - left, f32::from(tile.right()) - left))
-            .collect();
-        let offset = -f32::from(strip.offset().x);
-        let target = edge.page(offset, view.size.width.into(), &tiles, cover);
-        let target = target.min(strip.max_offset().x.into()).max(0.);
-        strip.set_offset(point(px(-target), px(0.)));
+    pub(crate) fn lane(&self, lane: Lane) -> &ScrollHandle {
+        &self.strip(lane).scroll
+    }
+
+    pub(crate) fn lane_glide(&self, lane: Lane) -> &Entity<Glide> {
+        &self.strip(lane).glide
+    }
+
+    pub fn scroll_lane(&mut self, lane: Lane, edge: Edge, cover: Pixels, cx: &mut Context<Self>) {
+        let Strip { scroll, glide } = self.strip(lane);
+        let current = scroll.offset().x;
+        let target = edge.target(scroll, glide.read(cx).destination(current), cover);
+        glide.update(cx, |glide, _| glide.aim(current, target));
         cx.notify();
     }
 

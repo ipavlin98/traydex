@@ -10,12 +10,12 @@ use crate::i18n::{self, Language, tr};
 use crate::keys::Command;
 use crate::shelf::{Dropdown, Page, SafeListener, Shelf};
 use crate::store::{
-    Brand, Corner, Lock, Preference, SCALES, Settings, ShakeLevel, TRANSPARENCIES, TileInput, TileOutput,
+    Brand, Corner, Lock, MAX_TRANSPARENCY, Preference, SCALES, Settings, ShakeLevel, TileInput, TileOutput,
 };
 use crate::theme::{Catalog, Origin, Theme, ThemeChoice};
 use gpui::{prelude::*, *};
 
-const DROPDOWN_MIN: f32 = 172.;
+pub(super) const DROPDOWN_MIN: f32 = 168.;
 const DROPDOWN_MAX: f32 = 240.;
 const DROPDOWN_GRID: f32 = space::XS;
 const MENU_PADDING: f32 = space::XS;
@@ -149,19 +149,20 @@ impl Shelf {
         pick: fn(&mut Self, T, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> Div {
-        segments(t).marked(format!("segmented:{id}")).flex_shrink_0().children(options.into_iter().enumerate().map(
-            |(index, (value, name, label, compact))| {
+        segments(t).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
+            options.into_iter().enumerate().map(|(index, (value, name, label, compact))| {
                 let active = current == value;
                 let face = div()
                     .px(rem(if compact { space::S } else { space::M }))
                     .gap(rem(space::S))
                     .when_some(name, |d, name| d.child(icon(name, if active { t.text } else { t.muted }, glyph::S)))
-                    .when(!compact, |d| d.child(label));
+                    .when(!compact, |d| d.flex_1().justify_center().whitespace_nowrap().child(label));
                 segment_base(t, (id, index), active, face)
+                    .when(!compact, |d| d.flex_1())
                     .when(compact, |d| d.tooltip(hint(t, label)))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| pick(shelf, value, cx)))
-            },
-        ))
+            }),
+        )
     }
 
     fn theme_picker(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -217,22 +218,17 @@ impl Shelf {
         )
     }
 
-    fn shake_picker(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let options = vec![
-            (ShakeLevel::Off, None, tr().off, false),
-            (ShakeLevel::Low, None, tr().shake_low, false),
-            (ShakeLevel::High, None, tr().shake_high, false),
-        ];
+    fn shake_slider(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let settings = self.store().settings();
-        let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::Off };
-        self.segmented(
-            t,
-            "shake",
-            current,
-            options,
-            |shelf, level, cx| shelf.update_settings(|s| s.set_shake(level), cx),
-            cx,
-        )
+        let current = if settings.unlocked(Preference::Shake) { settings.shake } else { ShakeLevel::OFF };
+        Slider {
+            id: "shake",
+            current: current.get(),
+            max: ShakeLevel::MAX.get(),
+            label: |level| if level == 0 { tr().off.into() } else { level.to_string().into() },
+            pick: |shelf, level, cx| shelf.update_settings(|s| s.set_shake(ShakeLevel::new(level)), cx),
+        }
+        .render(t, cx)
     }
 
     fn dropdown<T: Clone + PartialEq + 'static>(
@@ -530,7 +526,7 @@ impl Shelf {
         let transparency = Slider {
             id: "transparency",
             current: s.transparency,
-            stops: &TRANSPARENCIES,
+            max: MAX_TRANSPARENCY,
             label: |percent| format!("{percent}%").into(),
             pick: |shelf, value, cx| shelf.update_settings(|s| s.transparency = value, cx),
         };
@@ -692,7 +688,7 @@ impl Shelf {
                 query,
                 (tr().shake_to_show, Some(tr().shake_hint)),
                 Preference::Shake,
-                self.shake_picker(t, cx),
+                self.shake_slider(t, cx),
                 cx,
             ))
             .child(self.option(

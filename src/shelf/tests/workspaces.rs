@@ -190,15 +190,8 @@ fn drag_over(h: &mut Harness, mark: &str) {
 }
 
 #[gpui::test]
-fn drag_dwell_on_workspace_trigger_opens_menu_only_when_multiple_workspaces_exist(cx: &mut TestAppContext) {
+fn drag_dwell_on_workspace_trigger_opens_menu(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    h.send(Event::Hover(true));
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(500));
-    assert!(h.cx.debug_bounds("workspace-menu").is_none(), "single workspace has nothing to switch to");
-    h.send(Event::Hover(false));
-
-    create(&mut h, "Work");
     h.send(Event::Hover(true));
     let trigger = h.center("workspace");
     drag_to(&mut h, trigger);
@@ -213,6 +206,53 @@ fn drag_dwell_on_workspace_trigger_opens_menu_only_when_multiple_workspaces_exis
     drag_to(&mut h, point(trigger.x + px(1.), trigger.y));
     h.elapse(Duration::from_millis(200));
     assert!(h.cx.debug_bounds("workspace-menu").is_some(), "small jitter inside trigger does not reset dwell");
+}
+
+#[gpui::test]
+fn holding_a_drag_over_new_workspace_creates_one_and_drops_go_there(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let expected = h.read(|shelf| shelf.store.suggested_workspace());
+    h.send(Event::Hover(true));
+    h.send(Event::Offer(Offer::Text));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    drag_over(&mut h, "workspace-new");
+    h.elapse(Duration::from_millis(500));
+    assert_eq!(h.saved().workspaces().len(), 1, "creating takes a longer hold than switching");
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(500));
+    assert_eq!(h.saved().workspaces().len(), 1, "leaving the button cancels it");
+    drag_over(&mut h, "workspace-new");
+    h.elapse(Duration::from_millis(650));
+    let id = h.saved().workspace();
+    assert!(!id.is_main());
+    assert_eq!(h.saved().workspace_name(id), Some(expected.as_str()));
+    let zone = h.cx.debug_bounds("drop-zone").expect("drop zone");
+    drag_to(&mut h, point(zone.right() - px(8.), zone.bottom() - px(8.)));
+    h.send(Event::Drop(Payload::Text("delivered".into())));
+    assert_eq!(h.saved().items_in(id).len(), 1);
+}
+
+#[gpui::test]
+fn staying_on_new_workspace_creates_only_one_until_the_cursor_leaves(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    for index in 0..12 {
+        create(&mut h, &format!("Work {index}"));
+    }
+    let count = h.saved().workspaces().len();
+    h.send(Event::Hover(true));
+    drag_over(&mut h, "workspace");
+    h.elapse(Duration::from_millis(400));
+    let button = h.center("workspace-new");
+    for _ in 0..4 {
+        drag_to(&mut h, button);
+        h.elapse(Duration::from_millis(650));
+    }
+    assert_eq!(h.saved().workspaces().len(), count + 1);
+    drag_over(&mut h, "workspace");
+    drag_to(&mut h, button);
+    h.elapse(Duration::from_millis(650));
+    assert_eq!(h.saved().workspaces().len(), count + 2, "coming back creates another");
 }
 
 #[gpui::test]

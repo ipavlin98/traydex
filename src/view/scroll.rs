@@ -1,28 +1,68 @@
+use super::{FADE, STRIP_COVER};
 use crate::design::scaled;
+use crate::glide::Glide;
+use crate::shelf::Edge;
 use gpui::{
-    DispatchPhase, ElementId, HitboxBehavior, IntoElement, Pixels, ScrollHandle, ScrollWheelEvent, Styled, canvas,
-    point, px,
+    Along, App, Axis, DispatchPhase, Entity, HitboxBehavior, IntoElement, Pixels, ScrollHandle, ScrollWheelEvent,
+    Styled, Window, canvas, px,
 };
-use std::time::{Duration, Instant};
 
-const SETTLE: Duration = Duration::from_millis(40);
-const FIRST_FRAME: Duration = Duration::from_millis(8);
-const LONGEST_FRAME: Duration = Duration::from_millis(50);
-const SETTLE_EPSILON: f32 = 0.5;
 const MIN_SPEED: f32 = 320.;
 
-pub(super) fn glide(id: impl Into<ElementId>, handle: ScrollHandle) -> impl IntoElement {
-    let id = id.into();
+#[derive(Clone, Copy)]
+enum Way {
+    Down,
+    Across { cover: f32 },
+}
+
+impl Way {
+    fn axis(self) -> Axis {
+        match self {
+            Way::Down => Axis::Vertical,
+            Way::Across { .. } => Axis::Horizontal,
+        }
+    }
+
+    fn end_in_reach(self, delta: Pixels, from: Pixels, handle: &ScrollHandle, window: &Window) -> Option<Pixels> {
+        let Way::Across { cover } = self else { return None };
+        let (edge, end) = if delta < px(0.) { (Edge::End, -handle.max_offset().x) } else { (Edge::Start, px(0.)) };
+        (edge.target(handle, from, scaled(cover, window)) == end).then_some(end)
+    }
+}
+
+pub(super) fn glide(id: &'static str, handle: ScrollHandle) -> impl IntoElement {
+    glide_with(Way::Down, handle, kept(id))
+}
+
+pub(super) fn glide_sideways(id: &'static str, handle: ScrollHandle) -> impl IntoElement {
+    glide_with(Way::Across { cover: FADE }, handle, kept(id))
+}
+
+pub(super) fn glide_lane(handle: ScrollHandle, state: Entity<Glide>) -> impl IntoElement {
+    glide_with(Way::Across { cover: STRIP_COVER }, handle, move |_, _| state)
+}
+
+fn kept(id: &'static str) -> impl FnOnce(&mut Window, &mut App) -> Entity<Glide> {
+    move |window, cx| window.use_keyed_state(id, cx, |_, _| Glide::default())
+}
+
+fn glide_with(
+    way: Way,
+    handle: ScrollHandle,
+    state: impl FnOnce(&mut Window, &mut App) -> Entity<Glide> + 'static,
+) -> impl IntoElement {
+    let axis = way.axis();
     let listened = handle.clone();
     canvas(
         move |bounds, window, cx| {
-            let state = window.use_keyed_state(id, cx, |_, _| Glide::default());
+            let state = state(window, cx);
             let speed = f32::from(scaled(MIN_SPEED, window));
             let now = cx.background_executor().now();
             let offset = handle.offset();
-            let (next, moving) = state.update(cx, |glide, _| (glide.step(offset.y, now, speed), glide.moving()));
+            let (next, moving) =
+                state.update(cx, |glide, _| (glide.step(offset.along(axis), now, speed), glide.moving()));
             if let Some(next) = next {
-                handle.set_offset(point(offset.x, next));
+                handle.set_offset(offset.apply_along(axis, |_| next));
             }
             if moving {
                 window.request_animation_frame();
@@ -33,13 +73,25 @@ pub(super) fn glide(id: impl Into<ElementId>, handle: ScrollHandle) -> impl Into
             let view = window.current_view();
             let line = window.line_height();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-                let max = listened.max_offset().y;
+                let max = listened.max_offset().along(axis);
                 if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) || max <= px(0.) {
                     return;
                 }
                 cx.stop_propagation();
-                let (current, delta) = (listened.offset().y, event.delta.pixel_delta(line).y);
-                state.update(cx, |glide, _| glide.wheel(current, max, delta));
+                let turned = event.delta.pixel_delta(line);
+                let delta = if axis == Axis::Horizontal && turned.x != px(0.) { turned.x } else { turned.y };
+                if delta == px(0.) {
+                    return;
+                }
+                let current = listened.offset().along(axis);
+                state.update(cx, |glide, _| {
+                    let from = glide.destination(current);
+                    let notched = !event.delta.precise();
+                    match way.end_in_reach(delta, from, &listened, window).filter(|_| notched) {
+                        Some(end) => glide.aim(current, end),
+                        None => glide.wheel(current, max, delta),
+                    }
+                });
                 cx.notify(view);
             });
         },
@@ -49,47 +101,3 @@ pub(super) fn glide(id: impl Into<ElementId>, handle: ScrollHandle) -> impl Into
     .left_0()
     .size_full()
 }
-
-#[derive(Default)]
-struct Glide {
-    target: Option<Pixels>,
-    written: Option<Pixels>,
-    tick: Option<Instant>,
-}
-
-impl Glide {
-    fn moving(&self) -> bool {
-        self.target.is_some()
-    }
-
-    fn wheel(&mut self, current: Pixels, max: Pixels, delta: Pixels) {
-        let destination = self.target.filter(|_| self.written == Some(current)).unwrap_or(current);
-        self.target = Some((destination + delta).clamp(-max, px(0.)));
-        self.written = Some(current);
-    }
-
-    fn step(&mut self, current: Pixels, now: Instant, speed: f32) -> Option<Pixels> {
-        let Some(target) = self.target.filter(|_| self.written == Some(current)) else {
-            self.target = None;
-            self.tick = None;
-            return None;
-        };
-        let elapsed = self.tick.map_or(FIRST_FRAME, |tick| now.saturating_duration_since(tick)).min(LONGEST_FRAME);
-        let share = 1. - (-elapsed.as_secs_f32() / SETTLE.as_secs_f32()).exp();
-        let gap = f32::from(target - current);
-        let least = (speed * elapsed.as_secs_f32()).max(SETTLE_EPSILON);
-        let next =
-            if gap.abs() <= least { target } else { current + px(gap.signum() * (gap * share).abs().max(least)) };
-        self.written = Some(next);
-        if next == target {
-            self.target = None;
-            self.tick = None;
-        } else {
-            self.tick = Some(now);
-        }
-        Some(next)
-    }
-}
-
-#[cfg(test)]
-mod tests;

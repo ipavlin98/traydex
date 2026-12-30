@@ -26,18 +26,27 @@ const OLE_CAPTURE_CLASS: &str = "CLIPBRDWNDCLASS";
 const SHAKE_WINDOW: Duration = Duration::from_millis(800);
 
 impl ShakeLevel {
-    fn span(self) -> i32 {
-        match self {
-            ShakeLevel::High => 15,
-            _ => 30,
+    fn sensitivity(self) -> (i32, u32) {
+        match self.get() {
+            0 | 1 => (50, 3),
+            2 => (40, 3),
+            3 => (30, 3),
+            4 => (25, 3),
+            5 => (20, 3),
+            6 => (20, 2),
+            7 => (15, 2),
+            8 => (12, 2),
+            9 => (10, 2),
+            _ => (8, 2),
         }
     }
 
+    fn span(self) -> i32 {
+        self.sensitivity().0
+    }
+
     fn turns(self) -> u32 {
-        match self {
-            ShakeLevel::High => 2,
-            _ => 3,
-        }
+        self.sensitivity().1
     }
 }
 
@@ -46,11 +55,11 @@ pub fn set_automatic(enabled: bool) {
 }
 
 pub fn set_shake(level: ShakeLevel) {
-    SHAKE.store(level as u8, Ordering::Relaxed);
+    SHAKE.store(level.get(), Ordering::Relaxed);
 }
 
 fn shake_level() -> ShakeLevel {
-    ShakeLevel::ALL[SHAKE.load(Ordering::Relaxed) as usize % ShakeLevel::ALL.len()]
+    ShakeLevel::new(SHAKE.load(Ordering::Relaxed))
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -213,7 +222,7 @@ fn step(
             if !poll.automatic {
                 log::debug!("Auto-show is off, the window stays as it is");
                 None
-            } else if poll.shake != ShakeLevel::Off {
+            } else if poll.shake != ShakeLevel::OFF {
                 log::debug!("Waiting for a shake to show the window");
                 press.shake = Shake::start(cursor(), poll.shake.turns());
                 None
@@ -221,7 +230,7 @@ fn step(
                 reveal(&mut press)
             }
         }
-        (Some(_), Some(_)) if poll.automatic && poll.shake != ShakeLevel::Off && !press.shown => {
+        (Some(_), Some(_)) if poll.automatic && poll.shake != ShakeLevel::OFF && !press.shown => {
             if press.shake.feed(cursor(), poll.span, poll.now) {
                 log::debug!("Shake detected, showing the window");
                 reveal(&mut press)

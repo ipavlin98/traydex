@@ -4,6 +4,7 @@ mod actions;
 mod design;
 mod diagnostics;
 mod geometry;
+mod glide;
 #[cfg(test)]
 mod gpui_tests;
 mod guard;
