@@ -195,7 +195,11 @@ fn the_wheel_and_the_scroll_buttons_glide_the_strip_sideways(cx: &mut TestAppCon
 
 fn notch(h: &mut Harness, lines: f32) -> Pixels {
     let position = h.cx.debug_bounds("tile-strip").expect("strip").center();
-    h.cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Lines(point(0., lines)), ..Default::default() });
+    h.cx.simulate_event(ScrollWheelEvent {
+        position,
+        delta: ScrollDelta::Lines(point(0., lines)),
+        ..Default::default()
+    });
     h.glide();
     h.render();
     h.read(|shelf| shelf.lane(Lane::Tiles).offset().x)

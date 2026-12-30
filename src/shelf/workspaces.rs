@@ -196,7 +196,9 @@ impl Shelf {
         self.clear_search(cx);
         self.clear_page_search(cx);
         self.tabs.pick(self.store.pinned_tab().unwrap_or_default());
-        for scroll in [self.scroll(Page::Shelf), self.scroll(Page::Actions), &self.tab_strip.scroll, &self.tile_strip.scroll] {
+        for scroll in
+            [self.scroll(Page::Shelf), self.scroll(Page::Actions), &self.tab_strip.scroll, &self.tile_strip.scroll]
+        {
             scroll.set_offset(Point::default());
         }
         self.reveal_tab();
