@@ -2,6 +2,25 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0-alpha] — 2026-12-30
+
+### New
+
+- *Only on shake* is now a slider: pick a sensitivity from 1 to 10, or move it all the way left to turn it off. Your
+  previous choice is kept.
+- Transparency can be set in steps of 1%.
+- Tabs, the tile strip and note attachments scroll sideways as smoothly as lists do, with the wheel and the arrow
+  buttons. One notch of the wheel goes straight to the end of the row when that skips nothing.
+- While dragging, holding over the workspace name opens the list even with one workspace, and holding over *New
+  workspace* creates one to drop into.
+- Sliders, drop-down lists and the hot corner buttons in Settings line up.
+
+### Fixes
+
+- Icons look sharper: the soft edges of their lines are no longer brightened.
+- Spinning icons no longer leave flickering dots around them.
+- The automatic update check no longer hides the check button in Settings, and a check gives up after 20 seconds.
+
 ## [1.4.2-alpha] — 2026-12-28
 
 ### New
@@ -337,6 +356,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.5.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.0-alpha
 [1.4.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.2-alpha
 [1.4.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.1-alpha
 [1.4.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.0-alpha
