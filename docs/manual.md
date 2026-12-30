@@ -642,6 +642,9 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    `icon_lines_land_on_whole_device_pixels_at_any_scale`, `closed_curves_stay_centered_after_pixel_fitting`,
    `arrow_stays_centered_in_its_tray_after_pixel_fitting` and
    `logo_arrow_stays_centered_in_its_pentagon` in `src/gpui_tests.rs`.
+   A spinning icon turns around the center of the pixels it's drawn on (`vendor/gpui/src/elements/svg.rs`), so it doesn't
+   wobble, and never samples the neighboring icons of the atlas (`clamp_to_tile` in `shaders.hlsl`), which used to
+   flicker as stray dots around it.
 10. **Hover style stability.** Hovering never changes the size or position of anything: upstream applies the whole
     remembered hover style during layout, the patch only its text color and decoration (`remembered_hover_style` in
     `vendor/gpui/src/elements/div.rs`). The hover state remembered for the next frame is synced with the one just

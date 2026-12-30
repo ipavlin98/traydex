@@ -142,7 +142,9 @@ impl Element for Svg {
                     .transformation
                     .as_ref()
                     .map(|transformation| {
-                        transformation.into_matrix(bounds.center(), window.scale_factor())
+                        let scale_factor = window.scale_factor();
+                        let center = window.snap_bounds(bounds).center().map(|at| px(at.0 / scale_factor));
+                        transformation.into_matrix(center, scale_factor)
                     })
                     .unwrap_or_default();
 
