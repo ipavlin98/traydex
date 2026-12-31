@@ -85,7 +85,7 @@ impl Shelf {
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(
                 row(tr().tab_first).child(
-                    switch(t, "tab-first", pinned)
+                    switch(t, "tab-first", pinned, self.animation_effects())
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_tab_pin(filter, cx))),
                 ),
             )

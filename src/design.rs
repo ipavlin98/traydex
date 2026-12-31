@@ -64,6 +64,7 @@ pub mod size {
 pub mod opacity {
     pub const DISABLED: f32 = 0.5;
     pub const UNMATCHED: f32 = 0.3;
+    pub const HALO: f32 = 0.3;
 }
 
 pub mod timing {

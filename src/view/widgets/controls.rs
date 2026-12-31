@@ -1,7 +1,9 @@
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
-use crate::design::{glyph, line, opacity, radius, rem, size, space, text};
+use crate::design::{glyph, line, opacity, radius, rem, scaled, size, space, text};
 use crate::i18n::tr;
 use crate::theme::Theme;
+use crate::view::colors::snapped;
+use crate::view::motion::{FLIP, Marker, stretched, tinted};
 use gpui::{prelude::*, *};
 
 const BUTTON_PADDING: f32 = space::L;
@@ -9,6 +11,8 @@ const BUTTON_TEXT: f32 = text::SMALL;
 const SAFE_ZONE: &str = "safe-zone";
 const SEGMENT: &str = "segment";
 const GLYPH_BUTTON: &str = "glyph-button";
+const SWITCH_WIDTH: f32 = 30.;
+const SWITCH_HEIGHT: f32 = 18.;
 const HEADING_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
 
 #[derive(Clone, Copy)]
@@ -240,25 +244,73 @@ pub(in crate::view) fn choice(
         .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover).text_color(t.text)))
 }
 
-pub(in crate::view) fn segments(t: Theme) -> Div {
+pub(in crate::view) fn switch(t: Theme, id: impl Into<SharedString>, on: bool, animated: bool) -> Stateful<Div> {
+    let id: SharedString = id.into();
     div()
+        .id(id.clone())
+        .marked(format!("switch:{id}"))
+        .relative()
+        .w(rem(SWITCH_WIDTH))
+        .h(rem(SWITCH_HEIGHT))
+        .flex_shrink_0()
+        .cursor_pointer()
+        .child(switch_face(t, on, animated))
+}
+
+fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
+    let (track, knob) = if on { (t.accent, t.bg) } else { (t.border_strong, t.knob) };
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, cx| {
+            let bounds = snapped(bounds, window);
+            let inset = scaled(space::X2S, window);
+            let side = bounds.size.height - inset * 2.;
+            let start = if on { bounds.size.width - inset - side } else { inset };
+            let span = (f32::from(start), f32::from(start + side));
+            let (left, right) = stretched("knob", span, FLIP, animated, window, cx);
+            let track = tinted("track-tint", track, animated, window, cx);
+            let knob = tinted("knob-tint", knob, animated, window, cx);
+            let shape = Bounds::from_corners(
+                point(bounds.left() + px(left), bounds.top() + inset),
+                point(bounds.left() + px(right.max(left)), bounds.bottom() - inset),
+            );
+            window.paint_quad(fill(bounds, track).corner_radii(bounds.size.height / 2.));
+            window.paint_quad(fill(shape, knob).corner_radii(side / 2.));
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+pub(in crate::view) fn segments(t: Theme, marker: &Marker) -> Div {
+    div()
+        .relative()
         .flex()
         .py(rem(space::X2S))
         .pr(rem(space::X2S))
         .rounded(rem(radius::CONTROL))
         .border_1()
         .border_color(t.border_strong)
+        .child(marker.layer())
 }
 
-pub(in crate::view) fn segment_base(t: Theme, id: impl Into<ElementId>, active: bool, face: Div) -> Stateful<Div> {
+pub(in crate::view) fn segment_base(
+    t: Theme,
+    id: impl Into<ElementId>,
+    active: bool,
+    face: Div,
+    marker: &Marker,
+) -> Stateful<Div> {
+    let round = radius::CONTROL - space::X2S;
     let face = face
+        .relative()
         .h(rem(size::BUTTON))
         .flex()
         .items_center()
-        .rounded(rem(radius::CONTROL - space::X2S))
+        .rounded(rem(round))
         .text_size(rem(text::SMALL))
         .text_color(if active { t.text } else { t.muted })
-        .when(active, |d| d.bg(t.active))
+        .when(active, |d| d.child(marker.spot(0., round, t.active)))
         .when(!active, |d| d.group_hover(SEGMENT, move |s| s.bg(t.hover)));
     div().id(id).group(SEGMENT).flex().pl(rem(space::X2S)).cursor_pointer().child(face)
 }

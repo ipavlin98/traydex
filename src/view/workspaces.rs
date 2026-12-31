@@ -371,7 +371,7 @@ impl Shelf {
                                 .line_height(rem(line::SMALL))
                                 .child(tr().workspace_delete_contents),
                         )
-                        .child(switch(t, "workspace-delete-contents", delete_contents)),
+                        .child(switch(t, "workspace-delete-contents", delete_contents, self.animation_effects())),
                 )
             })
             .child(workspace_detail(detail_color, detail))

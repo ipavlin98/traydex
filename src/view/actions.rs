@@ -1,3 +1,4 @@
+use super::motion::Marker;
 use super::widgets::{
     Finder, Look, Marked, Tip, action_badge, action_icon, badge_icon, choice, disabled_button, edge_reach,
     external_link, grid, heading, highlighted, hint, icon, inset, leading_icon, measure, notice, page, picked,
@@ -58,8 +59,8 @@ pub(super) fn labelled(t: Theme, caption: impl Into<SharedString>) -> Div {
     div().flex().flex_col().gap(rem(space::LABEL)).child(label(t, caption))
 }
 
-pub(super) fn options(t: Theme, caption: &'static str, items: Vec<Stateful<Div>>) -> Div {
-    labelled(t, caption).child(segments(t).children(items))
+pub(super) fn options(t: Theme, caption: &'static str, items: Vec<Stateful<Div>>, marker: &Marker) -> Div {
+    labelled(t, caption).child(segments(t, marker).children(items))
 }
 
 struct Row<'a> {
@@ -275,8 +276,8 @@ fn drop_marker(t: Theme, below: bool) -> Div {
     div().absolute().inset_0().opacity(0.).drag_over::<DraggedTile>(|style, _, _, _| style.opacity(1.)).child(line)
 }
 
-pub(super) fn segment(t: Theme, id: &'static str, text: &'static str, active: bool) -> Stateful<Div> {
-    segment_base(t, id, active, div().flex_1().px(rem(space::L)).justify_center().child(text)).flex_1()
+pub(super) fn segment(t: Theme, id: &'static str, text: &'static str, active: bool, marker: &Marker) -> Stateful<Div> {
+    segment_base(t, id, active, div().flex_1().px(rem(space::L)).justify_center().child(text), marker).flex_1()
 }
 
 impl Shelf {

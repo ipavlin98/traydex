@@ -1,5 +1,6 @@
+use super::motion::Marker;
 use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
-use crate::design::{glyph, radius, rem, scaled, size, snap, space};
+use crate::design::{glyph, opacity, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
 use crate::shelf::{Paint, Picking, SafeListener, Shelf};
 use crate::theme::{ACCENTS, BACKGROUNDS, Hex, Hsv, Theme, contrast, offered};
@@ -45,13 +46,13 @@ pub(super) fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels>
     Bounds::from_corners(point(at(bounds.left()), at(bounds.top())), point(at(bounds.right()), at(bounds.bottom())))
 }
 
-fn sample(color: Rgba, edge: Rgba) -> impl IntoElement {
+fn sample(color: Rgba) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let bounds = snapped(bounds, window);
             let round = bounds.size.width.min(bounds.size.height) / 2.;
-            window.paint_quad(quad(bounds, round, color, device(size::HAIRLINE, window), edge, BorderStyle::Solid));
+            window.paint_quad(fill(bounds, color).corner_radii(round));
         },
     )
     .absolute()
@@ -62,11 +63,9 @@ fn swatch(
     t: Theme,
     id: impl Into<ElementId>,
     fill: Option<Rgba>,
-    chosen: bool,
+    marker: Option<&Marker>,
     tip: Option<&'static str>,
 ) -> Stateful<Div> {
-    let color = fill.unwrap_or(Rgba { a: 0., ..t.border_strong });
-    let layer = || div().absolute().inset_0();
     let face = div()
         .id(id)
         .group(SWATCH_GROUP)
@@ -78,14 +77,19 @@ fn swatch(
         .justify_center()
         .cursor_pointer()
         .when_some(tip, |d, tip| d.tooltip(hint(t, tip)))
-        .child(layer().group_hover(SWATCH_GROUP, |s| s.opacity(0.)).child(sample(color, t.border_strong)))
-        .child(layer().opacity(0.).group_hover(SWATCH_GROUP, |s| s.opacity(1.)).child(sample(color, t.muted)));
+        .when_some(marker, |d, marker| {
+            let halo = Rgba { a: opacity::HALO, ..t.accent };
+            d.child(marker.spot(space::X2S, SWATCH / 2. + space::X2S, halo))
+        })
+        .children(fill.map(sample));
     match fill {
         Some(color) => {
             let mark = if contrast(color, t.knob) >= contrast(color, t.code_ink) { t.knob } else { t.code_ink };
-            face.when(chosen, |d| d.child(icon("check", mark, glyph::XS)))
+            face.when(marker.is_some(), |d| d.child(icon("check", mark, glyph::XS)))
         }
-        None => face.child(icon("pipette", t.muted, glyph::XS)),
+        None => {
+            face.child(icon("pipette", t.muted, glyph::XS).group_hover(SWATCH_GROUP, move |s| s.text_color(t.text)))
+        }
     }
 }
 
@@ -130,8 +134,12 @@ impl Shelf {
         let name = paint_name(paint);
         let presets: Vec<(usize, Hex)> = offered(presets, own).collect();
         let custom = chosen.filter(|color| presets.iter().all(|(_, preset)| preset != color));
+        let marker = Marker::new(format!("{name}-marker"), self.animation_effects());
+        let mark = |chosen: bool| chosen.then_some(&marker);
         cluster()
             .marked(format!("{name}-colors"))
+            .relative()
+            .child(marker.layer())
             .when(chosen.is_some(), |d| {
                 d.child(
                     reset_button(t, SharedString::from(format!("{name}-reset")), tr().shortcut_reset)
@@ -139,14 +147,14 @@ impl Shelf {
                 )
             })
             .child(
-                swatch(t, SharedString::from(format!("{name}-theme")), Some(own), chosen.is_none(), None)
+                swatch(t, SharedString::from(format!("{name}-theme")), Some(own), mark(chosen.is_none()), None)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
             )
             .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, (name, index), Some(color.color()), chosen == Some(color), None)
+                swatch(t, (name, index), Some(color.color()), mark(chosen == Some(color)), None)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, Some(color), cx)))
             }))
-            .child(self.custom_swatch(t, paint, custom, cx))
+            .child(self.custom_swatch(t, paint, custom, mark(custom.is_some()), cx))
     }
 
     fn text_color(&self, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -162,14 +170,21 @@ impl Shelf {
             .child(self.picker_anchor(
                 t,
                 Paint::Text,
-                swatch(t, "text-custom", Some(t.text), false, Some(tr().color_custom)),
+                swatch(t, "text-custom", Some(t.text), None, Some(tr().color_custom)),
                 cx,
             ))
     }
 
-    fn custom_swatch(&self, t: Theme, paint: Paint, custom: Option<Hex>, cx: &mut Context<Self>) -> Div {
+    fn custom_swatch(
+        &self,
+        t: Theme,
+        paint: Paint,
+        custom: Option<Hex>,
+        marker: Option<&Marker>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id = SharedString::from(format!("{}-custom", paint_name(paint)));
-        let face = swatch(t, id, custom.map(Hex::color), custom.is_some(), Some(tr().color_custom));
+        let face = swatch(t, id, custom.map(Hex::color), marker, Some(tr().color_custom));
         self.picker_anchor(t, paint, face, cx)
     }
 

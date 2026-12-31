@@ -1,5 +1,6 @@
 use super::actions::{group, labelled, options, segment};
 use super::faded;
+use super::motion::Marker;
 use super::widgets::{Marked, choice, dimmed, grid, heading, heading_width, hint, page, skeleton_line, switch};
 use crate::actions::{Extra, Fetch, HEIGHTS, Media, Mode, Pending, Quality};
 use crate::design::{line, rem, size, space, text, units};
@@ -77,15 +78,16 @@ impl Shelf {
 
     fn media_modes(&self, t: Theme, ready: bool, fetch: Fetch, cx: &mut Context<Self>) -> Div {
         let modes = [(Mode::Video, "media-video", tr().media_video), (Mode::Audio, "media-audio", tr().media_audio)];
+        let marker = Marker::new("media-mode-marker", self.animation_effects());
         let segments = modes
             .into_iter()
             .map(|(mode, id, text)| {
-                segment(t, id, text, fetch.mode == mode).when(ready, |d| {
+                segment(t, id, text, fetch.mode == mode, &marker).when(ready, |d| {
                     d.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_media_mode(mode, cx)))
                 })
             })
             .collect();
-        options(t, tr().media_mode, segments).marked("media-mode").flex_shrink_0()
+        options(t, tr().media_mode, segments, &marker).marked("media-mode").flex_shrink_0()
     }
 
     fn media_qualities(&self, t: Theme, media: Option<&Media>, fetch: Fetch, cx: &mut Context<Self>) -> Div {
@@ -146,7 +148,7 @@ impl Shelf {
                                 .child(known(note, HINT_SKELETON, ("media-hint", index), t, animated)),
                         ),
                 )
-                .child(switch(t, switch_id(extra), on).when(!enabled, dimmed).when(enabled, |d| {
+                .child(switch(t, switch_id(extra), on, animated).when(!enabled, dimmed).when(enabled, |d| {
                     d.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_extra(extra, cx)))
                 }))
         });

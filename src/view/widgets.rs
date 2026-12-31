@@ -22,8 +22,6 @@ const HINT_FRAME: f32 = 2. * (HINT_PADDING + size::HAIRLINE);
 const SKELETON_HEIGHT: f32 = 8.;
 const TITLE_TYPE: (f32, f32) = (text::BODY, line::BODY);
 const SUBTITLE_TYPE: (f32, f32) = (text::CAPTION, line::CAPTION);
-const SWITCH_WIDTH: f32 = 30.;
-const SWITCH_HEIGHT: f32 = 18.;
 const SETTING_HEIGHT: f32 = 42.;
 const ICON_VIEWBOX: f32 = 24.;
 const SKELETON_IN: Duration = Duration::from_millis(400);
@@ -441,27 +439,6 @@ pub(super) fn kbd(t: Theme, keys: &[impl AsRef<str>]) -> Div {
     }))
 }
 
-pub(super) fn switch(t: Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
-    let (track, knob) = if on { (t.accent, t.bg) } else { (t.border_strong, t.knob) };
-    let id: SharedString = id.into();
-    div()
-        .id(id.clone())
-        .marked(format!("switch:{id}"))
-        .w(rem(SWITCH_WIDTH))
-        .h(rem(SWITCH_HEIGHT))
-        .flex_shrink_0()
-        .p(rem(space::X2S))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .rounded_full()
-        .cursor_pointer()
-        .bg(track)
-        .child(div().h_full().flex_shrink_0().rounded_full().bg(knob).map(|mut knob| {
-            knob.style().aspect_ratio = Some(1.);
-            knob
-        }))
-}
-
 pub(super) fn section(t: Theme, title: &'static str) -> Div {
     div().flex().flex_col().child(
         div()
@@ -631,8 +608,8 @@ mod item_hint;
 
 pub(super) use controls::{
     Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, glyph_button, heading,
-    heading_width, icon_button, page, picked, reset_button, row_button, segment_base, segments, text_button, unmatched,
-    zoned_row_button,
+    heading_width, icon_button, page, picked, reset_button, row_button, segment_base, segments, switch, text_button,
+    unmatched, zoned_row_button,
 };
 
 pub(super) use item_hint::ItemHint;

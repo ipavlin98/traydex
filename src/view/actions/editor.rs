@@ -89,6 +89,7 @@ impl Shelf {
 
     fn extras(&self, t: Theme, tile: TileId, action: &Action, text_width: f32, cx: &mut Context<Self>) -> Option<Div> {
         let path = || action.path().map(|p| p.display().to_string()).unwrap_or_default();
+        let marker = Marker::new("mode-marker", self.animation_effects());
         Some(match action.kind {
             Kind::Move { .. } | Kind::Copy { .. } => {
                 let copy = matches!(action.kind, Kind::Copy { .. });
@@ -101,11 +102,12 @@ impl Shelf {
                         t,
                         tr().mode,
                         vec![
-                            segment(t, "mode-move", tr().verb_move, !copy)
+                            segment(t, "mode-move", tr().verb_move, !copy, &marker)
                                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_copy(tile, false, cx))),
-                            segment(t, "mode-copy", tr().verb_copy, copy)
+                            segment(t, "mode-copy", tr().verb_copy, copy, &marker)
                                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_copy(tile, true, cx))),
                         ],
+                        &marker,
                     ))
             }
             Kind::Hash { algorithm, .. } => options(
@@ -115,10 +117,11 @@ impl Shelf {
                     .into_iter()
                     .map(|choice| {
                         let label = choice.map_or(tr().hash_manual, Algorithm::label);
-                        segment(t, label, label, choice == (!action.skip_clipboard).then_some(algorithm))
+                        segment(t, label, label, choice == (!action.skip_clipboard).then_some(algorithm), &marker)
                             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_hash_copy(tile, choice, cx)))
                     })
                     .collect(),
+                &marker,
             )
             .marked("hash-copy"),
             Kind::Compress { format } => options(
@@ -127,7 +130,7 @@ impl Shelf {
                 [(Compression::Jpeg, "JPEG (MozJPEG)"), (Compression::Webp, "WebP")]
                     .into_iter()
                     .map(|(choice, text)| {
-                        segment(t, choice.label(), text, format == choice).on_click(cx.safe_listener(
+                        segment(t, choice.label(), text, format == choice, &marker).on_click(cx.safe_listener(
                             move |shelf, _, _, cx| {
                                 shelf.edit_kind(tile, cx, |kind| {
                                     if let Kind::Compress { format } = kind {
@@ -138,6 +141,7 @@ impl Shelf {
                         ))
                     })
                     .collect(),
+                &marker,
             ),
             Kind::Run { .. } => self.path_row(t, tr().program_label, tile, path(), text_width, cx),
             Kind::Search { ref url } => self.engines(t, tile, url, cx),
@@ -165,8 +169,8 @@ impl Shelf {
             .child(control)
     }
 
-    fn icon_only_row(t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
-        let control = switch(t, "icon-only", on)
+    fn icon_only_row(&self, t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
+        let control = switch(t, "icon-only", on, self.animation_effects())
             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_icon_only(tile, !on, cx)));
         Self::switch_row("icon-only", tr().icon_only, control)
     }
@@ -227,7 +231,7 @@ impl Shelf {
         match setting.input {
             Input::Toggle => {
                 let on = custom.value(setting).as_bool().unwrap_or_default();
-                let control = switch(t, mark.clone(), on).on_click(
+                let control = switch(t, mark.clone(), on, self.animation_effects()).on_click(
                     cx.safe_listener(move |shelf, _, _, cx| shelf.set_value(tile, &key, Value::Bool(!on), cx)),
                 );
                 Self::switch_row(mark, setting.label.clone(), control)
@@ -364,7 +368,7 @@ impl Shelf {
             })
             .collect();
         let labels = editor.inputs.iter().position(|(field, _)| *field == Field::Description).map_or(0, |at| at + 1);
-        fields.insert(labels, Self::icon_only_row(t, tile, action.icon_only, cx));
+        fields.insert(labels, self.icon_only_row(t, tile, action.icon_only, cx));
         if let Some(row) = self.destination_row(t, tile, action, window, cx) {
             fields.insert(labels + 1, row);
         }

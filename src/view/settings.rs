@@ -1,4 +1,4 @@
-use super::motion::chevron;
+use super::motion::{Marker, chevron};
 use super::slider::Slider;
 use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
@@ -149,7 +149,8 @@ impl Shelf {
         pick: fn(&mut Self, T, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> Div {
-        segments(t).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
+        let marker = Marker::new(format!("{id}-marker"), self.animation_effects());
+        segments(t, &marker).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
             options.into_iter().enumerate().map(|(index, (value, name, label, compact))| {
                 let active = current == value;
                 let face = div()
@@ -157,7 +158,7 @@ impl Shelf {
                     .gap(rem(space::S))
                     .when_some(name, |d, name| d.child(icon(name, if active { t.text } else { t.muted }, glyph::S)))
                     .when(!compact, |d| d.flex_1().justify_center().whitespace_nowrap().child(label));
-                segment_base(t, (id, index), active, face)
+                segment_base(t, (id, index), active, face, &marker)
                     .marked(format!("segment:{id}:{index}"))
                     .when(!compact, |d| d.flex_1())
                     .when(compact, |d| d.tooltip(hint(t, label)))
@@ -460,7 +461,7 @@ impl Shelf {
                 )
             })
             .child(
-                switch(t, format!("hotkey-{command:?}"), on)
+                switch(t, format!("hotkey-{command:?}"), on, self.animation_effects())
                     .mr(rem(space::S))
                     .tooltip(hint(t, if on { tr().shortcut_off } else { tr().shortcut_on }))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.switch_hotkey(command, cx))),
@@ -471,8 +472,8 @@ impl Shelf {
     fn switch_option(&self, t: Theme, query: Finder, row: SwitchRow, cx: &mut Context<Self>) -> Div {
         let (label, hint, preference, id, on, change) = row;
         let on = on && self.store().settings().unlocked(preference);
-        let control =
-            switch(t, id, on).on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
+        let control = switch(t, id, on, self.animation_effects())
+            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
         self.option(t, query, (label, Some(hint)), preference, control, cx)
     }
 
