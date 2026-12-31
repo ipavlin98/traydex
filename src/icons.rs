@@ -1,13 +1,19 @@
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub mod motion;
+pub mod optical;
 
 pub struct Assets;
 
-fn stroked(shape: &str) -> String {
+const SPINNING: &str = "loader";
+
+fn stroked(shape: &str, shift: f32) -> String {
     format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>"
+        "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='{:.2} 0 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>",
+        -shift
     )
 }
 
@@ -134,15 +140,17 @@ fn brand(name: &str) -> Option<&'static str> {
     })
 }
 
-pub fn inset(name: &str) -> f32 {
-    match name {
-        "folder" | "image" | "alert" | "note" => 2.125,
-        "upload" | "search" | "text" => 3.125,
-        "link" => 3.3,
-        "file" | "file-archive" | "check" => 4.125,
-        "chevron-left" => 8.125,
-        _ => 0.,
+fn centered(name: &str) -> optical::Fit {
+    let still = optical::Fit::default();
+    if name == SPINNING {
+        return still;
     }
+    shape(name).and_then(|shape| optical::fit(&stroked(shape, still.shift))).unwrap_or(still)
+}
+
+pub fn inset(name: &'static str) -> f32 {
+    thread_local!(static INSETS: RefCell<HashMap<&'static str, f32>> = RefCell::default());
+    INSETS.with_borrow_mut(|insets| *insets.entry(name).or_insert_with(|| centered(name).left))
 }
 
 const RING_RADIUS: f32 = 9.;
@@ -176,10 +184,10 @@ impl AssetSource for Assets {
         if let Some(svg) = ring(path) {
             return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
-        if let Some(shape) = motion::frame(path) {
-            return Ok(Some(Cow::Owned(stroked(&shape).into_bytes())));
+        if let Some((name, shape)) = motion::frame(path) {
+            return Ok(Some(Cow::Owned(stroked(&shape, centered(name).shift).into_bytes())));
         }
-        Ok(shape(path).map(|shape| Cow::Owned(stroked(shape).into_bytes())))
+        Ok(shape(path).map(|shape| Cow::Owned(stroked(shape, centered(path).shift).into_bytes())))
     }
 
     fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> {

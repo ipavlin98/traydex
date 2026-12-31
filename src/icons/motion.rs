@@ -9,10 +9,10 @@ pub fn path(name: &str, progress: f32) -> String {
     if frame == FRAMES { name.to_string() } else { format!("{PREFIX}{name}:{frame}") }
 }
 
-pub fn frame(path: &str) -> Option<String> {
+pub fn frame(path: &str) -> Option<(&str, String)> {
     let (name, frame) = path.strip_prefix(PREFIX)?.rsplit_once(':')?;
     let frame: u32 = frame.parse().ok()?;
-    shape(name, frame as f32 / FRAMES as f32)
+    Some((name, shape(name, frame as f32 / FRAMES as f32)?))
 }
 
 fn ease(progress: f32) -> f32 {
