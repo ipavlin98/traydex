@@ -3,6 +3,8 @@ use usvg::tiny_skia_path::{PathSegment, Point, Transform};
 
 const NOTICEABLE: f32 = 0.018;
 const LIMIT: f32 = 0.05;
+const READ_BY_MASS: f32 = 0.5;
+const READ_BY_EDGES: f32 = 0.75;
 const CURVE_STEPS: u8 = 16;
 const PEN_STEPS: u8 = 16;
 
@@ -22,7 +24,10 @@ pub fn fit(svg: &str) -> Option<Fit> {
         let start = hull.iter().map(of).fold(f32::INFINITY, f32::min);
         let end = hull.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
         let limit = size * LIMIT;
-        let off = size / 2. - center;
+        let middle = (start + end) / 2.;
+        let filled = (end - start) / size;
+        let by_mass = ((READ_BY_EDGES - filled) / (READ_BY_EDGES - READ_BY_MASS)).clamp(0., 1.);
+        let off = size / 2. - (middle + (center - middle) * by_mass);
         let shift = if off.abs() < size * NOTICEABLE { 0. } else { off.clamp(-limit, limit) };
         (shift.max(-start.max(0.)).min((size - end).max(0.)), start)
     };
