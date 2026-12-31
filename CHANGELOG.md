@@ -2,6 +2,12 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.1-alpha] — 2027-01-01
+
+- The hot corner buttons in Settings have even gaps around them, and sliders line up with the controls above and below
+  them at every display scale.
+- Arrows that point left or right look centered on their buttons.
+
 ## [1.5.0-alpha] — 2026-12-30
 
 ### New
@@ -356,6 +362,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.5.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.1-alpha
 [1.5.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.0-alpha
 [1.4.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.2-alpha
 [1.4.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.1-alpha
