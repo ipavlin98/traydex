@@ -1,8 +1,7 @@
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
-use crate::design::{glyph, line, opacity, radius, rem, scaled, size, space, text};
+use crate::design::{glyph, line, opacity, radius, rem, scaled, size, snap, space, text};
 use crate::i18n::tr;
 use crate::theme::Theme;
-use crate::view::colors::snapped;
 use crate::view::motion::{FLIP, Marker, stretched, tinted};
 use gpui::{prelude::*, *};
 
@@ -262,8 +261,12 @@ fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            let bounds = snapped(bounds, window);
-            let inset = scaled(space::X2S, window);
+            let scale = window.scale_factor();
+            let whole = |value: Pixels| px(snap(f32::from(value), scale));
+            let face = gpui::size(whole(scaled(SWITCH_WIDTH, window)), whole(scaled(SWITCH_HEIGHT, window)));
+            let origin = point(whole(bounds.right() - face.width), whole(bounds.center().y - face.height / 2.));
+            let bounds = Bounds::new(origin, face);
+            let inset = whole(scaled(space::X2S, window));
             let side = bounds.size.height - inset * 2.;
             let start = if on { bounds.size.width - inset - side } else { inset };
             let span = (f32::from(start), f32::from(start + side));
@@ -275,7 +278,7 @@ fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
                 point(bounds.left() + px(right.max(left)), bounds.bottom() - inset),
             );
             window.paint_quad(fill(bounds, track).corner_radii(bounds.size.height / 2.));
-            window.paint_quad(fill(shape, knob).corner_radii(side / 2.));
+            window.paint_smooth_quad(fill(shape, knob).corner_radii(side / 2.));
         },
     )
     .absolute()

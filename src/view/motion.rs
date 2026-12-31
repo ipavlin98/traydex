@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 const DRAW: Duration = Duration::from_millis(320);
 const TURN: Duration = Duration::from_millis(160);
 const HALF_TURN: f32 = 0.5;
-const REST: f32 = 0.12;
+const REST: f32 = 0.02;
+const LONGEST_FRAME: Duration = Duration::from_millis(24);
 const TINT: f32 = 20.;
 const CHANNEL: f32 = 255.;
 pub(super) const GLIDE: Pace = Pace { lead: 28., trail: 22. };
@@ -54,6 +55,10 @@ impl Spring {
     }
 }
 
+fn step(last: &mut Instant, now: Instant) -> f32 {
+    now.saturating_duration_since(std::mem::replace(last, now)).min(LONGEST_FRAME).as_secs_f32()
+}
+
 struct Stretch {
     left: Spring,
     right: Spring,
@@ -62,8 +67,7 @@ struct Stretch {
 
 impl Stretch {
     fn follow(&mut self, (left, right): (f32, f32), pace: Pace, now: Instant) -> bool {
-        let dt = now.saturating_duration_since(self.last).as_secs_f32();
-        self.last = now;
+        let dt = step(&mut self.last, now);
         self.left.advance(dt);
         self.right.advance(dt);
         if (left, right) != (self.left.target, self.right.target) {
@@ -88,8 +92,7 @@ fn channels(color: Rgba) -> [f32; 4] {
 
 impl Tint {
     fn follow(&mut self, color: Rgba, now: Instant) -> bool {
-        let dt = now.saturating_duration_since(self.last).as_secs_f32();
-        self.last = now;
+        let dt = step(&mut self.last, now);
         let mut moving = false;
         for (channel, target) in self.channels.iter_mut().zip(channels(color)) {
             channel.advance(dt);
@@ -203,7 +206,7 @@ impl Marker {
                     point(edge + px(left), bounds.top()),
                     point(edge + px(right.max(left)), bounds.bottom()),
                 );
-                window.paint_quad(fill(shape, color).corner_radii(radius));
+                window.paint_smooth_quad(fill(shape, color).corner_radii(radius));
             },
         )
         .absolute()
