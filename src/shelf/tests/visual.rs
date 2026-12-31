@@ -1217,3 +1217,28 @@ fn keyboard_navigation_keeps_the_hovered_row_in_view(cx: &mut TestAppContext) {
         assert_in_view(&mut h, &format!("grid {grid}, jumping to the last item"));
     }
 }
+
+#[gpui::test]
+fn settings_controls_share_one_column_at_fractional_scales(cx: &mut TestAppContext) {
+    let _language = language(Language::Russian);
+    let mut h = open_with(cx, true, |_, _, _| {});
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+        h.cx.simulate_scale_factor_change(scale);
+        h.refresh();
+        let mut bounds = |mark: &'static str| h.cx.debug_bounds(mark).expect("the control is rendered");
+        let (list, corner) = (bounds("scale"), bounds("segmented:corner"));
+        for (name, control) in
+            [("corner", corner), ("transparency", bounds("transparency")), ("shake", bounds("shake"))]
+        {
+            assert_eq!((control.left(), control.right()), (list.left(), list.right()), "{name} at {scale}");
+        }
+        let device = |length: Pixels| (f32::from(length) * scale).round();
+        let border = device(bounds("segment:corner:0").left() - corner.left());
+        assert_eq!(
+            device(corner.right() - bounds("segment:corner:4").right()) - border,
+            (2. * scale).round(),
+            "the gap after the last corner at {scale}"
+        );
+    }
+}

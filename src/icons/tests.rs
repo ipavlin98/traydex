@@ -34,7 +34,11 @@ fn progress_ring_reflects_percent() {
 }
 
 fn mask(svg: &str) -> Vec<u8> {
-    let side = gpui::DevicePixels(40);
+    mask_at(svg, 20)
+}
+
+fn mask_at(svg: &str, device: i32) -> Vec<u8> {
+    let side = gpui::DevicePixels(device * 2);
     gpui::svg_icon_mask(svg.as_bytes(), gpui::size(side, side)).expect("rasterized").1
 }
 
@@ -57,4 +61,35 @@ fn notice_icons_draw_in_from_nothing_to_the_resting_icon() {
         assert_eq!(motion::path(name, 1.), name);
     }
     assert!(load("motion:settings:3").is_none());
+}
+
+fn moved(name: &str, device: i32) -> Option<i32> {
+    let plain = mask_at(&stroked(shape(name).expect("a line icon"), 0.), device);
+    let shown = mask_at(&load(name).expect("icon"), device);
+    let side = device as usize * 2;
+    (-2..=2).find(|pixels: &i32| {
+        shown.iter().enumerate().all(|(at, alpha)| {
+            let from = (at % side) as i32 - pixels * 2;
+            let source = usize::try_from(from).ok().filter(|x| *x < side).map(|x| at / side * side + x);
+            source.and_then(|source| plain.get(source)).copied().unwrap_or(0).abs_diff(*alpha) <= 2
+        })
+    })
+}
+
+#[test]
+fn centering_moves_icons_sideways_by_whole_pixels_and_keeps_their_shape() {
+    for device in [12, 14, 15, 16, 18, 20, 21, 24, 30, 36, 40] {
+        for name in ["chevron", "folder", "zap", "puzzle", "note", "drop", "upload", "pin", "plus", "loader"] {
+            assert!(moved(name, device).is_some(), "{name} changed its shape or height at {device} px");
+        }
+    }
+}
+
+#[test]
+fn only_shapes_read_by_their_mass_move_toward_their_tip() {
+    assert_eq!(moved("chevron-left", 20), Some(-1));
+    assert_eq!(moved("chevron-right", 20), Some(1));
+    for name in ["chevron", "folder", "drop", "upload", "pin", "plus", "close", "loader"] {
+        assert_eq!(moved(name, 20), Some(0), "{name} stays in place");
+    }
 }
