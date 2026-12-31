@@ -1,4 +1,4 @@
-use super::motion::{Marker, chevron};
+use super::motion::chevron;
 use super::slider::Slider;
 use super::widgets::{
     Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
@@ -149,8 +149,7 @@ impl Shelf {
         pick: fn(&mut Self, T, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> Div {
-        let marker = Marker::new(format!("{id}-marker"), self.animation_effects());
-        segments(t, &marker).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
+        segments(t).marked(format!("segmented:{id}")).w(rem(DROPDOWN_MIN)).flex_shrink_0().children(
             options.into_iter().enumerate().map(|(index, (value, name, label, compact))| {
                 let active = current == value;
                 let face = div()
@@ -158,7 +157,7 @@ impl Shelf {
                     .gap(rem(space::S))
                     .when_some(name, |d, name| d.child(icon(name, if active { t.text } else { t.muted }, glyph::S)))
                     .when(!compact, |d| d.flex_1().justify_center().whitespace_nowrap().child(label));
-                segment_base(t, (id, index), active, face, &marker)
+                segment_base(t, (id, index), active, face)
                     .marked(format!("segment:{id}:{index}"))
                     .when(!compact, |d| d.flex_1())
                     .when(compact, |d| d.tooltip(hint(t, label)))

@@ -12,15 +12,15 @@ const TURN: Duration = Duration::from_millis(160);
 const HALF_TURN: f32 = 0.5;
 const REST: f32 = 0.02;
 const LONGEST_FRAME: Duration = Duration::from_millis(24);
-const TINT: f32 = 20.;
 const CHANNEL: f32 = 255.;
-pub(super) const GLIDE: Pace = Pace { lead: 28., trail: 22. };
-pub(super) const FLIP: Pace = Pace { lead: 23., trail: 18.5 };
+pub(super) const GLIDE: Pace = Pace { lead: 28., trail: 22., tint: 20. };
+pub(super) const FLIP: Pace = Pace { lead: 31., trail: 25., tint: 27. };
 
 #[derive(Clone, Copy)]
 pub(super) struct Pace {
     lead: f32,
     trail: f32,
+    tint: f32,
 }
 
 struct Spring {
@@ -136,6 +136,7 @@ pub(super) fn stretched(
 pub(super) fn tinted(
     key: impl Into<ElementId>,
     color: Rgba,
+    pace: Pace,
     animated: bool,
     window: &mut Window,
     cx: &mut App,
@@ -145,7 +146,7 @@ pub(super) fn tinted(
     }
     let now = cx.background_executor().now();
     let state = window.use_keyed_state(key, cx, |_, _| Tint {
-        channels: channels(color).map(|channel| Spring::new(channel, TINT)),
+        channels: channels(color).map(|channel| Spring::new(channel, pace.tint)),
         last: now,
     });
     state.update(cx, |tint, _| {
@@ -200,7 +201,10 @@ impl Marker {
                 let edge = area.right();
                 let span = (f32::from(bounds.left() - edge), f32::from(bounds.right() - edge));
                 let ((left, right), color) = window.with_id(id, |window| {
-                    (stretched("span", span, GLIDE, animated, window, cx), tinted("tint", color, animated, window, cx))
+                    (
+                        stretched("span", span, GLIDE, animated, window, cx),
+                        tinted("tint", color, GLIDE, animated, window, cx),
+                    )
                 });
                 let shape = Bounds::from_corners(
                     point(edge + px(left), bounds.top()),

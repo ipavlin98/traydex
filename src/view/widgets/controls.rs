@@ -2,7 +2,7 @@ use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
 use crate::design::{glyph, line, opacity, radius, rem, scaled, size, snap, space, text};
 use crate::i18n::tr;
 use crate::theme::Theme;
-use crate::view::motion::{FLIP, Marker, stretched, tinted};
+use crate::view::motion::{FLIP, stretched, tinted};
 use gpui::{prelude::*, *};
 
 const BUTTON_PADDING: f32 = space::L;
@@ -271,8 +271,8 @@ fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
             let start = if on { bounds.size.width - inset - side } else { inset };
             let span = (f32::from(start), f32::from(start + side));
             let (left, right) = stretched("knob", span, FLIP, animated, window, cx);
-            let track = tinted("track-tint", track, animated, window, cx);
-            let knob = tinted("knob-tint", knob, animated, window, cx);
+            let track = tinted("track-tint", track, FLIP, animated, window, cx);
+            let knob = tinted("knob-tint", knob, FLIP, animated, window, cx);
             let shape = Bounds::from_corners(
                 point(bounds.left() + px(left), bounds.top() + inset),
                 point(bounds.left() + px(right.max(left)), bounds.bottom() - inset),
@@ -285,35 +285,25 @@ fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
     .inset_0()
 }
 
-pub(in crate::view) fn segments(t: Theme, marker: &Marker) -> Div {
+pub(in crate::view) fn segments(t: Theme) -> Div {
     div()
-        .relative()
         .flex()
         .py(rem(space::X2S))
         .pr(rem(space::X2S))
         .rounded(rem(radius::CONTROL))
         .border_1()
         .border_color(t.border_strong)
-        .child(marker.layer())
 }
 
-pub(in crate::view) fn segment_base(
-    t: Theme,
-    id: impl Into<ElementId>,
-    active: bool,
-    face: Div,
-    marker: &Marker,
-) -> Stateful<Div> {
-    let round = radius::CONTROL - space::X2S;
+pub(in crate::view) fn segment_base(t: Theme, id: impl Into<ElementId>, active: bool, face: Div) -> Stateful<Div> {
     let face = face
-        .relative()
         .h(rem(size::BUTTON))
         .flex()
         .items_center()
-        .rounded(rem(round))
+        .rounded(rem(radius::CONTROL - space::X2S))
         .text_size(rem(text::SMALL))
         .text_color(if active { t.text } else { t.muted })
-        .when(active, |d| d.child(marker.spot(0., round, t.active)))
+        .when(active, |d| d.bg(t.active))
         .when(!active, |d| d.group_hover(SEGMENT, move |s| s.bg(t.hover)));
     div().id(id).group(SEGMENT).flex().pl(rem(space::X2S)).cursor_pointer().child(face)
 }

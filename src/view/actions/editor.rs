@@ -89,7 +89,6 @@ impl Shelf {
 
     fn extras(&self, t: Theme, tile: TileId, action: &Action, text_width: f32, cx: &mut Context<Self>) -> Option<Div> {
         let path = || action.path().map(|p| p.display().to_string()).unwrap_or_default();
-        let marker = Marker::new("mode-marker", self.animation_effects());
         Some(match action.kind {
             Kind::Move { .. } | Kind::Copy { .. } => {
                 let copy = matches!(action.kind, Kind::Copy { .. });
@@ -102,12 +101,11 @@ impl Shelf {
                         t,
                         tr().mode,
                         vec![
-                            segment(t, "mode-move", tr().verb_move, !copy, &marker)
+                            segment(t, "mode-move", tr().verb_move, !copy)
                                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_copy(tile, false, cx))),
-                            segment(t, "mode-copy", tr().verb_copy, copy, &marker)
+                            segment(t, "mode-copy", tr().verb_copy, copy)
                                 .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_copy(tile, true, cx))),
                         ],
-                        &marker,
                     ))
             }
             Kind::Hash { algorithm, .. } => options(
@@ -117,11 +115,10 @@ impl Shelf {
                     .into_iter()
                     .map(|choice| {
                         let label = choice.map_or(tr().hash_manual, Algorithm::label);
-                        segment(t, label, label, choice == (!action.skip_clipboard).then_some(algorithm), &marker)
+                        segment(t, label, label, choice == (!action.skip_clipboard).then_some(algorithm))
                             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_hash_copy(tile, choice, cx)))
                     })
                     .collect(),
-                &marker,
             )
             .marked("hash-copy"),
             Kind::Compress { format } => options(
@@ -130,7 +127,7 @@ impl Shelf {
                 [(Compression::Jpeg, "JPEG (MozJPEG)"), (Compression::Webp, "WebP")]
                     .into_iter()
                     .map(|(choice, text)| {
-                        segment(t, choice.label(), text, format == choice, &marker).on_click(cx.safe_listener(
+                        segment(t, choice.label(), text, format == choice).on_click(cx.safe_listener(
                             move |shelf, _, _, cx| {
                                 shelf.edit_kind(tile, cx, |kind| {
                                     if let Kind::Compress { format } = kind {
@@ -141,7 +138,6 @@ impl Shelf {
                         ))
                     })
                     .collect(),
-                &marker,
             ),
             Kind::Run { .. } => self.path_row(t, tr().program_label, tile, path(), text_width, cx),
             Kind::Search { ref url } => self.engines(t, tile, url, cx),
