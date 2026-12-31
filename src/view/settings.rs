@@ -303,7 +303,7 @@ impl Shelf {
             div()
                 .id(SharedString::from(format!("{name}-option-{index}")))
                 .group(OPTION)
-                .when(index > 0, |d| d.pt(rem(space::X2S)))
+                .when(index > 0, |d| d.pt(rem(MENU_PADDING)))
                 .cursor_pointer()
                 .child(face)
                 .when(!fits, |d| d.tooltip(hint(t, (picker.label)(value))))
