@@ -122,5 +122,5 @@ fn centroid(hull: &[(f32, f32)]) -> Option<f32> {
         area += part;
         x += part * (origin.0 + a.0 + b.0) / 3.;
     }
-    (area > 0.).then(|| x / area)
+    (area > 0.).then_some(x / area)
 }
