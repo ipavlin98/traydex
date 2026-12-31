@@ -271,8 +271,8 @@ fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
             let start = if on { bounds.size.width - inset - side } else { inset };
             let span = (f32::from(start), f32::from(start + side));
             let (left, right) = stretched("knob", span, FLIP, animated, window, cx);
-            let track = tinted("track-tint", track, FLIP, animated, window, cx);
-            let knob = tinted("knob-tint", knob, FLIP, animated, window, cx);
+            let track = tinted("track-tint", track, FLIP.tint, animated, window, cx);
+            let knob = tinted("knob-tint", knob, FLIP.tint, animated, window, cx);
             let shape = Bounds::from_corners(
                 point(bounds.left() + px(left), bounds.top() + inset),
                 point(bounds.left() + px(right.max(left)), bounds.bottom() - inset),

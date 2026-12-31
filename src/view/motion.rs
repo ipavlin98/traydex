@@ -20,7 +20,7 @@ pub(super) const FLIP: Pace = Pace { lead: 31., trail: 25., tint: 27. };
 pub(super) struct Pace {
     lead: f32,
     trail: f32,
-    tint: f32,
+    pub(super) tint: f32,
 }
 
 struct Spring {
@@ -136,7 +136,7 @@ pub(super) fn stretched(
 pub(super) fn tinted(
     key: impl Into<ElementId>,
     color: Rgba,
-    pace: Pace,
+    speed: f32,
     animated: bool,
     window: &mut Window,
     cx: &mut App,
@@ -146,7 +146,7 @@ pub(super) fn tinted(
     }
     let now = cx.background_executor().now();
     let state = window.use_keyed_state(key, cx, |_, _| Tint {
-        channels: channels(color).map(|channel| Spring::new(channel, pace.tint)),
+        channels: channels(color).map(|channel| Spring::new(channel, speed)),
         last: now,
     });
     state.update(cx, |tint, _| {
@@ -203,7 +203,7 @@ impl Marker {
                 let ((left, right), color) = window.with_id(id, |window| {
                     (
                         stretched("span", span, GLIDE, animated, window, cx),
-                        tinted("tint", color, GLIDE, animated, window, cx),
+                        tinted("tint", color, GLIDE.tint, animated, window, cx),
                     )
                 });
                 let shape = Bounds::from_corners(

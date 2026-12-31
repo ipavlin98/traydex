@@ -1,4 +1,4 @@
-use super::motion::Marker;
+use super::motion::{Marker, tinted};
 use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
 use crate::design::{glyph, opacity, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
@@ -14,7 +14,7 @@ const FIELD_HEIGHT: f32 = 128.;
 const HUE_HEIGHT: f32 = 16.;
 const KNOB: f32 = 12.;
 const KNOB_RING: f32 = 2.;
-const BARELY_VISIBLE: f32 = 1.2;
+const RIM_SPEED: f32 = 40.;
 const SWATCH_GROUP: &str = "swatch";
 const SECTORS: usize = 6;
 const RIGHT: f32 = 90.;
@@ -47,11 +47,12 @@ pub(super) fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels>
     Bounds::from_corners(point(at(bounds.left()), at(bounds.top())), point(at(bounds.right()), at(bounds.bottom())))
 }
 
-fn sample(color: Rgba, rim: Rgba) -> impl IntoElement {
+fn sample(color: Rgba, rim: Rgba, animated: bool) -> impl IntoElement {
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
+        move |bounds, _, window, cx| {
             let bounds = snapped(bounds, window);
+            let rim = color.blend(tinted("rim", rim, RIM_SPEED, animated, window, cx));
             let round = bounds.size.width.min(bounds.size.height) / 2.;
             window.paint_quad(quad(bounds, round, color, device(size::HAIRLINE, window), rim, BorderStyle::Solid));
         },
@@ -66,6 +67,7 @@ fn swatch(
     fill: Option<Rgba>,
     marker: Option<&Marker>,
     tip: Option<&'static str>,
+    animated: bool,
 ) -> Stateful<Div> {
     let face = div()
         .id(id)
@@ -85,9 +87,9 @@ fn swatch(
     match fill {
         Some(color) => {
             let mark = if contrast(color, t.knob) >= contrast(color, t.code_ink) { t.knob } else { t.code_ink };
-            let blends = marker.is_none() && contrast(color, t.bg) < BARELY_VISIBLE;
-            let rim = if blends { color.blend(Rgba { a: opacity::RIM, ..mark }) } else { color };
-            face.child(sample(color, rim)).when(marker.is_some(), |d| d.child(icon("check", mark, glyph::XS)))
+            let hidden = marker.is_none() && u32::from(color) == u32::from(t.bg);
+            let rim = Rgba { a: if hidden { opacity::RIM } else { 0. }, ..mark };
+            face.child(sample(color, rim, animated)).when(marker.is_some(), |d| d.child(icon("check", mark, glyph::XS)))
         }
         None => {
             face.child(icon("pipette", t.muted, glyph::XS).group_hover(SWATCH_GROUP, move |s| s.text_color(t.text)))
@@ -136,7 +138,8 @@ impl Shelf {
         let name = paint_name(paint);
         let presets: Vec<(usize, Hex)> = offered(presets, own).collect();
         let custom = chosen.filter(|color| presets.iter().all(|(_, preset)| preset != color));
-        let marker = Marker::new(format!("{name}-marker"), self.animation_effects());
+        let animated = self.animation_effects();
+        let marker = Marker::new(format!("{name}-marker"), animated);
         let mark = |chosen: bool| chosen.then_some(&marker);
         cluster()
             .marked(format!("{name}-colors"))
@@ -149,11 +152,18 @@ impl Shelf {
                 )
             })
             .child(
-                swatch(t, SharedString::from(format!("{name}-theme")), Some(own), mark(chosen.is_none()), None)
-                    .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
+                swatch(
+                    t,
+                    SharedString::from(format!("{name}-theme")),
+                    Some(own),
+                    mark(chosen.is_none()),
+                    None,
+                    animated,
+                )
+                .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, None, cx))),
             )
             .children(presets.into_iter().map(|(index, color)| {
-                swatch(t, (name, index), Some(color.color()), mark(chosen == Some(color)), None)
+                swatch(t, (name, index), Some(color.color()), mark(chosen == Some(color)), None, animated)
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_paint(paint, Some(color), cx)))
             }))
             .child(self.custom_swatch(t, paint, custom, mark(custom.is_some()), cx))
@@ -172,7 +182,7 @@ impl Shelf {
             .child(self.picker_anchor(
                 t,
                 Paint::Text,
-                swatch(t, "text-custom", Some(t.text), None, Some(tr().color_custom)),
+                swatch(t, "text-custom", Some(t.text), None, Some(tr().color_custom), self.animation_effects()),
                 cx,
             ))
     }
@@ -186,7 +196,7 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = SharedString::from(format!("{}-custom", paint_name(paint)));
-        let face = swatch(t, id, custom.map(Hex::color), marker, Some(tr().color_custom));
+        let face = swatch(t, id, custom.map(Hex::color), marker, Some(tr().color_custom), self.animation_effects());
         self.picker_anchor(t, paint, face, cx)
     }
 
