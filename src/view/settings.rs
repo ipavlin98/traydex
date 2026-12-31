@@ -153,7 +153,7 @@ impl Shelf {
             options.into_iter().enumerate().map(|(index, (value, name, label, compact))| {
                 let active = current == value;
                 let face = div()
-                    .px(rem(if compact { space::S } else { space::M }))
+                    .px(rem(if compact { space::S } else { space::XS }))
                     .gap(rem(space::S))
                     .when_some(name, |d, name| d.child(icon(name, if active { t.text } else { t.muted }, glyph::S)))
                     .when(!compact, |d| d.flex_1().justify_center().whitespace_nowrap().child(label));

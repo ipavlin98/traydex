@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 const VALUE_WIDTH: f32 = 40.;
 const VALUE_GAP: f32 = space::L;
-const LENGTH: f32 = DROPDOWN_MIN - VALUE_WIDTH - VALUE_GAP;
 const TRACK: f32 = 4.;
 const KNOB: f32 = 14.;
 
@@ -54,9 +53,9 @@ impl Slider {
             .id(self.id)
             .marked(format!("slider:{}", self.id))
             .relative()
-            .w(rem(LENGTH))
+            .flex_1()
+            .min_w_0()
             .h(rem(size::CONTROL))
-            .flex_shrink_0()
             .cursor_pointer()
             .child(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
             .child(scale(t, share))
@@ -87,7 +86,15 @@ impl Slider {
             .whitespace_nowrap()
             .text_size(rem(text::SMALL))
             .child((self.label)(self.current));
-        div().marked(self.id).flex().flex_shrink_0().items_center().gap(rem(VALUE_GAP)).child(value).child(track)
+        div()
+            .marked(self.id)
+            .w(rem(DROPDOWN_MIN))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(rem(VALUE_GAP))
+            .child(value)
+            .child(track)
     }
 }
 
@@ -100,7 +107,7 @@ fn scale(t: Theme, share: f32) -> impl IntoElement {
             let rail = at(scaled(TRACK, window));
             let overhang = at((scaled(KNOB, window) - rail) / 2.);
             let side = rail + overhang * 2.;
-            let travel = scaled(LENGTH - KNOB, window);
+            let travel = (bounds.size.width - side).max(px(0.));
             let start = at(bounds.left());
             let knob = start + at(travel * share);
             let top = at(bounds.center().y - rail / 2.);
