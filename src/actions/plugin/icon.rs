@@ -16,12 +16,12 @@ pub(super) fn load(path: &Path) -> Result<Arc<str>> {
     let side = width.max(height);
     let inner = tree.to_string(&usvg::WriteOptions::default());
     let (x, y) = ((width - side) / 2., (height - side) / 2.);
-    let framed = |x: f32, y: f32| {
+    let framed = |x: f32| {
         format!("<svg xmlns='{SVG_NS}' width='{side}' height='{side}' viewBox='{x} {y} {side} {side}'>{inner}</svg>")
     };
-    let icon = framed(x, y);
-    let (right, down) = optical::fit(&icon).unwrap_or_default().shift;
-    Ok(Arc::from(if (right, down) == (0., 0.) { icon } else { framed(x - right, y - down) }))
+    let icon = framed(x);
+    let shift = optical::fit(&icon).unwrap_or_default().shift;
+    Ok(Arc::from(if shift == 0. { icon } else { framed(x - shift) }))
 }
 
 #[cfg(test)]

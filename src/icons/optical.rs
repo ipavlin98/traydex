@@ -10,7 +10,7 @@ const PEN_STEPS: u8 = 16;
 
 #[derive(Clone, Copy, Default)]
 pub struct Fit {
-    pub shift: (f32, f32),
+    pub shift: f32,
     pub left: f32,
 }
 
@@ -20,20 +20,17 @@ pub fn fit(svg: &str) -> Option<Fit> {
     outline(tree.root(), &mut ink)?;
     let hull = hull(ink);
     let center = centroid(&hull)?;
-    let along = |size: f32, center: f32, of: fn(&(f32, f32)) -> f32| {
-        let start = hull.iter().map(of).fold(f32::INFINITY, f32::min);
-        let end = hull.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
-        let limit = size * LIMIT;
-        let middle = (start + end) / 2.;
-        let filled = (end - start) / size;
-        let by_mass = ((READ_BY_EDGES - filled) / (READ_BY_EDGES - READ_BY_MASS)).clamp(0., 1.);
-        let off = size / 2. - (middle + (center - middle) * by_mass);
-        let shift = if off.abs() < size * NOTICEABLE { 0. } else { off.clamp(-limit, limit) };
-        (shift.max(-start.max(0.)).min((size - end).max(0.)), start)
-    };
-    let (x, left) = along(tree.size().width(), center.0, |point| point.0);
-    let (y, _) = along(tree.size().height(), center.1, |point| point.1);
-    Some(Fit { shift: (x, y), left: left + x })
+    let start = hull.iter().map(|point| point.0).fold(f32::INFINITY, f32::min);
+    let end = hull.iter().map(|point| point.0).fold(f32::NEG_INFINITY, f32::max);
+    let size = tree.size().width();
+    let middle = (start + end) / 2.;
+    let filled = (end - start) / size;
+    let by_mass = ((READ_BY_EDGES - filled) / (READ_BY_EDGES - READ_BY_MASS)).clamp(0., 1.);
+    let off = size / 2. - (middle + (center - middle) * by_mass);
+    let limit = size * LIMIT;
+    let shift = if off.abs() < size * NOTICEABLE { 0. } else { off.clamp(-limit, limit) };
+    let shift = shift.max(-start.max(0.)).min((size - end).max(0.));
+    Some(Fit { shift, left: start + shift })
 }
 
 fn outline(group: &usvg::Group, ink: &mut Vec<(f32, f32)>) -> Option<()> {
@@ -117,14 +114,13 @@ fn hull(mut points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     hull
 }
 
-fn centroid(hull: &[(f32, f32)]) -> Option<(f32, f32)> {
+fn centroid(hull: &[(f32, f32)]) -> Option<f32> {
     let origin = *hull.first()?;
-    let (mut area, mut x, mut y) = (0., 0., 0.);
+    let (mut area, mut x) = (0., 0.);
     for (a, b) in hull.iter().zip(hull.iter().skip(1)) {
         let part = cross(origin, *a, *b);
         area += part;
         x += part * (origin.0 + a.0 + b.0) / 3.;
-        y += part * (origin.1 + a.1 + b.1) / 3.;
     }
-    (area > 0.).then(|| (x / area, y / area))
+    (area > 0.).then(|| x / area)
 }

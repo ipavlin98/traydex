@@ -10,10 +10,10 @@ pub struct Assets;
 
 const SPINNING: &str = "loader";
 
-fn stroked(shape: &str, (x, y): (f32, f32)) -> String {
+fn stroked(shape: &str, shift: f32) -> String {
     format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='{:.2} {:.2} 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>",
-        -x, -y
+        "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='{:.2} 0 24 24' fill='none' stroke='white' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' shape-rendering='crispEdges'>{shape}</svg>",
+        -shift
     )
 }
 
