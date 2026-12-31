@@ -644,11 +644,12 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    `icon_lines_land_on_whole_device_pixels_at_any_scale`, `closed_curves_stay_centered_after_pixel_fitting`,
    `arrow_stays_centered_in_its_tray_after_pixel_fitting` and
    `logo_arrow_stays_centered_in_its_pentagon` in `src/gpui_tests.rs`.
-   Before that, `src/icons/optical.rs` centers every line icon and plugin icon optically, on each axis
+   `src/icons/optical.rs` centers every line icon and plugin icon optically, on each axis
    by itself. A shape that takes up to half of the box, such as a chevron, is read by its mass, so the centroid of the
    convex hull of its ink goes to the middle of the box; one that takes three quarters or more is read by its edges, so
    the middle of its ink does; between them the two are blended. By mass alone an arrow over a tray sat too high. The shift is at most 5% of the box and never cuts the ink, and one under 1.8% is
-   skipped, since pixel fitting could turn it into a whole pixel; the spinner isn't
+   skipped. It moves the view box, and the fitter fits the icon as if it weren't moved, then moves the result by whole
+   device pixels (`offset` in `hint.rs`), so centering never changes the size or shape of a line icon; the spinner isn't
    shifted, as it turns around the middle of the box. The room left of the ink (`icons::inset`) comes from the same
    measurement.
    A spinning icon turns around the center of the pixels it's drawn on (`vendor/gpui/src/elements/svg.rs`), so it doesn't

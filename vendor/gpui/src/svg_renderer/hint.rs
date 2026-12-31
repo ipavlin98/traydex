@@ -25,7 +25,9 @@ pub(super) fn render(tree: &usvg::Tree, scale: f32, supersample: f32, pixmap: &m
     if !collect(tree.root(), &mut sources) {
         return false;
     }
-    let device = Transform::from_scale(scale, scale);
+    let (x, y) = offset(tree);
+    let (x, y) = (x * scale, y * scale);
+    let device = Transform::from_translate(-x, -y).pre_scale(scale, scale);
     let Some(shapes) = sources
         .into_iter()
         .map(|source| {
@@ -47,7 +49,8 @@ pub(super) fn render(tree: &usvg::Tree, scale: f32, supersample: f32, pixmap: &m
         return false;
     };
     let (columns, rows) = stems(&shapes);
-    let output = Transform::from_scale(supersample, supersample);
+    let output =
+        Transform::from_scale(supersample, supersample).pre_translate(x.round(), y.round());
     for shape in &shapes {
         let Some(path) = fitted(&shape.path, &columns, &rows) else {
             continue;
@@ -99,6 +102,22 @@ pub(super) fn render(tree: &usvg::Tree, scale: f32, supersample: f32, pixmap: &m
         }
     }
     true
+}
+
+/// How far the view box moves the whole drawing. The drawing is fitted as if it weren't moved and
+/// then moved by whole device pixels, so moving an icon never changes its size or shape.
+fn offset(tree: &usvg::Tree) -> (f32, f32) {
+    match tree.root().children() {
+        [usvg::Node::Group(group)] => {
+            let moved = group.transform();
+            if moved == Transform::from_translate(moved.tx, moved.ty) {
+                (moved.tx, moved.ty)
+            } else {
+                (0., 0.)
+            }
+        }
+        _ => (0., 0.),
+    }
 }
 
 fn collect<'a>(group: &'a usvg::Group, sources: &mut Vec<&'a usvg::Path>) -> bool {
