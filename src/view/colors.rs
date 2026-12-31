@@ -14,6 +14,7 @@ const FIELD_HEIGHT: f32 = 128.;
 const HUE_HEIGHT: f32 = 16.;
 const KNOB: f32 = 12.;
 const KNOB_RING: f32 = 2.;
+const BARELY_VISIBLE: f32 = 1.2;
 const SWATCH_GROUP: &str = "swatch";
 const SECTORS: usize = 6;
 const RIGHT: f32 = 90.;
@@ -46,13 +47,13 @@ pub(super) fn snapped(bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels>
     Bounds::from_corners(point(at(bounds.left()), at(bounds.top())), point(at(bounds.right()), at(bounds.bottom())))
 }
 
-fn sample(color: Rgba) -> impl IntoElement {
+fn sample(color: Rgba, rim: Rgba) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let bounds = snapped(bounds, window);
             let round = bounds.size.width.min(bounds.size.height) / 2.;
-            window.paint_quad(fill(bounds, color).corner_radii(round));
+            window.paint_quad(quad(bounds, round, color, device(size::HAIRLINE, window), rim, BorderStyle::Solid));
         },
     )
     .absolute()
@@ -80,12 +81,13 @@ fn swatch(
         .when_some(marker, |d, marker| {
             let halo = Rgba { a: opacity::HALO, ..t.accent };
             d.child(marker.spot(space::X2S, SWATCH / 2. + space::X2S, halo))
-        })
-        .children(fill.map(sample));
+        });
     match fill {
         Some(color) => {
             let mark = if contrast(color, t.knob) >= contrast(color, t.code_ink) { t.knob } else { t.code_ink };
-            face.when(marker.is_some(), |d| d.child(icon("check", mark, glyph::XS)))
+            let blends = marker.is_none() && contrast(color, t.bg) < BARELY_VISIBLE;
+            let rim = if blends { color.blend(Rgba { a: opacity::RIM, ..mark }) } else { color };
+            face.child(sample(color, rim)).when(marker.is_some(), |d| d.child(icon("check", mark, glyph::XS)))
         }
         None => {
             face.child(icon("pipette", t.muted, glyph::XS).group_hover(SWATCH_GROUP, move |s| s.text_color(t.text)))
