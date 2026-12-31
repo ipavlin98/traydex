@@ -644,6 +644,12 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
    `icon_lines_land_on_whole_device_pixels_at_any_scale`, `closed_curves_stay_centered_after_pixel_fitting`,
    `arrow_stays_centered_in_its_tray_after_pixel_fitting` and
    `logo_arrow_stays_centered_in_its_pentagon` in `src/gpui_tests.rs`.
+   Before that, `src/icons/optical.rs` centers every line icon and plugin icon optically: the centroid of the convex
+   hull of its ink, not the middle of its bounding box, goes to the middle of the icon box, so a chevron or a pin
+   doesn't look shifted on its button. The shift is at most 5% of the box and never cuts the ink, and one under 1.8% is
+   skipped, since pixel fitting could turn it into a whole pixel; the spinner isn't
+   shifted, as it turns around the middle of the box. The room left of the ink (`icons::inset`) comes from the same
+   measurement.
    A spinning icon turns around the center of the pixels it's drawn on (`vendor/gpui/src/elements/svg.rs`), so it doesn't
    wobble, and never samples the neighboring icons of the atlas (`clamp_to_tile` in `shaders.hlsl`), which used to
    flicker as stray dots around it.
