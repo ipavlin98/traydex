@@ -576,6 +576,33 @@ fn the_transparency_slider_follows_clicks_and_drags_by_one_percent(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_dimmed_slider_has_no_bar_showing_through_its_knob(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.cx.simulate_resize(size(px(600.), px(1600.)));
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    for (percent, bars) in [(0, 1), (20, 2), (40, 1)] {
+        h.configure(|settings| settings.transparency = percent);
+        h.refresh();
+        let area = h.cx.debug_bounds("slider:transparency").expect("slider");
+        let painted = h.cx.update(|window, _| {
+            let area = area.scale(window.scale_factor());
+            let quads = window.painted_quads().into_iter().map(|quad| quad.bounds);
+            quads
+                .filter(|quad| area.contains(&quad.center()) && quad.size.height < area.size.height)
+                .collect::<Vec<_>>()
+        });
+        let (knobs, rails): (Vec<_>, Vec<_>) =
+            painted.into_iter().partition(|quad| quad.size.width == quad.size.height);
+        let [knob] = knobs.as_slice() else { panic!("{percent}%: one knob expected, got {knobs:?}") };
+        assert_eq!(rails.len(), bars, "{percent}%: {rails:?}");
+        for rail in rails {
+            let touches = rail.right() == knob.left() || rail.left() == knob.right();
+            assert!(touches, "{percent}%: {rail:?} goes under the knob {knob:?} or leaves a gap");
+        }
+    }
+}
+
+#[gpui::test]
 fn the_shake_slider_picks_every_level_and_turns_off_at_its_start(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.cx.simulate_resize(size(px(600.), px(1600.)));

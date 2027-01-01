@@ -113,10 +113,14 @@ fn scale(t: Theme, share: f32) -> impl IntoElement {
             let top = at(bounds.center().y - rail / 2.);
             let end = start + at(travel) + side;
             let round = rail / 2.;
-            let bar = |to: Pixels| Bounds::from_corners(point(start, top), point(to, top + rail));
-            window.paint_quad(fill(bar(end), t.border_strong).corner_radii(round));
-            if share > 0. {
-                window.paint_quad(fill(bar(knob + side / 2.), t.accent).corner_radii(round));
+            let bar = |from: Pixels, to: Pixels| Bounds::from_corners(point(from, top), point(to, top + rail));
+            if knob > start {
+                let radii = Corners { top_left: round, bottom_left: round, ..Default::default() };
+                window.paint_quad(fill(bar(start, knob), t.accent).corner_radii(radii));
+            }
+            if knob + side < end {
+                let radii = Corners { top_right: round, bottom_right: round, ..Default::default() };
+                window.paint_quad(fill(bar(knob + side, end), t.border_strong).corner_radii(radii));
             }
             let face = Bounds::new(point(knob, top - overhang), gpui::size(side, side));
             let ink = if share > 0. { t.accent } else { t.muted };
