@@ -239,10 +239,10 @@ impl Tiles {
         self.len() >= MAX_TILES
     }
 
-    pub fn plugin_tiles<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (TileId, &'a Custom)> {
+    pub fn plugin_tiles<'a>(&'a self, id: &'a str) -> impl Iterator<Item = TileId> + 'a {
         self.current.list.iter().filter_map(move |tile| {
             let Kind::Custom(custom) = &tile.action.kind else { return None };
-            (custom.id == id).then_some((tile.id, custom))
+            (custom.id == id).then_some(tile.id)
         })
     }
 
@@ -251,7 +251,7 @@ impl Tiles {
             if custom.plugin().is_some_and(Plugin::multiple_instances) {
                 return None;
             }
-            return self.plugin_tiles(&custom.id).next().map(|(id, _)| id);
+            return self.plugin_tiles(&custom.id).next();
         }
         self.find(&action.slot())
     }

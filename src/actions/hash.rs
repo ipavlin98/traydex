@@ -1,5 +1,5 @@
 use super::upload::{curl, exchange};
-use super::{Algorithm, Outcome, Progress, Show, base};
+use super::{Algorithm, Gauge, Outcome, Progress, Show, base};
 use crate::i18n::{fill, tr};
 use crate::system::Services;
 use anyhow::{Result, bail};
@@ -92,25 +92,15 @@ pub(super) fn hashes(
     if files.is_empty() {
         bail!(tr().needs_file_input);
     }
-    let total: u64 = files.iter().map(|file| fs::metadata(file).map_or(0, |meta| meta.len())).sum();
-    let mut done = 0;
-    let mut digests = Vec::new();
-    for file in &files {
-        let (sha256, md5) = digest(file, |read| {
-            done += read;
-            if total > 0 {
-                progress.set_fraction(done as f32 / total as f32);
-            }
-            !progress.cancelled()
-        })?;
-        digests.push(Digest { path: file.to_path_buf(), sha256, md5, verdict: None });
-    }
     let key = key.trim();
     let lookup = (!key.is_empty()).then(|| Lookup { key: key.to_string() });
-    if lookup.is_some() {
-        for digest in &mut digests {
-            digest.verdict = Some(Verdict::Checking);
-        }
+    let mut gauge = Gauge::new(progress, 0, 1);
+    gauge.total = files.iter().map(|file| fs::metadata(file).map_or(0, |meta| meta.len())).sum();
+    let mut digests = Vec::new();
+    for file in &files {
+        let (sha256, md5) = digest(file, &mut gauge)?;
+        let verdict = lookup.is_some().then_some(Verdict::Checking);
+        digests.push(Digest { path: file.to_path_buf(), sha256, md5, verdict });
     }
     let Some(algorithm) = algorithm else {
         return Ok(Outcome::showing(Show::Hashes(digests, lookup)));
@@ -130,7 +120,7 @@ pub(super) fn hashes(
     Ok(Outcome { message, clipboard: Some(clipboard), show: Some(Show::Hashes(digests, lookup)), ..Outcome::default() })
 }
 
-fn digest(file: &Path, mut read: impl FnMut(u64) -> bool) -> Result<(String, String)> {
+fn digest(file: &Path, gauge: &mut Gauge<'_>) -> Result<(String, String)> {
     let mut source = File::open(file)?;
     let (mut sha256, mut md5) = (Sha256::new(), Md5::new());
     let mut buffer = vec![0; CHUNK];
@@ -141,9 +131,8 @@ fn digest(file: &Path, mut read: impl FnMut(u64) -> bool) -> Result<(String, Str
         }
         sha256.update(&buffer[..count]);
         md5.update(&buffer[..count]);
-        if !read(count as u64) {
-            bail!(tr().stopped);
-        }
+        gauge.advance(count as u64);
+        gauge.progress.ensure_running()?;
     }
     Ok((format!("{:x}", sha256.finalize()), format!("{:x}", md5.finalize())))
 }

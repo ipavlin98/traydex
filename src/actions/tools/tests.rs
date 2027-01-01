@@ -45,8 +45,13 @@ fn install_downloads_and_unpacks_into_tools_folder() {
     let folder = bench.storage.root().join("tools");
     let names: Vec<_> = fs::read_dir(&folder).expect("tools").flatten().map(|entry| entry.file_name()).collect();
     assert_eq!(names, ["ffmpeg.exe"]);
-    assert_eq!(bench.fake.calls(), [Call::Download(Tool::Ffmpeg.url().into(), folder.join("ffmpeg.zip"))]);
-    assert!(Tool::Ffmpeg.url().starts_with("https://"));
+    assert_eq!(
+        bench.fake.calls(),
+        [Call::Download(
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip".into(),
+            folder.join("ffmpeg.zip"),
+        )]
+    );
 }
 
 #[test]

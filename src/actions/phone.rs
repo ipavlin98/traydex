@@ -173,9 +173,6 @@ fn span(header: &str, size: u64) -> Span {
     let Some((first, last)) = header.trim().strip_prefix("bytes=").and_then(|spec| spec.split_once('-')) else {
         return Span::Whole;
     };
-    if last.contains(',') {
-        return Span::Whole;
-    }
     let (first, last) = (first.trim(), last.trim());
     if first.is_empty() {
         return match last.parse::<u64>() {

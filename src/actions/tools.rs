@@ -31,53 +31,42 @@ impl Presence {
 impl Tool {
     pub const ALL: [Tool; 3] = [Tool::Ffmpeg, Tool::YtDlp, Tool::Deno];
 
+    fn spec(self) -> (&'static str, &'static str, &'static str, Option<&'static str>) {
+        match self {
+            Tool::Ffmpeg => (
+                "ffmpeg",
+                "ffmpeg.exe",
+                "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                Some("bin/ffmpeg.exe"),
+            ),
+            Tool::YtDlp => {
+                ("yt-dlp", "yt-dlp.exe", "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", None)
+            }
+            Tool::Deno => (
+                "Deno",
+                "deno.exe",
+                "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
+                Some("deno.exe"),
+            ),
+        }
+    }
+
     pub fn name(self) -> &'static str {
-        match self {
-            Tool::Ffmpeg => "ffmpeg",
-            Tool::YtDlp => "yt-dlp",
-            Tool::Deno => "Deno",
-        }
-    }
-
-    fn file(self) -> &'static str {
-        match self {
-            Tool::Ffmpeg => "ffmpeg.exe",
-            Tool::YtDlp => "yt-dlp.exe",
-            Tool::Deno => "deno.exe",
-        }
-    }
-
-    fn url(self) -> &'static str {
-        match self {
-            Tool::Ffmpeg => "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-            Tool::YtDlp => "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-            Tool::Deno => "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
-        }
-    }
-
-    fn entry(self) -> Option<&'static str> {
-        match self {
-            Tool::Ffmpeg => Some("bin/ffmpeg.exe"),
-            Tool::YtDlp => None,
-            Tool::Deno => Some("deno.exe"),
-        }
+        self.spec().0
     }
 
     fn bundled(self, storage: &Storage) -> PathBuf {
-        folder(storage).join(self.file())
+        folder(storage).join(self.spec().1)
     }
 
     fn system(self, system: &dyn Services) -> Option<PathBuf> {
         let paths = system.search_path()?;
-        std::env::split_paths(&paths).map(|folder| folder.join(self.file())).find(|path| path.is_file())
+        std::env::split_paths(&paths).map(|folder| folder.join(self.spec().1)).find(|path| path.is_file())
     }
 
-    pub fn locate(self, storage: &Storage, system: &dyn Services) -> Option<PathBuf> {
+    fn locate(self, storage: &Storage, system: &dyn Services) -> Option<PathBuf> {
         let bundled = self.bundled(storage);
-        if bundled.is_file() {
-            return Some(bundled);
-        }
-        self.system(system)
+        bundled.is_file().then_some(bundled).or_else(|| self.system(system))
     }
 
     pub fn presence(self, storage: &Storage, system: &dyn Services) -> Presence {
@@ -106,9 +95,10 @@ impl Tool {
         }
         let folder = folder(storage);
         fs::create_dir_all(&folder)?;
+        let (_, _, url, entry) = self.spec();
         let target = self.bundled(storage);
-        let staged = target.with_extension(if self.entry().is_some() { "zip" } else { "tmp" });
-        let result = system.download(self.url(), &staged, progress).and_then(|()| match self.entry() {
+        let staged = target.with_extension(if entry.is_some() { "zip" } else { "tmp" });
+        let result = system.download(url, &staged, progress).and_then(|()| match entry {
             Some(entry) => unpack(&staged, entry, &target, progress),
             None => Ok(fs::rename(&staged, &target)?),
         });

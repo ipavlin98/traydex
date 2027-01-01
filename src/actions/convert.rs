@@ -21,24 +21,12 @@ pub(super) fn convert(
 ) -> Result<Outcome> {
     let extensions = format.extensions_str();
     let name = extensions.first().copied().unwrap_or("png");
-    let mut report = Report::default();
-    let mut same = 0;
-    for (done, file) in files.iter().enumerate() {
-        if !progress.step(done, files.len()) {
-            break;
+    let (report, same) = Report::run(files, store::is_image, tr().needs_images, progress, |file| {
+        if extensions.contains(&extension(file).as_str()) {
+            return Ok(None);
         }
-        if !store::is_image(file) {
-            report.skipped += 1;
-        } else if extensions.contains(&extension(file).as_str()) {
-            report.skipped += 1;
-            same += 1;
-        } else {
-            match convert_one(file, format, name, progress, storage) {
-                Ok(target) => report.created.push(target),
-                Err(error) => report.fail(file, error),
-            }
-        }
-    }
+        convert_one(file, format, name, progress, storage).map(Some)
+    })?;
     let wrong = if same == files.len() {
         fill(tr().already_format, name.to_uppercase())
     } else {
