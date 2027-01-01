@@ -317,7 +317,7 @@ fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestA
     h.elapse(Duration::from_millis(80));
     let middle = underline(&mut h);
     assert!(start.0 < middle.0 && middle.0 < end.0);
-    h.elapse(Duration::from_secs(1));
+    h.glide();
     assert_eq!(underline(&mut h), end);
     h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
     h.refresh();

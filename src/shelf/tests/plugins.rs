@@ -208,6 +208,30 @@ fn plugin_tile_refuses_drags_it_cannot_take(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn shelf_drag_knows_unsuitable_tiles_before_it_reaches_the_window(cx: &mut TestAppContext) {
+    for (name, folder, refused) in [("a.txt", false, true), ("фото.PNG", false, false), ("папка.png", true, true)]
+    {
+        let mut h = open_with(cx, true, |sandbox, store, fake| {
+            with_plugin(sandbox, store, fake);
+            let path = sandbox.join(name);
+            if folder {
+                std::fs::create_dir(&path).expect("folder");
+            } else {
+                std::fs::write(&path, "x").expect("file");
+            }
+            store.add_paths(vec![path]);
+        });
+        let tile = add_plugin_tile(&mut h);
+        h.act(|shelf, _, cx| shelf.toggle_page(Page::Shelf, cx));
+        h.start_drag_all(point(px(0.), px(0.)));
+        assert!(h.read(|shelf| shelf.session().lending()), "{name}");
+        assert_eq!(h.read(|shelf| shelf.refuses(tile)), refused, "{name}");
+        h.send(Event::ExportEnd);
+        assert!(!h.read(|shelf| shelf.refuses(tile)), "{name}: the next drag starts afresh");
+    }
+}
+
+#[gpui::test]
 fn plugin_that_outlives_its_timeout_is_stopped_and_reported(cx: &mut TestAppContext) {
     let _ru = language(Language::Russian);
     let mut h = open_with(cx, true, with_plugin);
