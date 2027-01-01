@@ -113,6 +113,19 @@ fn caption(layout: Layout, content: SharedString, size: f32, height: f32, color:
         .child(content)
 }
 
+fn drop_tile(mark: impl Into<SharedString>) -> Div {
+    div().marked(mark).relative().flex_1().min_w_0().flex().items_center().rounded(rem(radius::CONTROL)).border_1()
+}
+
+fn tile_labels(layout: Layout, action: &Action, title: Rgba, sub: SharedString, sub_color: Rgba) -> Option<(Div, Div)> {
+    (!action.icon_only).then(|| {
+        (
+            caption(layout, action.title().into(), text::BODY, line::BODY, title),
+            caption(layout, sub, text::CAPTION, line::CAPTION, sub_color),
+        )
+    })
+}
+
 fn arrange(tile: Div, layout: Layout, glyph: impl IntoElement, labels: Option<(Div, Div)>) -> Div {
     let height = if layout.compact { COMPACT_HEIGHT } else { TILE_HEIGHT };
     let tile = if layout.zone.is_some() { tile.h(rem(height)) } else { tile.min_h(rem(height)) };
@@ -191,22 +204,8 @@ impl Shelf {
         } else {
             action_glyph(action, tint, layout.glyph()).into_any_element()
         };
-        let labels = (!action.icon_only).then(|| {
-            let title = if over { t.accent_text } else { t.text };
-            (
-                caption(layout, action.title().into(), text::BODY, line::BODY, title),
-                caption(layout, status, text::CAPTION, line::CAPTION, color),
-            )
-        });
-        let tile = div()
-            .marked(format!("drop-tile:{index}"))
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .rounded(rem(radius::CONTROL))
-            .border_1()
+        let labels = tile_labels(layout, action, if over { t.accent_text } else { t.text }, status, color);
+        let tile = drop_tile(format!("drop-tile:{index}"))
             .border_color(if over { t.accent } else { t.border_strong })
             .bg(if over { t.accent_tint } else { t.surface })
             .when(refused, dimmed)
@@ -221,24 +220,9 @@ impl Shelf {
     fn cancel_tile(&self, t: Theme, action: &Action, layout: Layout) -> Div {
         let over = self.session().look().over == Some(Target::Cancel);
         let regions = self.regions().clone();
-        let labels = (!action.icon_only).then(|| {
-            (
-                caption(layout, action.title().into(), text::BODY, line::BODY, t.danger),
-                caption(layout, action.description().into(), text::CAPTION, line::CAPTION, t.muted),
-            )
-        });
-        let tile = div()
-            .marked("drop-cancel")
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .rounded(rem(radius::CONTROL))
-            .border_1()
-            .border_dashed()
-            .border_color(t.danger)
-            .when(over, |tile| tile.bg(t.danger_tint));
+        let labels = tile_labels(layout, action, t.danger, action.description().into(), t.muted);
+        let tile =
+            drop_tile("drop-cancel").border_dashed().border_color(t.danger).when(over, |tile| tile.bg(t.danger_tint));
         arrange(tile, layout, action_glyph(action, t.danger, layout.glyph()), labels)
             .child(probe(move |bounds| regions.set_cancel(bounds)))
     }

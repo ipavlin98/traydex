@@ -1,6 +1,6 @@
 use super::scroll::glide;
 use super::widgets::{
-    Look, Marked, Tip, badge_icon, copy_button, disabled_button, grid, hint, icon_button, leading_icon, measure,
+    Look, Marked, Tip, badge_icon, copy_button, disabled_button, grid_row, hint, icon_button, leading_icon, measure,
     spinner, text_button,
 };
 use super::{BAR_GAP, BAR_ICON, BUTTON_GAP, FADE, Hidden, bottom_bar, copy_id, edge_fades, fade, hidden_by, strip};
@@ -184,7 +184,7 @@ fn entry_grid(t: Theme, preview: &Preview, entries: Arc<[Entry]>, width: f32) ->
                     .collect();
                 let line = div().px(rem(GRID_PADDING)).pb(rem(TILE_GAP));
                 if fills {
-                    line.children(grid(tiles, columns, TILE_GAP))
+                    line.child(grid_row(tiles, columns, TILE_GAP))
                 } else {
                     line.child(
                         div()

@@ -1,3 +1,4 @@
+use super::file_name as name;
 use super::widgets::{Marked, icon, measure, page, picked, skeleton_line};
 use crate::actions::{Pending, Rule};
 use crate::design::{glyph, line, radius, rem, space, text};
@@ -12,10 +13,6 @@ const PREVIEW_LINE: f32 = line::BODY;
 const RADIO: f32 = glyph::S;
 const RADIO_DOT: f32 = 6.;
 const PREVIEW_TEXT: f32 = text::SMALL;
-
-fn name(path: &Path) -> String {
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
-}
 
 impl Shelf {
     pub(super) fn rename_page(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {

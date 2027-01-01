@@ -870,7 +870,7 @@ fn opacity_is_limited_by_maximum_transparency() {
 fn blur_applies_only_to_translucent_window() {
     let mut settings = Settings::default();
     let opaque = |settings: &Settings| matches!(settings.backdrop(), WindowBackgroundAppearance::Opaque);
-    settings.toggle_blur();
+    settings.toggle(Preference::Blur, |s| &mut s.blur);
     assert!(!settings.blur, "the blur switch is locked while the window is opaque");
     settings.blur = true;
     assert!(opaque(&settings));

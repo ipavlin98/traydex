@@ -1,5 +1,5 @@
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
-use crate::design::{glyph, line, opacity, radius, rem, scaled, size, snap, space, text};
+use crate::design::{glyph, line, opacity, radius, rem, scaled, size, snap, space, text, units};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::view::motion::{FLIP, stretched, tinted};
@@ -87,6 +87,23 @@ pub(in crate::view) const fn edge_reach(height: f32, start: f32, end: f32) -> Ed
     Edges { top: vertical, right: end + size::HAIRLINE, bottom: vertical, left: start }
 }
 
+pub(in crate::view) fn zone_button(
+    t: Theme,
+    id: impl Into<ElementId>,
+    name: &'static str,
+    tip: impl Into<Tip>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .group(SAFE_ZONE)
+        .flex()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .tooltip(hint(t, tip))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(button_face(t, "face", icon(name, t.muted, glyph::M), false, t.bg, Lit::Zone))
+}
+
 pub(in crate::view) fn zoned_row_button(
     t: Theme,
     id: impl Into<ElementId>,
@@ -94,11 +111,7 @@ pub(in crate::view) fn zoned_row_button(
     tip: impl Into<Tip>,
     reach: Edges<f32>,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .group(SAFE_ZONE)
-        .flex()
-        .flex_shrink_0()
+    zone_button(t, id, name, tip)
         .mt(rem(-reach.top))
         .pt(rem(reach.top))
         .mr(rem(-reach.right))
@@ -107,10 +120,6 @@ pub(in crate::view) fn zoned_row_button(
         .pb(rem(reach.bottom))
         .ml(rem(-reach.left))
         .pl(rem(reach.left))
-        .cursor_pointer()
-        .tooltip(hint(t, tip))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(button_face(t, "face", icon(name, t.muted, glyph::M), false, t.bg, Lit::Zone))
 }
 
 pub(in crate::view) fn disabled_button(t: Theme, id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
@@ -365,6 +374,37 @@ pub(in crate::view) fn page(id: &'static str) -> Stateful<Div> {
         .gap(rem(space::BLOCK))
 }
 
-pub(in crate::view) fn heading_width(window: &Window, title: &str) -> f32 {
-    measure_weighted(window, title, text::TITLE, HEADING_WEIGHT)
+pub(in crate::view) fn popup_surface(t: Theme, id: impl Into<SharedString>, r: f32) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    div()
+        .id(id.clone())
+        .marked(id)
+        .flex()
+        .flex_col()
+        .rounded(rem(r))
+        .border_1()
+        .border_color(t.border_strong)
+        .bg(t.surface)
+}
+
+pub(in crate::view) fn anchored_popup(anchor: gpui::Anchor, child: impl IntoElement) -> Deferred {
+    deferred(anchored().anchor(anchor).snap_to_window_with_margin(px(space::XS)).child(child)).with_priority(1)
+}
+
+pub(in crate::view) fn heading_room(window: &Window) -> f32 {
+    units(window.viewport_size().width, window) - (space::PAGE * 2. + size::PAGE_BADGE + space::XL)
+}
+
+pub(in crate::view) fn heading_title(
+    t: Theme,
+    id: &'static str,
+    text: String,
+    room: f32,
+    window: &Window,
+) -> Stateful<Div> {
+    let clipped = measure_weighted(window, &text, text::TITLE, HEADING_WEIGHT) > room;
+    div()
+        .id(id)
+        .child(crate::view::faded(t, room, text.clone(), t.bg, false, 0.))
+        .when(clipped, |d| d.tooltip(hint(t, text)))
 }

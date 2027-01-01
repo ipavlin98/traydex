@@ -1,5 +1,5 @@
 use super::super::widgets::{
-    Finder, Look, Marked, edge_reach, highlighted, hint, icon, measure, section, text_button, unmatched,
+    Finder, Look, Marked, edge_reach, hint, icon, measure, section, setting_row, text_button, unmatched,
     zoned_row_button,
 };
 use super::group;
@@ -31,40 +31,13 @@ impl Shelf {
         query: Finder,
         cx: &mut Context<Self>,
     ) -> Div {
-        let found = query.locate(tr().watch_folders, tr().watch_folders_hint);
-        let missed = found.is_none();
-        let highlight = query.highlight(!missed);
-        let (title, detail) = found.unwrap_or_default();
         let watched = self.store().watched();
-        let header = div()
-            .relative()
-            .when(missed, unmatched)
-            .children(query.hit(!missed))
-            .pt(rem(space::XS))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(rem(space::APART))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(rem(space::SUBTITLE))
-                    .child(highlighted(t, tr().watch_folders, &title, highlight))
-                    .child(div().text_size(rem(text::SMALL)).text_color(t.muted).child(highlighted(
-                        t,
-                        tr().watch_folders_hint,
-                        &detail,
-                        highlight,
-                    ))),
-            )
-            .child(
-                text_button(t, "watch-folder", tr().watch_add, Look::Plain)
-                    .marked("watch-folder")
-                    .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.watch_folder(cx))),
-            );
+        let (header, missed) = setting_row(t, query, tr().watch_folders, Some(tr().watch_folders_hint));
+        let header = header.pt(rem(space::XS)).child(
+            text_button(t, "watch-folder", tr().watch_add, Look::Plain)
+                .marked("watch-folder")
+                .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.watch_folder(cx))),
+        );
         let list = (!watched.is_empty()).then(|| {
             let row = Row { window, room: width - WATCHED_CHROME, last: watched.len() - 1, missed };
             group(t).children(

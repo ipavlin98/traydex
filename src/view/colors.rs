@@ -1,5 +1,5 @@
 use super::motion::{Marker, tinted};
-use super::widgets::{Finder, Marked, hint, icon, reset_button, setting};
+use super::widgets::{Finder, Marked, anchored_popup, hint, icon, popup_surface, reset_button, setting};
 use crate::design::{glyph, opacity, radius, rem, scaled, size, snap, space};
 use crate::i18n::tr;
 use crate::shelf::{Paint, Picking, SafeListener, Shelf};
@@ -26,8 +26,40 @@ enum Area {
     Hue,
 }
 
-#[derive(Clone)]
-struct Scrub(Area);
+#[derive(Clone, PartialEq)]
+struct Scrub<T>(T);
+
+pub(super) fn scrub_area<T: Clone + PartialEq + 'static>(
+    id: &'static str,
+    mark: impl Into<SharedString>,
+    tag: T,
+    apply: impl Fn(&mut Shelf, Point<Pixels>, Bounds<Pixels>, &Window, &mut Context<Shelf>) + Copy + 'static,
+    cx: &mut Context<Shelf>,
+) -> Stateful<Div> {
+    let measured: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
+    let seen = measured.clone();
+    let check = tag.clone();
+    div()
+        .id(id)
+        .marked(mark)
+        .relative()
+        .cursor_pointer()
+        .child(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.safe_listener(move |shelf, event: &MouseDownEvent, window, cx| {
+                if let Some(bounds) = measured.get() {
+                    apply(shelf, event.position, bounds, window, cx);
+                }
+            }),
+        )
+        .on_drag(Scrub(tag), |_, _, _, cx| cx.new(|_| EmptyView))
+        .on_drag_move(cx.safe_listener(move |shelf, event: &DragMoveEvent<Scrub<T>>, window, cx| {
+            if event.drag(cx).0 == check {
+                apply(shelf, event.event.position, event.bounds, window, cx);
+            }
+        }))
+}
 
 fn paint_name(paint: Paint) -> &'static str {
     match paint {
@@ -208,33 +240,21 @@ impl Shelf {
             .child(face.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_picker(paint, cx))))
             .when_some(picking, |d, picking| {
                 d.child(
-                    div().absolute().top(rem(SWATCH + space::S)).right_0().child(
-                        deferred(
-                            anchored()
-                                .anchor(gpui::Anchor::TopRight)
-                                .snap_to_window_with_margin(px(space::XS))
-                                .child(self.color_picker(t, picking, cx)),
-                        )
-                        .with_priority(1),
-                    ),
+                    div()
+                        .absolute()
+                        .top(rem(SWATCH + space::S))
+                        .right_0()
+                        .child(anchored_popup(gpui::Anchor::TopRight, self.color_picker(t, picking, cx))),
                 )
             })
     }
 
     fn color_picker(&self, t: Theme, picking: Picking, cx: &mut Context<Self>) -> Stateful<Div> {
         let hsv = picking.hsv;
-        div()
-            .id("color-picker")
-            .marked("color-picker")
+        popup_surface(t, "color-picker", radius::LARGE)
             .w(rem(PICKER_WIDTH))
             .p(rem(space::S))
-            .flex()
-            .flex_col()
             .gap(rem(space::S))
-            .rounded(rem(radius::LARGE))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(self.scrubbed(Area::Shade, FIELD_HEIGHT, cx).child(shade_canvas(t, hsv)))
@@ -243,34 +263,13 @@ impl Shelf {
     }
 
     fn scrubbed(&self, area: Area, height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let measured: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
-        let seen = measured.clone();
         let id = match area {
             Area::Shade => "picker-shade",
             Area::Hue => "picker-hue",
         };
-        div()
-            .id(id)
-            .marked(id)
-            .relative()
+        scrub_area(id, id, area, move |shelf, at, bounds, window, cx| shelf.scrub(area, at, bounds, window, cx), cx)
             .w_full()
             .h(rem(height))
-            .cursor_pointer()
-            .child(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.safe_listener(move |shelf, event: &MouseDownEvent, window, cx| {
-                    if let Some(bounds) = measured.get() {
-                        shelf.scrub(area, event.position, bounds, window, cx);
-                    }
-                }),
-            )
-            .on_drag(Scrub(area), |_, _, _, cx| cx.new(|_| EmptyView))
-            .on_drag_move(cx.safe_listener(move |shelf, event: &DragMoveEvent<Scrub>, window, cx| {
-                if event.drag(cx).0 == area {
-                    shelf.scrub(area, event.event.position, event.bounds, window, cx);
-                }
-            }))
     }
 
     fn scrub(

@@ -27,7 +27,7 @@ fn note_edits_from_a_failed_save_are_written_by_the_next_one(cx: &mut TestAppCon
     });
     assert!(save_failed(&mut h));
     std::fs::remove_dir(blocker).expect("unblock");
-    h.configure(Settings::toggle_blur);
+    h.configure(|s| s.toggle(Preference::Blur, |s| &mut s.blur));
     assert_eq!(h.saved().items()[0].text.as_deref(), Some("новый текст"));
     assert_eq!(std::fs::read_to_string(path).expect("note"), "новый текст");
 }
@@ -124,7 +124,7 @@ fn panicking_handler_restores_the_saved_shelf(cx: &mut TestAppContext) {
     assert_eq!(h.titles(), ["kept"]);
     assert!(!h.read(|shelf| shelf.store.settings().pinned));
     assert_eq!(h.alert().as_deref(), Some(tr().internal_error));
-    h.configure(Settings::toggle_blur);
+    h.configure(|s| s.toggle(Preference::Blur, |s| &mut s.blur));
     assert_eq!(h.saved().items().len(), 1);
 }
 

@@ -1,5 +1,27 @@
 use super::*;
 
+fn focus_input(
+    input: Entity<crate::input::TextInput>,
+    cx: &mut Context<Shelf>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    cx.safe_listener(move |_, _: &MouseDownEvent, window, cx| {
+        input.update(cx, |input, cx| input.focus(window, cx));
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    })
+}
+
+pub(super) fn search_counter(t: Theme, id: &'static str, current: usize, count: usize) -> Stateful<Div> {
+    let shown = if count == 0 { 0 } else { current.min(count - 1) + 1 };
+    div().id(id).marked(id).text_size(rem(text::SMALL)).text_color(t.muted).child(format!("{shown}/{count}"))
+}
+
+pub(super) fn search_close_button(t: Theme, id: &'static str) -> Stateful<Div> {
+    icon_button(t, id, "close", Tip::keys(tr().clear_search, &[tr().escape_key]), false)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
 impl Shelf {
     pub(super) fn status_visible(&self) -> bool {
         if self.page() == Page::Shelf && self.dropping() {
@@ -39,15 +61,6 @@ impl Shelf {
         )
     }
 
-    fn focus_search(&self, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
-        cx.safe_listener(|shelf, _: &MouseDownEvent, window, cx| {
-            shelf.search_input().update(cx, |input, cx| input.focus(window, cx));
-            window.prevent_default();
-            cx.stop_propagation();
-            cx.notify();
-        })
-    }
-
     pub(super) fn search_input_field(
         &self,
         t: Theme,
@@ -56,7 +69,6 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Div {
         let focused = input.read(cx).focused(window);
-        let focus_target = input.clone();
         div()
             .flex_1()
             .min_w_0()
@@ -65,15 +77,7 @@ impl Shelf {
             .items_center()
             .gap(rem(BAR_GAP))
             .cursor(CursorStyle::IBeam)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.safe_listener(move |_, _: &MouseDownEvent, window, cx| {
-                    focus_target.update(cx, |input, cx| input.focus(window, cx));
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, focus_input(input.clone(), cx))
             .child(div().w(rem(BAR_ICON)).flex().justify_center().child(leading_icon(
                 "search",
                 if focused { t.text } else { t.faint },
@@ -82,22 +86,11 @@ impl Shelf {
             .child(div().flex_1().min_w_0().child(input.clone()))
     }
 
-    fn search_field(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        self.search_input_field(t, self.search_input(), window, cx)
-    }
-
     fn search_trailing(&self, t: Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let input = self.search_input().read(cx);
         if !input.text().is_empty() {
-            let count = self.regions().hit_count();
-            let shown = if count == 0 { 0 } else { self.current_hit().min(count - 1) + 1 };
             let counter = (self.page() != Page::Shelf).then(|| {
-                div()
-                    .id("search-count")
-                    .marked("search-count")
-                    .text_size(rem(text::SMALL))
-                    .text_color(t.muted)
-                    .child(format!("{shown}/{count}"))
+                search_counter(t, "search-count", self.current_hit(), self.regions().hit_count())
                     .tooltip(hint(t, Tip::keys(tr().search_next, &[tr().enter_key])))
             });
             return Some(
@@ -106,20 +99,10 @@ impl Shelf {
                     .items_center()
                     .gap(rem(BUTTON_GAP))
                     .children(counter)
-                    .child(
-                        icon_button(
-                            t,
-                            "clear-search",
-                            "close",
-                            Tip::keys(tr().clear_search, &[tr().escape_key]),
-                            false,
-                        )
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.safe_listener(|shelf, _, window, cx| {
-                            shelf.clear_current_search(cx);
-                            shelf.search_input().update(cx, |input, cx| input.focus(window, cx));
-                        })),
-                    )
+                    .child(search_close_button(t, "clear-search").on_click(cx.safe_listener(|shelf, _, window, cx| {
+                        shelf.clear_current_search(cx);
+                        shelf.search_input().update(cx, |input, cx| input.focus(window, cx));
+                    })))
                     .into_any_element(),
             );
         }
@@ -132,7 +115,7 @@ impl Shelf {
                 .flex()
                 .items_center()
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, self.focus_search(cx))
+                .on_mouse_down(MouseButton::Left, focus_input(self.search_input().clone(), cx))
                 .child(kbd(t, KEYS_SEARCH))
                 .into_any_element(),
         )
@@ -189,12 +172,7 @@ impl Shelf {
                     ),
             );
         }
-        bar.child(self.search_field(t, window, cx)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(rem(BUTTON_GAP))
-                .when_some(self.search_trailing(t, window, cx), |d, trailing| d.child(trailing)),
-        )
+        bar.child(self.search_input_field(t, self.search_input(), window, cx))
+            .child(div().flex().items_center().gap(rem(BUTTON_GAP)).children(self.search_trailing(t, window, cx)))
     }
 }

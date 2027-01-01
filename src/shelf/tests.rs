@@ -3,7 +3,9 @@ use crate::actions::{self, Action, Field, Single, Slot, TileId, Tool};
 use crate::i18n::{Language, fill, tr};
 use crate::keys::{Command, Shortcut};
 use crate::preview::Content;
-use crate::store::{self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, Settings, ShakeLevel, Store};
+use crate::store::{
+    self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, Preference, Settings, ShakeLevel, Store,
+};
 use crate::system::{Event, Handler};
 use crate::testing::{Call, Fake, Invocation, NARROW_SIZE, Sandbox, language, output, plant_tools, png, video_info};
 use crate::textarea::TextArea;

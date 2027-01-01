@@ -1,20 +1,15 @@
-use super::colors::fraction;
+use super::colors::{fraction, scrub_area};
 use super::settings::DROPDOWN_MIN;
 use super::widgets::Marked;
 use crate::design::{radius, rem, scaled, size, snap, space, text};
-use crate::shelf::{SafeListener, Shelf};
+use crate::shelf::Shelf;
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
-use std::cell::Cell;
-use std::rc::Rc;
 
 const VALUE_WIDTH: f32 = 40.;
 const VALUE_GAP: f32 = space::L;
 const TRACK: f32 = 4.;
 const KNOB: f32 = 14.;
-
-#[derive(Clone)]
-struct Slide(&'static str);
 
 #[derive(Clone, Copy)]
 pub(super) struct Slider {
@@ -46,33 +41,18 @@ impl Slider {
     }
 
     pub(super) fn render(self, t: Theme, cx: &mut Context<Shelf>) -> Div {
-        let measured: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
-        let seen = measured.clone();
         let share = f32::from(self.current.min(self.max)) / f32::from(self.max);
-        let track = div()
-            .id(self.id)
-            .marked(format!("slider:{}", self.id))
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .h(rem(size::CONTROL))
-            .cursor_pointer()
-            .child(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
-            .child(scale(t, share))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.safe_listener(move |shelf, event: &MouseDownEvent, window, cx| {
-                    if let Some(bounds) = measured.get() {
-                        self.slide(shelf, event.position, bounds, window, cx);
-                    }
-                }),
-            )
-            .on_drag(Slide(self.id), |_, _, _, cx| cx.new(|_| EmptyView))
-            .on_drag_move(cx.safe_listener(move |shelf, event: &DragMoveEvent<Slide>, window, cx| {
-                if event.drag(cx).0 == self.id {
-                    self.slide(shelf, event.event.position, event.bounds, window, cx);
-                }
-            }));
+        let track = scrub_area(
+            self.id,
+            format!("slider:{}", self.id),
+            self.id,
+            move |shelf, at, bounds, window, cx| self.slide(shelf, at, bounds, window, cx),
+            cx,
+        )
+        .flex_1()
+        .min_w_0()
+        .h(rem(size::CONTROL))
+        .child(scale(t, share));
         let value = div()
             .marked(format!("slider-value:{}", self.id))
             .w(rem(VALUE_WIDTH))

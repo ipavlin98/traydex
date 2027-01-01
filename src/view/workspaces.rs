@@ -1,4 +1,4 @@
-use super::widgets::{measure_weighted, switch};
+use super::widgets::{anchored_popup, measure_weighted, popup_surface, switch, zone_button};
 use super::*;
 use crate::input::TextInput;
 use crate::shelf::{WorkspaceHover, WorkspacePanel};
@@ -11,8 +11,6 @@ const VISIBLE_ROWS: f32 = 7.;
 const ROW: f32 = size::CHIP;
 const DOT: f32 = space::XS;
 const OPTION: &str = "workspace-row";
-const RENAME_ZONE: &str = "workspace-rename-zone";
-const DELETE_ZONE: &str = "workspace-delete-zone";
 const INLINE_NAME_LIMIT: usize = 32;
 
 fn main_label(store: &store::Store) -> String {
@@ -103,15 +101,9 @@ impl Shelf {
             WorkspacePanel::Delete { id, contents } => self.workspace_confirmation(t, *id, *contents, window, cx),
         };
         let regions = self.regions().clone();
-        let popup = div()
-            .id("workspace-menu")
-            .marked("workspace-menu")
+        let popup = popup_surface(t, "workspace-menu", radius::LARGE)
             .relative()
             .w(rem(MENU_WIDTH))
-            .rounded(rem(radius::LARGE))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .child(content)
@@ -124,12 +116,7 @@ impl Shelf {
             })
             .ml(rem(space::S))
             .top(rem(space::XL))
-            .child(
-                deferred(
-                    anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(popup),
-                )
-                .with_priority(1),
-            )
+            .child(anchored_popup(gpui::Anchor::TopLeft, popup))
     }
 
     fn workspace_rows(
@@ -273,23 +260,23 @@ impl Shelf {
             .when(!lit, |d| d.invisible())
             .when(pointer, |d| d.group_hover(OPTION, |s| s.visible()))
             .child(
-                workspace_tool(
-                    t,
-                    rename.clone(),
-                    RENAME_ZONE,
-                    "rename",
-                    tr().workspace_rename,
-                    (space::XS, rename_right),
-                )
-                .marked(rename)
-                .on_click(cx.safe_listener(move |shelf, _, window, cx| {
-                    cx.stop_propagation();
-                    shelf.name_workspace(Some(id), window, cx);
-                })),
+                zone_button(t, rename.clone(), "rename", tr().workspace_rename)
+                    .h_full()
+                    .items_center()
+                    .pl(rem(space::XS))
+                    .pr(rem(rename_right))
+                    .marked(rename)
+                    .on_click(cx.safe_listener(move |shelf, _, window, cx| {
+                        cx.stop_propagation();
+                        shelf.name_workspace(Some(id), window, cx);
+                    })),
             )
             .when(!id.is_main(), |d| {
                 d.child(
-                    workspace_tool(t, delete.clone(), DELETE_ZONE, "trash", tr().workspace_delete, (0., space::XS))
+                    zone_button(t, delete.clone(), "trash", tr().workspace_delete)
+                        .h_full()
+                        .items_center()
+                        .pr(rem(space::XS))
                         .marked(delete)
                         .on_click(cx.safe_listener(move |shelf, _, _, cx| {
                             cx.stop_propagation();
@@ -377,40 +364,6 @@ impl Shelf {
             .child(workspace_detail(detail_color, detail))
             .child(workspace_buttons(t, delete, cx))
     }
-}
-
-fn workspace_tool(
-    t: Theme,
-    id: SharedString,
-    zone: &'static str,
-    name: &'static str,
-    tip: &'static str,
-    (left, right): (f32, f32),
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .group(zone)
-        .h_full()
-        .pl(rem(left))
-        .pr(rem(right))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .cursor_pointer()
-        .tooltip(hint(t, tip))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .id("face")
-                .size(rem(size::BUTTON))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(rem(radius::SMALL))
-                .group_hover(zone, move |s| s.bg(t.bg))
-                .child(icon(name, t.muted, glyph::M)),
-        )
 }
 
 fn workspace_dialog(t: Theme, title: impl Into<SharedString>, tip: Option<String>) -> Div {

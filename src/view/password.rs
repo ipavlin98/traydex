@@ -1,7 +1,7 @@
 use super::actions::labelled;
-use super::faded;
-use super::widgets::{Marked, heading, heading_width, hint, page};
-use crate::design::{line, rem, size, space, text, units};
+use super::file_name;
+use super::widgets::{Marked, heading, heading_room, heading_title, page};
+use crate::design::{line, rem, text};
 use crate::i18n::{fill, tr};
 use crate::shelf::{Attempt, Page, Shelf, Unlocking};
 use crate::theme::Theme;
@@ -44,21 +44,12 @@ impl Shelf {
 }
 
 fn password_header(t: Theme, unlocking: &Unlocking, window: &Window) -> Div {
-    let name = unlocking
-        .archives
-        .first()
-        .and_then(|archive| archive.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = unlocking.archives.first().map(|archive| file_name(archive)).unwrap_or_default();
     let info = match unlocking.archives.len() {
         1 => tr().password_one.to_string(),
         count => fill(tr().password_many, count),
     };
-    let room = units(window.viewport_size().width, window) - (space::PAGE * 2. + size::PAGE_BADGE + space::XL);
-    let clipped = heading_width(window, &name) > room;
-    let title = div()
-        .id("password-title-text")
-        .child(faded(t, room, name.clone(), t.bg, false, 0.))
-        .when(clipped, |d| d.tooltip(hint(t, name)));
+    let room = heading_room(window);
+    let title = heading_title(t, "password-title-text", name, room, window);
     heading(t, "password", "unpack", title, div().w(rem(room)).truncate().child(info))
 }

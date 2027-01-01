@@ -1,15 +1,15 @@
-use super::faded;
+use super::preview::MONO;
 use super::widgets::{
     Look, Marked, Tip, copy_button, disabled_button, external_link, hint, icon, measure, page, skeleton_line,
     text_button,
 };
+use super::{faded, file_name};
 use crate::actions::{Pending, Verdict};
 use crate::design::{glyph, line, radius, rem, size, space, text, units};
 use crate::i18n::tr;
 use crate::shelf::{Page, SafeListener, Shelf};
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
-use std::path::Path;
 
 const CARD_PADDING: f32 = space::GROUP;
 const CARD_BORDER: f32 = size::HAIRLINE;
@@ -25,7 +25,6 @@ const HASH_LINE: usize = 32;
 const HASH_TEXT: f32 = text::SMALL;
 const SKELETON_WIDTH: f32 = 212.;
 const NAME_SKELETON: f32 = 160.;
-const MONOSPACE: &str = "Consolas";
 
 fn hash_row(t: Theme, label: &'static str, value: impl IntoElement, button: Stateful<Div>) -> Div {
     div()
@@ -61,7 +60,7 @@ fn computed_row(
     let value = div()
         .flex()
         .flex_col()
-        .font_family(MONOSPACE)
+        .font_family(MONO)
         .text_size(rem(HASH_TEXT))
         .children(lines.into_iter().map(|line| div().truncate().child(line)));
     hash_row(
@@ -102,10 +101,6 @@ fn card(t: Theme, index: usize, name: AnyElement) -> Div {
                 .child(icon("file", t.muted, TITLE_ICON))
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(name)),
         )
-}
-
-fn file_name(path: &Path) -> AnyElement {
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into_any_element()
 }
 
 fn verdict_glyph(name: &'static str, color: Rgba) -> Div {
@@ -187,7 +182,7 @@ impl Shelf {
                     .map(|(index, digest)| {
                         let (sha, md5) = ids(index);
                         let (sha_copied, md5_copied) = (copied.as_ref() == Some(&sha), copied.as_ref() == Some(&md5));
-                        card(t, index, file_name(&digest.path))
+                        card(t, index, file_name(&digest.path).into_any_element())
                             .child(computed_row(t, "SHA-256", &digest.sha256, sha, sha_copied, cx))
                             .child(computed_row(t, "MD5", &digest.md5, md5, md5_copied, cx))
                             .child(self.verdict_row(t, index, digest.verdict.as_ref(), digest.report(), window, cx))
@@ -196,7 +191,7 @@ impl Shelf {
             }
             (None, Some(Pending::Hashes { files, checking })) => {
                 let names: Vec<AnyElement> = match files {
-                    Some(files) => files.iter().map(|file| file_name(file)).collect(),
+                    Some(files) => files.iter().map(|file| file_name(file).into_any_element()).collect(),
                     None => vec![
                         div()
                             .h(rem(LINE))

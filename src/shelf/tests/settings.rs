@@ -188,7 +188,7 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
                 s.autostart = false;
                 s.context_menu = false;
                 s.transparency = 40;
-                s.toggle_blur();
+                s.toggle(Preference::Blur, |s| &mut s.blur);
                 s.window_animations = true;
                 s.tray_icon = false;
             },

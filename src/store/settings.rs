@@ -316,21 +316,10 @@ impl Settings {
         }
     }
 
-    pub fn toggle_corner_drag(&mut self) {
-        if self.unlocked(Preference::CornerDrag) {
-            self.corner_drag = !self.corner_drag;
-        }
-    }
-
-    pub fn toggle_blur(&mut self) {
-        if self.unlocked(Preference::Blur) {
-            self.blur = !self.blur;
-        }
-    }
-
-    pub fn toggle_near_cursor(&mut self) {
-        if self.unlocked(Preference::NearCursor) {
-            self.near_cursor = !self.near_cursor;
+    pub fn toggle(&mut self, preference: Preference, field: fn(&mut Self) -> &mut bool) {
+        if self.unlocked(preference) {
+            let value = field(self);
+            *value = !*value;
         }
     }
 
