@@ -5,3 +5,4 @@ patch
 - `Ctrl+C` without a selection copies the whole list even when some of its files are missing, and a green check in the
   title bar confirms it.
 - Point at *Original unavailable* on a card to see where the file was.
+- In folder and archive previews, point at a file to see its full name or its path inside the archive.

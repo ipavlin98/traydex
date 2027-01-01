@@ -103,3 +103,30 @@ fn a_missing_card_tells_where_its_file_was(cx: &mut TestAppContext) {
     let at = h.center(&format!("item-detail:{gone}"));
     assert!(hint_at(&mut h, at).is_some(), "the former path of a missing file is in the tooltip");
 }
+
+#[gpui::test]
+fn folder_and_archive_previews_show_cut_names_and_inner_paths(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let folder = sandbox.folder("docs");
+        for name in ["a.txt", "Договор_аренды_2026_подписан_обеими_сторонами.pdf"] {
+            std::fs::write(folder.join(name), "x").expect("write");
+        }
+        let archive = sandbox.join("site.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).expect("archive"));
+        for name in ["index.js", "admin/index.js"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).expect("entry");
+            zip.write_all(b"x").expect("contents");
+        }
+        zip.finish().expect("zip");
+        store.add_paths(vec![folder, archive]);
+    });
+    narrow(&mut h);
+    for (title, reason) in [("docs", "a cut name"), ("site.zip", "a file inside a folder of the archive")] {
+        let id = h.id_of(title);
+        h.act(|shelf, window, cx| shelf.show_preview(id, window, cx));
+        h.refresh();
+        let (plain, told) = (h.center("entry:0"), h.center("entry:1"));
+        assert!(hint_at(&mut h, plain).is_none(), "{title}: a name shown in full has no tooltip");
+        assert!(hint_at(&mut h, told).is_some(), "{title}: {reason} has a tooltip");
+    }
+}

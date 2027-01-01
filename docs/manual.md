@@ -103,7 +103,8 @@ check failed; automatic checks run without a sign in Settings and only write fai
   enlarged image
   without uncovering its edges, a double-click zooms 3 times at the cursor or back to fit, and the next card starts
   fitted again (SVG and images whose size can't be read don't zoom); text and code are shown with line numbers, the
-  first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes; notes and links in
+  first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes (a tooltip
+  shows a name that doesn't fit and the path inside an archive); notes and links in
   full and editable right away. Everything else (PDF, Office documents, video, HTML and so on) opens with the same
   Windows preview handler as the Explorer preview pane. If there's no handler, you see a thumbnail or icon, the file
   type and an *Open* button.

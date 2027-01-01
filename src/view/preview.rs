@@ -1,7 +1,7 @@
 use super::scroll::glide;
 use super::widgets::{
-    Look, Marked, Tip, badge_icon, copy_button, disabled_button, grid, icon_button, leading_icon, measure, spinner,
-    text_button,
+    Look, Marked, Tip, badge_icon, copy_button, disabled_button, grid, hint, icon_button, leading_icon, measure,
+    spinner, text_button,
 };
 use super::{BAR_GAP, BAR_ICON, BUTTON_GAP, FADE, Hidden, bottom_bar, copy_id, edge_fades, fade, hidden_by, strip};
 use crate::design::{self, glyph, line, radius, rem, scaled, space, text};
@@ -76,9 +76,9 @@ pub(super) fn entry_icon(entry: &Entry) -> &'static str {
     }
 }
 
-fn entry_name(t: Theme, name: String, room: f32, window: &Window) -> Div {
+fn entry_name(t: Theme, name: String, room: f32, clipped: bool) -> Div {
     let label = div().text_size(rem(NAME_SIZE)).line_height(rem(line::SMALL)).whitespace_nowrap();
-    if measure(window, &name, NAME_SIZE) <= room {
+    if !clipped {
         return label.child(name);
     }
     label
@@ -89,13 +89,18 @@ fn entry_name(t: Theme, name: String, room: f32, window: &Window) -> Div {
         .child(div().absolute().top_0().bottom_0().right_0().w(rem(FADE)).bg(fade(t.surface, 90.)))
 }
 
-fn entry_tile(t: Theme, entry: &Entry, room: f32, window: &Window) -> Div {
+fn entry_tile(t: Theme, index: usize, entry: &Entry, room: f32, window: &Window) -> Stateful<Div> {
     let name = entry.name.rsplit('/').next().unwrap_or_default().to_owned();
+    let clipped = measure(window, &name, NAME_SIZE) > room;
+    let full = (clipped || name != entry.name.as_ref()).then(|| entry.name.clone());
     let size: SharedString = match entry.size {
         Some(size) => human_size(size).into(),
         None => tr().folder.into(),
     };
     div()
+        .id(("entry", index))
+        .marked(format!("entry:{index}"))
+        .when_some(full, |d, full| d.tooltip(hint(t, full)))
         .w_full()
         .h(rem(TILE_HEIGHT))
         .px(rem(TILE_PADDING))
@@ -116,7 +121,7 @@ fn entry_tile(t: Theme, entry: &Entry, room: f32, window: &Window) -> Div {
                 .flex_col()
                 .items_center()
                 .gap(rem(space::SUBTITLE))
-                .child(entry_name(t, name, room, window))
+                .child(entry_name(t, name, room, clipped))
                 .child(
                     div().text_size(rem(text::CAPTION)).line_height(rem(line::CAPTION)).text_color(t.faint).child(size),
                 ),
@@ -170,8 +175,13 @@ fn entry_grid(t: Theme, preview: &Preview, entries: Arc<[Entry]>, width: f32) ->
         range
             .map(|row| {
                 let start = row * columns;
-                let tiles: Vec<_> =
-                    entries.iter().skip(start).take(columns).map(|entry| entry_tile(t, entry, room, window)).collect();
+                let tiles: Vec<_> = entries
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(columns)
+                    .map(|(index, entry)| entry_tile(t, index, entry, room, window))
+                    .collect();
                 let line = div().px(rem(GRID_PADDING)).pb(rem(TILE_GAP));
                 if fills {
                     line.children(grid(tiles, columns, TILE_GAP))
