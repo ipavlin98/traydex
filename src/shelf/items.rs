@@ -451,11 +451,36 @@ impl Shelf {
             None if delta > 0 => 0,
             None => last,
         };
-        let Some(key) = order.get(next) else {
+        self.hover_at(&order, next, cx);
+    }
+
+    pub(super) fn jump_hover(&mut self, key: &str, cx: &mut Context<Self>) {
+        let order = self.visible_ids();
+        let Some(last) = order.len().checked_sub(1) else {
+            return;
+        };
+        let (rows, scroll) = (self.rows.get(), self.scroll(Page::Shelf));
+        let (columns, pitch) = (rows.columns.max(1), rows.pitch.max(1.));
+        let fitting = (f32::from(scroll.bounds().size.height) / pitch) as usize;
+        let page = fitting.saturating_sub(1).max(1) * columns;
+        let top = (-f32::from(scroll.offset().y) / pitch) as usize * columns;
+        let current = self.hovered_item().and_then(|key| order.iter().position(|id| *id == key)).unwrap_or(top);
+        let next = match key {
+            "home" => 0,
+            "end" => last,
+            "pageup" => current.saturating_sub(page),
+            "pagedown" => (current + page).min(last),
+            _ => return,
+        };
+        self.hover_at(&order, next, cx);
+    }
+
+    fn hover_at(&mut self, order: &[ItemId], index: usize, cx: &mut Context<Self>) {
+        let Some(key) = order.get(index) else {
             return;
         };
         self.hover.step_to(Hovered::Item(key.clone()));
-        self.reveal_row(next / self.rows.get().columns.max(1));
+        self.reveal_row(index / self.rows.get().columns.max(1));
         cx.notify();
     }
 

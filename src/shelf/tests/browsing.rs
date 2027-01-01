@@ -130,3 +130,43 @@ fn folder_and_archive_previews_show_cut_names_and_inner_paths(cx: &mut TestAppCo
         assert!(hint_at(&mut h, told).is_some(), "{title}: {reason} has a tooltip");
     }
 }
+
+#[gpui::test]
+fn home_end_and_page_keys_move_the_highlight_and_the_list(cx: &mut TestAppContext) {
+    for layout in [Layout::List, Layout::Grid] {
+        let mut h = open_with(cx, true, move |sandbox, store, fake| {
+            store.settings_mut().layout = layout;
+            many_notes(80)(sandbox, store, fake);
+        });
+        narrow(&mut h);
+        if h.read(|shelf| shelf.layout()) != layout {
+            h.act(|shelf, _, cx| shelf.toggle_layout(cx));
+            h.refresh();
+        }
+        let ids = h.ids();
+        let place = |h: &mut Harness| {
+            let hovered = h.read(|shelf| shelf.hovered_item()).expect("a highlighted card");
+            ids.iter().position(|id| *id == hovered).expect("a card of the list")
+        };
+        h.keys("end");
+        h.refresh();
+        assert_eq!(place(&mut h), 79);
+        let max = h.read(|shelf| shelf.scroll(Page::Shelf).max_offset().y);
+        assert!(offset(&mut h) < px(-300.) && offset(&mut h) >= -max, "the list follows to the last card");
+        h.keys("pagedown");
+        assert_eq!(place(&mut h), 79, "nothing below the last card");
+        h.keys("home");
+        h.refresh();
+        assert_eq!((place(&mut h), offset(&mut h)), (0, px(0.)));
+        h.keys("pagedown");
+        h.refresh();
+        let paged = place(&mut h);
+        let shown = h.cx.debug_bounds("items").expect("list");
+        let card = h.center(&format!("item:{}", ids[paged]));
+        assert!(paged > 1 && shown.contains(&card), "a page down goes to card {paged}, still in view");
+        h.keys("pageup");
+        assert_eq!(place(&mut h), 0);
+        h.keys("/ pagedown");
+        assert_eq!(place(&mut h), paged, "the page keys work from the search box");
+    }
+}
