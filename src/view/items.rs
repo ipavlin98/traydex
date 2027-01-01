@@ -223,8 +223,12 @@ impl Shelf {
         let (text, tip) = match meta {
             Some(m) if !m.exists => {
                 let text: SharedString = tr().missing.into();
-                let clipped = measure(window, &text, text::CAPTION) > visible;
-                (text.clone(), clipped.then_some(text))
+                let tip = if item.only_in_storage() {
+                    (measure(window, &text, text::CAPTION) > visible).then(|| text.clone())
+                } else {
+                    Some(fill(tr().missing_original, item.path.display()).into())
+                };
+                (text, tip)
             }
             Some(m) => detail(m, visible, window),
             None => (SharedString::default(), None),

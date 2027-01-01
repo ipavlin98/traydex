@@ -4,3 +4,4 @@ patch
 - `Esc` in the list of found cards clears the search first and hides the window only when pressed again.
 - `Ctrl+C` without a selection copies the whole list even when some of its files are missing, and a green check in the
   title bar confirms it.
+- Point at *Original unavailable* on a card to see where the file was.

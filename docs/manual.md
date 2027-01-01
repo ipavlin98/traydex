@@ -298,7 +298,7 @@ when the first match is further down the text, the preview starts next to it. Wi
 two in longer ones. Tab counters show only what was found.
 
 Files and folders in Traydex are links to the originals. Under the name a card shows the type, the size of a file and
-the folder it's in. If an original is moved or deleted, the card shows *Original unavailable*. Text, pasted images and files from browsers and mail are saved in
+the folder it's in. If an original is moved or deleted, the card shows *Original unavailable*, and its tooltip tells where the original was. Text, pasted images and files from browsers and mail are saved in
 `%LOCALAPPDATA%\Traydex\content`, one folder or file per card; the cards of such files and folders say *Stored only in
 Traydex* instead of a folder. They're deleted together with their card or by *Clear current view*, after the change is
 written to `shelf.json`; originals from Explorer are never touched. With *Delete to the Recycle Bin* (on by default)

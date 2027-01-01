@@ -88,3 +88,18 @@ fn copying_the_whole_list_skips_missing_files_and_says_it_worked(cx: &mut TestAp
     h.keys("ctrl-c");
     assert_eq!(h.fake.calls().last(), Some(&Call::Copy(vec![gone])), "with nothing else left the error is shown");
 }
+
+#[gpui::test]
+fn a_missing_card_tells_where_its_file_was(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["gone.txt", "here.txt"].map(|name| sandbox.file(name, name)).into());
+        std::fs::remove_file(sandbox.join("gone.txt")).expect("remove");
+    });
+    h.cx.simulate_resize(size(px(1600.), px(540.)));
+    h.refresh();
+    let (gone, here) = (h.id_of("gone.txt"), h.id_of("here.txt"));
+    let at = h.center(&format!("item-detail:{here}"));
+    assert!(hint_at(&mut h, at).is_none(), "the folder of an existing file is already visible");
+    let at = h.center(&format!("item-detail:{gone}"));
+    assert!(hint_at(&mut h, at).is_some(), "the former path of a missing file is in the tooltip");
+}
