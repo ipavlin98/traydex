@@ -7,16 +7,12 @@ use crate::sandbox::{self, Sandbox};
 use crate::{Ctx, Layout, guard, helper, input, win};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::cell::RefCell;
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use steps::Step;
 use target::fits;
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
-use windows::Win32::System::Threading::CreateMutexW;
-use windows::core::w;
+use windows::Win32::Foundation::HWND;
 
 pub const USAGE: &str = "Agent UI check (via .\\build.ps1 -E2E probe [options] \"step\" \"step\" ...):
   Starts a separate test Traydex with a clean profile, runs the steps in order and closes it.
@@ -160,11 +156,13 @@ pub fn main(args: &[String], layout: Layout) -> i32 {
             return 2;
         }
     };
-    let _runner = unsafe { CreateMutexW(None, true, w!("Local\\Traydex.E2E.Runner")) };
-    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        eprintln!("Check not started: an E2E run or another check is in progress.");
-        return 2;
-    }
+    let _runner = match crate::acquire_runner_lock() {
+        Ok(lock) => lock,
+        Err(_) => {
+            eprintln!("Check not started: an E2E run or another check is in progress.");
+            return 2;
+        }
+    };
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     let source = exe_dir.join("traydex.exe");
     if !source.is_file() {
@@ -213,14 +211,10 @@ fn prepare(options: &Options, sandbox: &Sandbox, source: &Path) -> Result<()> {
 fn session(options: Options, sandbox: Sandbox, layout: Layout, out: PathBuf) -> i32 {
     if options.input {
         println!("Mouse and keyboard input will be blocked during the check. Stop: {}.", guard::STOP_CHORD);
-        for left in (1..=COUNTDOWN).rev() {
-            println!("Starting in {left} s...");
-            std::thread::sleep(Duration::from_secs(1));
-            if let Some(reason) = guard::tripped() {
-                println!("Cancelled before start: {reason}");
-                guard::stop();
-                return 2;
-            }
+        if let Some(reason) = crate::countdown(COUNTDOWN) {
+            println!("Cancelled before start: {reason}");
+            guard::stop();
+            return 2;
         }
         guard::arm(Duration::from_secs(options.timeout + LOCK_MARGIN));
         input::allow_pid(std::process::id());
@@ -231,18 +225,7 @@ fn session(options: Options, sandbox: Sandbox, layout: Layout, out: PathBuf) -> 
         }
         helper::status("Agent UI check");
     }
-    let ctx = Ctx {
-        sandbox,
-        layout,
-        reports: out.clone(),
-        baselines: out.clone(),
-        config: String::new(),
-        update: false,
-        powershell: None,
-        ffmpeg: None,
-        app: RefCell::new(None),
-        changes: RefCell::new(Vec::new()),
-    };
+    let ctx = Ctx::for_probe(sandbox, layout, out.clone());
     let mut probe = Probe {
         ctx: &ctx,
         input: options.input,
@@ -314,9 +297,8 @@ impl Probe<'_> {
                 items.push(app::path_item(&path));
             }
         }
-        app::seed(ctx, settings, items, crate::suites::none())?;
-        let args: &[&OsStr] = if self.input { &[] } else { &[OsStr::new("--inactive")] };
-        *ctx.app.borrow_mut() = Some(App::launch_with(ctx, args, self.frames.as_deref())?);
+        let args: &[&str] = if self.input { &[] } else { &["--inactive"] };
+        ctx.start_with(settings, items, crate::suites::none(), args, self.frames.as_deref())?;
         let app = self.app()?;
         let panel = app.panel().context("panel not found")?;
         app.wait_diag("the panel is shown and laid out for the window size", Duration::from_secs(10), |diag| {

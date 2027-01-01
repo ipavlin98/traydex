@@ -164,9 +164,7 @@ fn source(ctx: &Ctx) -> Result<Source> {
 }
 
 fn hidden(ctx: &Ctx) -> Result<()> {
-    ctx.reset()?;
-    ctx.start(app::settings(ctx), vec![], zip_tile(), &["--autostart"])?;
-    pause(500)
+    super::start_hidden(ctx, app::settings(ctx), zip_tile())
 }
 
 fn run(s: &mut Session) {
@@ -267,10 +265,11 @@ fn run(s: &mut Session) {
             copies.iter().all(|(from, to)| same_file(from, to)).then_some(())
         })
         .map_err(|_| {
-            let present: Vec<String> = fs::read_dir(&target)
-                .map(|e| e.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-                .unwrap_or_default();
-            mismatch("copies in the target folder", ["alpha.txt", "бета файл.txt", "gamma\\inner.txt"], present)
+            mismatch(
+                "copies in the target folder",
+                ["alpha.txt", "бета файл.txt", "gamma\\inner.txt"],
+                super::listing(&target),
+            )
         })?;
         for path in [&src.alpha, &src.beta, &src.gamma] {
             expect_eq(&format!("source still in place: {}", path.display()), true, path.exists())?;
@@ -367,25 +366,23 @@ fn run(s: &mut Session) {
             .into_iter()
             .max_by_key(|(_, tip, _)| reach(tip))
             .context("the primary monitor has no outer corner (every corner borders another monitor)")?;
-        let zone = CORNER_DRAG_ZONE * ctx.layout.dpi as i32 / 96;
+        let zone = ctx.layout.scaled(CORNER_DRAG_ZONE);
         anyhow::ensure!(
             reach(&tip) > zone,
             "the drag source is in the area near corner {corner}, the screen is too small"
         );
-        ctx.reset()?;
         let mut settings = app::settings(ctx);
         settings["automatic"] = json!(false);
         settings["corner"] = corner.into();
         settings["corner_drag"] = json!(true);
-        ctx.start(settings, vec![], zip_tile(), &["--autostart"])?;
-        pause(500)?;
+        super::start_hidden(ctx, settings, zip_tile())?;
         let text = "E2E: drag into the hot corner";
         helper::arm(Payload::Text(text.into()));
         start_drag(from)?;
         pause(600)?;
         let app = ctx.app()?;
         expect_eq("without auto-show the drag didn't show the panel by itself", false, app.shown())?;
-        let inward = 300 * ctx.layout.dpi as i32 / 96;
+        let inward = ctx.layout.scaled(300);
         let area = POINT { x: tip.x - dx * inward, y: tip.y - dy * inward };
         input::glide(area, 30, Duration::from_millis(15))?;
         wiggle_until(
@@ -400,11 +397,9 @@ fn run(s: &mut Session) {
     });
 
     s.run("right-click-hides", |ctx| {
-        ctx.reset()?;
         let mut settings = app::settings(ctx);
         settings["pinned"] = json!(true);
-        ctx.start(settings, vec![], zip_tile(), &["--autostart"])?;
-        pause(500)?;
+        super::start_hidden(ctx, settings, zip_tile())?;
         helper::arm(Payload::Text("E2E: cancel with the right button".into()));
         let from = win::center(ctx.layout.helper);
         start_drag(from)?;

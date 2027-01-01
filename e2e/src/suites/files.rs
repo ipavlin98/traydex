@@ -1,5 +1,5 @@
 use super::dnd::drag_into;
-use super::{Session, Spec, Suite, none, pattern, same_file, spec, write};
+use super::{Session, Spec, Suite, listing, none, pattern, same_file, spec, start_hidden, write};
 use crate::app::App;
 use crate::helper::{self, Payload};
 use crate::{Ctx, app, expect_eq, mismatch, pause, poll, skip, wait, win};
@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_ESCAPE, VK_SPACE};
 
 pub const SUITE: Suite = Suite { id: "files", title: "Files, preview and processes", specs, run };
 
@@ -31,9 +32,7 @@ fn specs() -> Vec<Spec> {
 }
 
 fn hidden(ctx: &Ctx, actions: serde_json::Value) -> Result<()> {
-    ctx.reset()?;
-    ctx.start(app::settings(ctx), vec![], actions, &["--autostart"])?;
-    pause(500)
+    start_hidden(ctx, app::settings(ctx), actions)
 }
 
 fn drop_files(ctx: &Ctx, files: &[PathBuf]) -> Result<()> {
@@ -63,12 +62,6 @@ fn recycle_bin(powershell: &Path, name: &str, verb: &str) -> Result<bool> {
     );
     let status = Command::new(powershell).args(["-NoProfile", "-Command", &script]).status()?;
     Ok(status.success())
-}
-
-fn listing(folder: &Path) -> Vec<String> {
-    fs::read_dir(folder)
-        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-        .unwrap_or_default()
 }
 
 fn run(s: &mut Session) {
@@ -112,7 +105,7 @@ fn run(s: &mut Session) {
         image::RgbaImage::from_fn(64, 48, |x, y| image::Rgba([(x * 4) as u8, (y * 5) as u8, 128, 255]))
             .save(&picture)?;
         let items = vec![app::path_item(&text), app::path_item(&picture)];
-        let ids: Vec<String> = items.iter().map(|i| i["id"].as_str().unwrap_or_default().to_string()).collect();
+        let ids: Vec<String> = items.iter().map(|i| app::item_id(i).to_owned()).collect();
         ctx.start(app::settings(ctx), items, none(), &[])?;
         for (id, path) in ids.iter().zip([&text, &picture]) {
             {
@@ -122,15 +115,12 @@ fn run(s: &mut Session) {
                 })?;
                 app.post_click(&format!("item:{id}"))?;
                 let panel = app.panel().context("panel not found")?;
-                win::post_key(panel, windows::Win32::UI::Input::KeyboardAndMouse::VK_SPACE);
+                win::post_key(panel, VK_SPACE);
                 app.wait_diag(&format!("preview of {} loaded", path.display()), Duration::from_secs(8), |d| {
                     d.page == "preview" && d.preview_loaded
                 })?;
                 pause(500)?;
-                win::post_key(
-                    app.panel().context("panel not found")?,
-                    windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE,
-                );
+                win::post_key(app.panel().context("panel not found")?, VK_ESCAPE);
                 app.wait_diag("preview closed", Duration::from_secs(5), |d| d.page == "shelf")?;
             }
             let deleted = poll(Duration::from_secs(3), || fs::remove_file(path).ok())?;
@@ -275,7 +265,7 @@ fn run(s: &mut Session) {
             .save(&picture)?;
         let mut item = app::path_item(&picture);
         item["managed"] = json!(true);
-        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let id = app::item_id(&item).to_owned();
         ctx.start(app::settings(ctx), vec![item], none(), &["--autostart"])?;
         let restored = (|| -> Result<()> {
             App::run_once(ctx, &[])?;
@@ -284,18 +274,12 @@ fn run(s: &mut Session) {
             app.wait_diag("item drawn", Duration::from_secs(5), |d| d.page == "shelf" && d.has(&format!("item:{id}")))?;
             app.post_click(&format!("item:{id}"))?;
             pause(300)?;
-            win::post_key(
-                app.panel().context("panel not found")?,
-                windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE,
-            );
+            win::post_key(app.panel().context("panel not found")?, VK_DELETE);
             wait("the file left the storage", Duration::from_secs(10), || (!picture.exists()).then_some(()))?;
             app.wait_diag("the card is gone without a question", Duration::from_secs(5), |d| {
                 !d.has(&format!("item:{id}")) && !d.has("confirm-question")
             })?;
-            win::post_key(
-                app.panel().context("panel not found")?,
-                windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE,
-            );
+            win::post_key(app.panel().context("panel not found")?, VK_ESCAPE);
             app.wait_shown(false, "the panel hid", Duration::from_secs(5))?;
             if !recycle_bin(&powershell, &name, "undelete")? {
                 return Err(mismatch("the picture in the Recycle Bin", &name, "not found"));

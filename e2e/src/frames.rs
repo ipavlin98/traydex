@@ -91,14 +91,7 @@ fn percentile(values: &[f64], share: f64) -> f64 {
 
 fn millis(value: &str) -> Option<f64> {
     let value = value.trim();
-    if let Some(ms) = value.strip_suffix("ms") {
-        return ms.parse().ok();
-    }
-    if let Some(us) = value.strip_suffix("µs") {
-        return us.parse::<f64>().ok().map(|us| us / 1000.);
-    }
-    if let Some(ns) = value.strip_suffix("ns") {
-        return ns.parse::<f64>().ok().map(|ns| ns / 1_000_000.);
-    }
-    value.strip_suffix('s').and_then(|s| s.parse::<f64>().ok()).map(|s| s * 1000.)
+    [("ms", 1.), ("µs", 1e-3), ("ns", 1e-6), ("s", 1e3)]
+        .into_iter()
+        .find_map(|(unit, scale)| value.strip_suffix(unit)?.parse::<f64>().ok().map(|n| n * scale))
 }

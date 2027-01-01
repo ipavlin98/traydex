@@ -4,15 +4,16 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Passed,
     Failed,
+    #[default]
     NotExecuted,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Default)]
 pub struct Entry {
     pub suite: String,
     pub id: String,
@@ -23,6 +24,12 @@ pub struct Entry {
     pub actual: Option<String>,
     pub seconds: f64,
     pub artifacts: Vec<String>,
+}
+
+impl Entry {
+    pub fn new(suite: impl Into<String>, id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self { suite: suite.into(), id: id.into(), title: title.into(), ..Self::default() }
+    }
 }
 
 #[derive(Serialize, Default)]

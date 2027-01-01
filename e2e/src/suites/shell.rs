@@ -1,6 +1,6 @@
 use super::{Session, Spec, Suite, none, spec, write};
 use crate::sandbox::Sandbox;
-use crate::{Ctx, app, expect_eq, poll, wait, win};
+use crate::{Ctx, app, expect_eq, wait, win};
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::PathBuf;
@@ -42,13 +42,12 @@ fn run(s: &mut Session) {
         settings["autostart"] = true.into();
         ctx.start(settings, vec![], none(), &["--autostart"])?;
         let expected = quoted(ctx, "--autostart");
-        let actual = poll(Duration::from_secs(5), || Sandbox::autostart_value().filter(|value| *value == expected))?;
-        expect_eq(
+        crate::wait_eq(
             "value HKCU\\...\\Run \"Traydex Test\"",
-            Some(expected.clone()),
-            actual.or_else(Sandbox::autostart_value),
-        )?;
-        Ok(())
+            Duration::from_secs(5),
+            Some(expected),
+            Sandbox::autostart_value,
+        )
     });
 
     s.run("context-menu", |ctx| {
@@ -63,12 +62,11 @@ fn run(s: &mut Session) {
         ctx.start(settings, vec![], none(), &["--autostart"])?;
         let expected = quoted(ctx, "--send \"%1\"");
         for index in 0..2 {
-            let actual =
-                poll(Duration::from_secs(5), || Sandbox::menu_command(index).filter(|value| *value == expected))?;
-            expect_eq(
+            crate::wait_eq(
                 &format!("menu item command #{index}"),
+                Duration::from_secs(5),
                 Some(expected.clone()),
-                actual.or_else(|| Sandbox::menu_command(index)),
+                || Sandbox::menu_command(index),
             )?;
         }
         for path in [&file, &sub] {
@@ -90,12 +88,16 @@ fn run(s: &mut Session) {
         let folder = ctx.sandbox.folder("clipboard")?;
         let file = write(&folder.join("буфер обмена.txt"), b"clipboard file")?;
         let item = app::path_item(&file);
-        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let id = app::item_id(&item).to_owned();
         ctx.start(app::settings(ctx), vec![item], none(), &[])?;
         win::clear_clipboard();
         copy_item(ctx, &id)?;
-        let copied = poll(Duration::from_secs(4), || win::clipboard_files().filter(|files| *files == [file.clone()]))?;
-        expect_eq("files on the clipboard (CF_HDROP)", Some(vec![file.clone()]), copied.or_else(win::clipboard_files))?;
+        crate::wait_eq(
+            "files on the clipboard (CF_HDROP)",
+            Duration::from_secs(4),
+            Some(vec![file.clone()]),
+            win::clipboard_files,
+        )?;
         ctx.quit()?;
         expect_eq("files on the clipboard after Traydex quits", Some(vec![file]), win::clipboard_files())?;
         Ok(())
@@ -105,15 +107,15 @@ fn run(s: &mut Session) {
         ctx.reset()?;
         let text = "Заметка для буфера — E2E ✓";
         let item = app::note_item(ctx, text)?;
-        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let id = app::item_id(&item).to_owned();
         ctx.start(app::settings(ctx), vec![item], none(), &[])?;
         win::clear_clipboard();
         copy_item(ctx, &id)?;
-        let copied = poll(Duration::from_secs(4), || win::clipboard_text().filter(|copied| copied == text))?;
-        expect_eq(
+        crate::wait_eq(
             "text on the clipboard (CF_UNICODETEXT)",
+            Duration::from_secs(4),
             Some(text.to_string()),
-            copied.or_else(win::clipboard_text),
+            win::clipboard_text,
         )?;
         ctx.quit()?;
         expect_eq("text on the clipboard after Traydex quits", Some(text.to_string()), win::clipboard_text())?;

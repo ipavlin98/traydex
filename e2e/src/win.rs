@@ -151,7 +151,9 @@ pub fn post_key(hwnd: HWND, key: VIRTUAL_KEY) {
     sleep(Duration::from_millis(60));
 }
 
-fn capture_dib(width: i32, height: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Option<image::RgbaImage> {
+pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
+    let area = rect(hwnd);
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
     if width <= 0 || height <= 0 {
         return None;
     }
@@ -174,7 +176,7 @@ fn capture_dib(width: i32, height: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> 
         let result =
             CreateDIBSection(Some(memory), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bitmap| {
                 let previous = SelectObject(memory, bitmap.into());
-                let ok = draw(memory, screen);
+                let ok = PrintWindow(hwnd, memory, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
                 let _ = GdiFlush();
                 let image = ok.then(|| {
                     let raw = std::slice::from_raw_parts(bits as *const u8, (width * height * 4) as usize);
@@ -192,13 +194,6 @@ fn capture_dib(width: i32, height: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> 
         ReleaseDC(None, screen);
         result
     }
-}
-
-pub fn capture(hwnd: HWND) -> Option<image::RgbaImage> {
-    let area = rect(hwnd);
-    capture_dib(area.right - area.left, area.bottom - area.top, |memory, _| unsafe {
-        PrintWindow(hwnd, memory, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool()
-    })
 }
 
 pub fn center(rect: RECT) -> POINT {
@@ -270,11 +265,7 @@ pub fn clipboard_text() -> Option<String> {
             if pointer.is_null() {
                 return None;
             }
-            let mut length = 0;
-            while *pointer.add(length) != 0 {
-                length += 1;
-            }
-            let text = String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length));
+            let text = String::from_utf16_lossy(PCWSTR(pointer).as_wide());
             let _ = GlobalUnlock(global);
             Some(text)
         })
@@ -297,32 +288,45 @@ pub fn drop_files(drop: HDROP) -> Vec<PathBuf> {
         .collect()
 }
 
-pub fn set_clipboard_text(text: &str) -> bool {
-    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    with_clipboard(|| unsafe {
-        EmptyClipboard().ok()?;
-        let global = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).ok()?;
-        let pointer = GlobalLock(global) as *mut u16;
+pub fn global(bytes: &[u8]) -> Option<HGLOBAL> {
+    unsafe {
+        let handle = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).ok()?;
+        let pointer = GlobalLock(handle) as *mut u8;
         if pointer.is_null() {
             return None;
         }
-        std::ptr::copy_nonoverlapping(wide.as_ptr(), pointer, wide.len());
-        let _ = GlobalUnlock(global);
-        SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(global.0))).ok().map(|_| true)
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer, bytes.len());
+        let _ = GlobalUnlock(handle);
+        Some(handle)
+    }
+}
+
+pub fn set_clipboard_text(text: &str) -> bool {
+    let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    with_clipboard(|| unsafe {
+        EmptyClipboard().ok()?;
+        let handle = global(&bytes)?;
+        SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(handle.0))).ok().map(|_| true)
     })
     .unwrap_or(false)
 }
 
-fn image_path(pid: u32) -> Option<PathBuf> {
+fn with_process<T>(pid: u32, access: PROCESS_ACCESS_RIGHTS, f: impl FnOnce(HANDLE) -> Option<T>) -> Option<T> {
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let handle = OpenProcess(access, false, pid).ok()?;
+        let result = f(handle);
+        let _ = CloseHandle(handle);
+        result
+    }
+}
+
+fn image_path(pid: u32) -> Option<PathBuf> {
+    with_process(pid, PROCESS_QUERY_LIMITED_INFORMATION, |handle| unsafe {
         let mut buffer = [0u16; 1024];
         let mut length = buffer.len() as u32;
-        let queried = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length);
-        let _ = CloseHandle(handle);
-        queried.ok()?;
+        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length).ok()?;
         Some(PathBuf::from(OsString::from_wide(&buffer[..length as usize])))
-    }
+    })
 }
 
 fn process_ids() -> Vec<u32> {
@@ -351,41 +355,30 @@ pub fn processes_under(folder: &Path) -> Vec<u32> {
 }
 
 pub fn alive(pid: u32) -> bool {
-    unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) else {
-            return false;
-        };
-        let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
-        let _ = CloseHandle(handle);
-        running
-    }
+    with_process(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, |handle| {
+        Some(unsafe { WaitForSingleObject(handle, 0) } == WAIT_TIMEOUT)
+    })
+    .unwrap_or(false)
 }
 
 pub fn cpu_time(pid: u32) -> Option<Duration> {
-    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let read = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
-        let _ = CloseHandle(handle);
-        read.ok()?;
-    }
-    let ticks = |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
-    Some(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+    with_process(pid, PROCESS_QUERY_LIMITED_INFORMATION, |handle| {
+        let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+        unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
+        let ticks = |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+        Some(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+    })
 }
 
 pub fn terminate(pid: u32) {
-    unsafe {
-        if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-            let _ = TerminateProcess(handle, 1);
-            let _ = CloseHandle(handle);
-        }
-    }
+    with_process(pid, PROCESS_TERMINATE, |handle| {
+        let _ = unsafe { TerminateProcess(handle, 1) };
+        Some(())
+    });
 }
 
 pub fn mutex_exists(name: &str) -> bool {
-    match unsafe {
-        windows::Win32::System::Threading::OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name))
-    } {
+    match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) } {
         Ok(handle) => {
             let _ = unsafe { CloseHandle(handle) };
             true

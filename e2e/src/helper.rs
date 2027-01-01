@@ -8,7 +8,6 @@ use windows::Win32::{
     System::{
         Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL},
         LibraryLoader::GetModuleHandleW,
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
         Ole::{CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, IDropSource, OleInitialize},
     },
     UI::{
@@ -96,16 +95,7 @@ pub fn effect() -> Option<u32> {
 }
 
 fn global(bytes: &[u8]) -> Option<HGLOBAL> {
-    unsafe {
-        let handle = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).ok()?;
-        let pointer = GlobalLock(handle) as *mut u8;
-        if pointer.is_null() {
-            return None;
-        }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer, bytes.len());
-        let _ = GlobalUnlock(handle);
-        Some(handle)
-    }
+    crate::win::global(bytes)
 }
 
 fn wide_bytes(units: impl Iterator<Item = u16>) -> Vec<u8> {
