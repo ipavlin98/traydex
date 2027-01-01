@@ -2,6 +2,22 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.2-alpha] — 2027-01-01
+
+### New
+
+- On/off switches slide smoothly, and the mark behind the chosen color circle glides to the new choice. Both follow the
+  Windows *Animation effects* setting.
+- Color circles in Settings no longer have outlines; only an unchosen circle that exactly matches the window background
+  gets a thin one.
+- Options in drop-down lists are spaced evenly.
+
+### Fixes
+
+- The line under the shelf tabs moves without jerks at the end.
+- The knob of a switch is centered at every display scale.
+- Tiles no longer flicker when you start dragging a card from the shelf: unsuitable ones are marked right away.
+
 ## [1.5.1-alpha] — 2027-01-01
 
 - The hot corner buttons in Settings have even gaps around them, and sliders line up with the controls above and below
@@ -362,6 +378,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.5.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.2-alpha
 [1.5.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.1-alpha
 [1.5.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.0-alpha
 [1.4.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.4.2-alpha
