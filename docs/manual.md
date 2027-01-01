@@ -340,7 +340,9 @@ whenever Windows animation effects are on, independently of the *Window animatio
 already stands at the tab that opens first. The knob of a switch slides and the mark behind the chosen color circle
 glides to the new choice in the same way. These marks are drawn between device pixels, and a late frame slows them
 down instead of making them jump. The check mark and the error icon in the title bar draw themselves when they
-appear, and the arrow of an open drop-down list turns up. With animation effects off, all of them change at once.
+appear, and the arrow of an open drop-down list turns up. The progress and stop buttons appear there only when a job
+lasts longer than 0.2 s and then stay for at least 0.4 s, so they never flash. They fade out first, and only then the
+result icon draws itself in their place. With animation effects off, all of them change at once.
 
 ### Color themes
 

@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 
 const DRAW: Duration = Duration::from_millis(320);
 const TURN: Duration = Duration::from_millis(160);
+const APPEAR_DELAY: Duration = Duration::from_millis(200);
+const APPEAR: Duration = Duration::from_millis(180);
+const SHOWN_AT_LEAST: Duration = Duration::from_millis(400);
+const VANISH: Duration = Duration::from_millis(160);
 const HALF_TURN: f32 = 0.5;
 const REST: f32 = 0.02;
 const LONGEST_FRAME: Duration = Duration::from_millis(24);
@@ -157,6 +161,45 @@ pub(super) fn tinted(
     })
 }
 
+pub(super) struct Veil {
+    shown: bool,
+    from: f32,
+    since: Instant,
+    delay: Duration,
+}
+
+impl Veil {
+    pub(super) fn hidden(now: Instant) -> Self {
+        Self { shown: false, from: 0., since: now, delay: Duration::ZERO }
+    }
+
+    pub(super) fn follow(&mut self, shown: bool, animated: bool, now: Instant) -> (f32, bool) {
+        let shown = shown || self.holding(now);
+        if shown != self.shown {
+            let (level, _) = self.level(animated, now);
+            let delay = if shown && level == 0. { APPEAR_DELAY } else { Duration::ZERO };
+            *self = Self { shown, from: level, since: now, delay };
+        }
+        self.level(animated, now)
+    }
+
+    fn holding(&self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.since);
+        self.shown && elapsed > self.delay && elapsed < self.delay + SHOWN_AT_LEAST
+    }
+
+    fn level(&self, animated: bool, now: Instant) -> (f32, bool) {
+        let (target, full) = if self.shown { (1., APPEAR) } else { (0., VANISH) };
+        let elapsed = now.saturating_duration_since(self.since);
+        if elapsed < self.delay {
+            return (self.from, true);
+        }
+        let progress = if animated { (elapsed - self.delay).div_duration_f32(full).min(1.) } else { 1. };
+        let level = self.from + (target - self.from) * ease_in_out(progress);
+        (level, level != target || self.holding(now))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Spot {
     bounds: Bounds<Pixels>,
@@ -239,3 +282,6 @@ pub(super) fn chevron(id: &'static str, open: bool, color: Rgba, size: f32, anim
     }
     glyph.with_animation(id, Animation::new(TURN).with_easing(ease_out_quint()), turned).into_any_element()
 }
+
+#[cfg(test)]
+mod tests;
