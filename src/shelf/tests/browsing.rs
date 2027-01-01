@@ -202,3 +202,26 @@ fn the_remove_button_mentions_undo_only_when_it_works(cx: &mut TestAppContext) {
     assert_eq!(height(&mut h, &linked), both);
     assert!(height(&mut h, &kept) < both, "a file deleted for good can't be brought back");
 }
+
+#[gpui::test]
+fn the_last_card_is_reached_with_the_list_scrolled_to_its_very_end(cx: &mut TestAppContext) {
+    for layout in [Layout::List, Layout::Grid] {
+        let mut h = open_with(cx, true, many_notes(40));
+        narrow(&mut h);
+        if h.read(|shelf| shelf.layout()) != layout {
+            h.act(|shelf, _, cx| shelf.toggle_layout(cx));
+            h.refresh();
+        }
+        for (keys, times) in [("end", 1), ("pagedown", 40), ("down", 40)] {
+            h.keys("home");
+            h.refresh();
+            for _ in 0..times {
+                h.keys(keys);
+                h.refresh();
+            }
+            let end = -h.read(|shelf| shelf.scroll(Page::Shelf).max_offset().y);
+            assert!(end < px(0.), "the list is long enough to scroll");
+            assert_eq!(offset(&mut h), end, "{keys}: nothing is left below the last card to fade it");
+        }
+    }
+}

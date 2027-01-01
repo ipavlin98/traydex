@@ -67,7 +67,9 @@ impl Shelf {
         let scroll = self.scroll(Page::Shelf);
         let view = f32::from(scroll.bounds().size.height);
         let top = if row == 0 { 0. } else { rows.top + row as f32 * rows.pitch };
-        let bottom = rows.top + row as f32 * rows.pitch + rows.pitch - rows.gap;
+        let max = f32::from(scroll.max_offset().y).max(0.);
+        let last = (row + 1) * rows.columns >= self.visible_items().len();
+        let bottom = if last { max + view } else { rows.top + row as f32 * rows.pitch + rows.pitch - rows.gap };
         let scrolled = -f32::from(scroll.offset().y);
         let target = if top < scrolled {
             top
@@ -76,8 +78,7 @@ impl Shelf {
         } else {
             return;
         };
-        let target = target.clamp(0., f32::from(scroll.max_offset().y).max(0.));
-        scroll.set_offset(point(px(0.), px(-target)));
+        scroll.set_offset(point(px(0.), px(-target.clamp(0., max))));
     }
 
     pub(super) fn selected_items(&self) -> Vec<Item> {
