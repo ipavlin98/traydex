@@ -155,31 +155,25 @@ fn blurred_window_fades_as_a_whole(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cancelled_drag_keeps_drop_targets_while_the_window_fades_out(cx: &mut TestAppContext) {
+fn cancelled_drag_keeps_drop_targets_while_fading_out_and_resumes_on_reveal(cx: &mut TestAppContext) {
     let mut h = open_with(cx, false, animated);
-    h.fake.state().buttons = true;
-    h.send(Event::DragStart);
-    h.elapse(Duration::from_millis(300));
-    assert!(h.read(|shelf| shelf.dropping()));
-    h.send(Event::HideDuringDrag);
-    h.fake.state().buttons = false;
-    h.send(Event::DragEnd);
+    let cancel_drag = |h: &mut Harness| {
+        h.fake.state().buttons = true;
+        h.send(Event::DragStart);
+        h.elapse(Duration::from_millis(300));
+        assert!(h.read(|shelf| shelf.dropping()));
+        h.send(Event::HideDuringDrag);
+        h.fake.state().buttons = false;
+        h.send(Event::DragEnd);
+    };
+    cancel_drag(&mut h);
     assert!(h.fake.state().visible);
     assert!(h.read(|shelf| shelf.dropping()));
     h.elapse(Duration::from_millis(300));
     assert!(!h.fake.state().visible);
     assert!(h.read(|shelf| !shelf.dropping()));
-}
 
-#[gpui::test]
-fn reveal_during_fade_out_shows_the_current_state(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, false, animated);
-    h.fake.state().buttons = true;
-    h.send(Event::DragStart);
-    h.elapse(Duration::from_millis(300));
-    h.send(Event::HideDuringDrag);
-    h.fake.state().buttons = false;
-    h.send(Event::DragEnd);
+    cancel_drag(&mut h);
     h.elapse(Duration::from_millis(50));
     h.send(Event::Reveal);
     h.elapse(Duration::from_secs(1));

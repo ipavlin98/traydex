@@ -93,28 +93,23 @@ fn drop_on_empty_zone_goes_to_shelf_and_gaps_are_rejected(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn failed_action_alerts_and_notifies_when_hidden(cx: &mut TestAppContext) {
+fn hidden_action_results_notify_on_success_and_failure(cx: &mut TestAppContext) {
     let mut h = open(cx, false);
-    let missing = h.sandbox.join("missing.txt");
     let zip = h.tile(0);
+    let file = h.sandbox.file("a.txt", "a");
+    h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![file]), cx));
+    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_))));
+    assert!(h.alert().is_none());
+    assert_eq!(h.titles(), ["a.zip"]);
+    h.fake.take_calls();
+    let missing = h.sandbox.join("missing.txt");
     h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![missing]), cx));
     let alert = h.alert().expect("alert");
     assert!(alert.starts_with(&format!("{}: ", Action::new(actions::Kind::Zip).title())));
     assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Notify(text) if *text == alert)));
     h.act(|shelf, _, cx| shelf.remove_action(zip, cx));
     h.act(|shelf, _, cx| shelf.perform(zip, Payload::Text("fallback".into()), cx));
-    assert_eq!(h.titles(), ["fallback"]);
-}
-
-#[gpui::test]
-fn successful_action_notifies_only_when_hidden(cx: &mut TestAppContext) {
-    let mut h = open(cx, false);
-    let file = h.sandbox.file("a.txt", "a");
-    let zip = h.tile(0);
-    h.act(|shelf, _, cx| shelf.perform(zip, Payload::Paths(vec![file]), cx));
-    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Notify(_))));
-    assert!(h.alert().is_none());
-    assert_eq!(h.titles(), ["a.zip"]);
+    assert_eq!(h.titles(), ["fallback", "a.zip"]);
 }
 
 #[gpui::test]
@@ -276,13 +271,16 @@ fn disabled_servers_restore_individually_and_forgetting_requires_confirmation(cx
     assert_eq!(loaded.actions().filter(|tile| matches!(tile.action.kind, actions::Kind::Upload(_))).count(), 1);
 }
 
+fn open_actions(h: &mut Harness) {
+    h.toggle_page(Page::Actions);
+    h.resize(540., 1100.);
+}
+
 #[gpui::test]
 fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     add_tile(&mut h, actions::Kind::Pdf);
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(1100.)));
-    h.settle();
+    open_actions(&mut h);
     let before = h.order();
     let last = before.len() - 1;
     let down = h.center("move-down:0");
@@ -291,7 +289,7 @@ fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
     let mut expected = before.clone();
     expected.swap(0, 1);
     assert_eq!(h.order(), expected);
-    assert!(h.read(|shelf| shelf.page() == Page::Actions), "an arrow does not open the editor");
+    assert_eq!(h.page(), Page::Actions, "an arrow does not open the editor");
     let up = h.center(&format!("move-up:{last}"));
     h.cx.simulate_click(up, Modifiers::default());
     h.settle();
@@ -300,11 +298,11 @@ fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
     let top = h.center("move-up:0");
     h.cx.simulate_click(top, Modifiers::default());
     h.settle();
-    assert!(h.read(|shelf| shelf.page() == Page::Actions), "a disabled arrow does not open the editor");
+    assert_eq!(h.page(), Page::Actions, "a disabled arrow does not open the editor");
     let bottom = h.center(&format!("move-down:{last}"));
     h.cx.simulate_click(bottom, Modifiers::default());
     h.settle();
-    assert!(h.read(|shelf| shelf.page() == Page::Actions), "a disabled arrow does not open the editor");
+    assert_eq!(h.page(), Page::Actions, "a disabled arrow does not open the editor");
     assert_eq!(h.order(), expected, "the first tile can't go up, the last can't go down");
     let saved: Vec<String> = saved_tiles(&h).iter().map(Action::title).collect();
     let shown: Vec<String> = h.read(|shelf| shelf.tiles.actions().map(|tile| tile.action.title()).collect());
@@ -312,48 +310,52 @@ fn arrows_move_a_tile_one_place_and_stop_at_the_ends(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn dragging_a_row_puts_the_tile_in_the_place_of_the_target(cx: &mut TestAppContext) {
+fn tile_row_drag_reorders_and_cancels_on_noop_or_hide(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     add_tile(&mut h, actions::Kind::Pdf);
     add_tile(&mut h, actions::Kind::Qr);
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(1100.)));
-    h.settle();
+    open_actions(&mut h);
     let before = h.order();
     assert_eq!(before.len(), 6, "five tiles and the cancel tile");
     let (from, to) = (h.center("action-row:0"), h.center("action-row:2"));
     h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     h.cx.simulate_mouse_move(point(from.x, from.y + px(10.)), Some(MouseButton::Left), Modifiers::default());
     h.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
-    assert!(h.cx.debug_bounds("tile-ghost").is_some(), "the dragged tile follows the cursor");
+    assert!(h.bounds("tile-ghost").is_some(), "the dragged tile follows the cursor");
     h.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
     h.settle();
     assert_eq!(h.order(), [before[1], before[2], before[0], before[3], before[4], before[5]]);
-    assert!(h.read(|shelf| shelf.page() == Page::Actions), "a drag does not open the editor");
+    assert_eq!(h.page(), Page::Actions, "a drag does not open the editor");
     let saved: Vec<String> = saved_tiles(&h).iter().map(Action::title).collect();
     let shown: Vec<String> = h.read(|shelf| shelf.tiles.actions().map(|tile| tile.action.title()).collect());
     assert_eq!(saved, shown);
     let (back, top) = (h.center("action-row:4"), h.center("action-row:0"));
     h.drag_mouse(back, top);
-    assert_eq!(h.order(), [before[4], before[1], before[2], before[0], before[3], before[5]]);
-}
+    let current = [before[4], before[1], before[2], before[0], before[3], before[5]];
+    assert_eq!(h.order(), current);
 
-#[gpui::test]
-fn hiding_the_window_ends_a_tile_drag(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(1100.)));
-    h.settle();
-    let before = h.order();
+    let from = h.center("action-row:1");
+    h.drag_mouse(from, point(from.x + px(30.), from.y));
+    assert_eq!(h.order(), current);
+    assert_eq!(h.page(), Page::Actions, "a drag does not open the editor");
+    let chip = h.center("chip:add-zip");
+    h.drag_mouse(from, chip);
+    assert_eq!(h.order(), current);
+    assert_eq!(
+        h.read(|shelf| shelf.tiles.iter().count()),
+        current.len(),
+        "dropping on a chip neither adds nor removes"
+    );
+
     let (from, to) = (h.center("action-row:0"), h.center("action-row:2"));
     h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     h.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
-    assert!(h.cx.debug_bounds("tile-ghost").is_some());
+    assert!(h.bounds("tile-ghost").is_some());
     h.act(|shelf, _, cx| shelf.hide("test", cx));
     h.elapse(Duration::from_secs(1));
     h.refresh();
-    assert!(h.cx.debug_bounds("tile-ghost").is_none(), "nothing follows the cursor when the window opens again");
-    assert_eq!(h.order(), before);
+    assert!(h.bounds("tile-ghost").is_none(), "nothing follows the cursor when the window opens again");
+    assert_eq!(h.order(), current);
 }
 
 #[gpui::test]
@@ -362,9 +364,7 @@ fn only_a_cut_off_tile_description_has_a_tooltip(cx: &mut TestAppContext) {
     let folder =
         PathBuf::from(r"C:\Очень длинное имя папки\которое не помещается\в одну строку списка плиток\Загрузки");
     add_tile(&mut h, actions::Kind::Move { folder });
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(1100.)));
-    h.settle();
+    open_actions(&mut h);
     let long = h.read(|shelf| {
         shelf.tiles.iter().position(|tile| matches!(tile.action.kind, actions::Kind::Move { .. })).expect("the tile")
     });
@@ -373,28 +373,8 @@ fn only_a_cut_off_tile_description_has_a_tooltip(cx: &mut TestAppContext) {
     });
     for (index, clipped) in [(long, true), (zip, false)] {
         let at = h.center(&format!("action-detail:{index}"));
-        h.cx.simulate_mouse_move(at, None, Modifiers::default());
-        h.elapse(Duration::from_millis(600));
-        h.refresh();
-        assert_eq!(h.cx.debug_bounds("hint").is_some(), clipped, "row {index}");
+        assert_eq!(h.hover_hint(at).is_some(), clipped, "row {index}");
     }
-}
-
-#[gpui::test]
-fn dropping_a_row_on_itself_or_outside_the_list_keeps_the_order(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Actions, cx));
-    h.cx.simulate_resize(size(px(540.), px(1100.)));
-    h.settle();
-    let before = h.order();
-    let from = h.center("action-row:1");
-    h.drag_mouse(from, point(from.x + px(30.), from.y));
-    assert_eq!(h.order(), before);
-    assert!(h.read(|shelf| shelf.page() == Page::Actions), "a drag does not open the editor");
-    let chip = h.center("chip:add-zip");
-    h.drag_mouse(from, chip);
-    assert_eq!(h.order(), before);
-    assert_eq!(h.read(|shelf| shelf.tiles.iter().count()), before.len(), "dropping on a chip neither adds nor removes");
 }
 
 #[gpui::test]

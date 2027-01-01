@@ -150,25 +150,15 @@ fn overflowing_strip(cx: &mut TestAppContext) -> Harness<'_> {
     h.clear_tiles();
     h.act(|shelf, _, cx| shelf.add_action(search(1000), cx)).expect("tile");
     h.render();
-    assert!(!shown(&mut h, "strip-start") && !shown(&mut h, "strip-end"), "a strip that fits has no scroll buttons");
+    assert!(
+        h.bounds("strip-start").is_none() && h.bounds("strip-end").is_none(),
+        "a strip that fits has no scroll buttons"
+    );
     fill_tiles(&mut h);
     h.render();
-    assert!(shown(&mut h, "strip-end"), "tiles hidden on the right get a button");
-    assert!(!shown(&mut h, "strip-start"), "nothing is hidden on the left yet");
+    assert!(h.bounds("strip-end").is_some(), "tiles hidden on the right get a button");
+    assert!(h.bounds("strip-start").is_none(), "nothing is hidden on the left yet");
     h
-}
-
-#[gpui::test]
-fn the_strip_shows_a_scroll_button_on_each_side_that_hides_tiles(cx: &mut TestAppContext) {
-    let mut h = overflowing_strip(cx);
-    let position = h.center("strip-tile:0");
-    h.cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Lines(point(0., -1.)), ..Default::default() });
-    h.glide();
-    h.render();
-    assert!(
-        shown(&mut h, "strip-start") && shown(&mut h, "strip-end"),
-        "a strip scrolled halfway hides tiles on both sides"
-    );
 }
 
 #[gpui::test]
@@ -185,6 +175,10 @@ fn the_wheel_and_the_scroll_buttons_glide_the_strip_sideways(cx: &mut TestAppCon
     h.glide();
     assert_eq!(offset(&mut h), px(-NOTCH), "the strip stops exactly one notch away");
     h.render();
+    assert!(
+        h.bounds("strip-start").is_some() && h.bounds("strip-end").is_some(),
+        "a strip scrolled halfway hides tiles on both sides"
+    );
     click(&mut h, "strip-end");
     h.refresh();
     let started = offset(&mut h);

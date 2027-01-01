@@ -1,7 +1,7 @@
 use super::*;
 
 #[gpui::test]
-fn hiding_the_window_clears_notices(cx: &mut TestAppContext) {
+fn notices_clear_on_hide_and_page_change(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.act(|shelf, _, cx| {
         shelf.show_toast("SHA-256 скопирован".into(), cx);
@@ -9,13 +9,7 @@ fn hiding_the_window_clears_notices(cx: &mut TestAppContext) {
         shelf.fail("boom", cx);
         shelf.hide("test", cx);
     });
-    assert_eq!((h.toast(), h.alert()), (None, None));
-    assert!(h.read_cx(|shelf, cx| shelf.notices.read(cx).copied().is_none()));
-}
-
-#[gpui::test]
-fn notices_stay_with_the_page_they_were_shown_on(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
+    assert_eq!((h.toast(), h.alert(), h.copied()), (None, None, None));
     h.act(|shelf, _, cx| {
         shelf.toggle_page(Page::Settings, cx);
         shelf.show_toast("SHA-256 скопирован".into(), cx);
@@ -166,19 +160,24 @@ fn hashing_failure_leaves_the_placeholder_page(cx: &mut TestAppContext) {
     assert!(h.alert().is_some());
 }
 
-#[gpui::test]
-fn hash_page_opens_before_virustotal_answers(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    let index =
-        add_tile(&mut h, actions::Kind::Hash { algorithm: actions::Algorithm::Sha256, virustotal: "key".into() });
+fn start_vt_check(h: &mut Harness, response: Option<&str>) {
+    let index = add_tile(h, actions::Kind::Hash { algorithm: actions::Algorithm::Sha256, virustotal: "key".into() });
     let file = h.sandbox.file("a.txt", "abc");
-    let stats = r#"{"data":{"attributes":{"last_analysis_stats":{"malicious":0,"undetected":60}}}}"#;
-    h.fake.state().outputs.push_back(Ok(crate::testing::output(0, &format!("{stats}\n200"), "")));
+    if let Some(response) = response {
+        h.fake.state().outputs.push_back(Ok(crate::testing::output(0, response, "")));
+    }
     h.pending(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file]), cx));
     h.fake.run_jobs();
     h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn hash_page_opens_before_virustotal_answers(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let stats = r#"{"data":{"attributes":{"last_analysis_stats":{"malicious":0,"undetected":60}}}}"#;
+    start_vt_check(&mut h, Some(&format!("{stats}\n200")));
     let verdict = |h: &mut Harness| h.read(|shelf| shelf.hashes().and_then(|digests| digests[0].verdict.clone()));
-    assert!(h.read(|shelf| shelf.page() == Page::Hashes));
+    assert_eq!(h.page(), Page::Hashes);
     assert_eq!(verdict(&mut h), Some(actions::Verdict::Checking));
     assert_eq!(h.toast(), Some(fill(tr().hash_copied, "SHA-256")));
     h.settle();
@@ -189,13 +188,7 @@ fn hash_page_opens_before_virustotal_answers(cx: &mut TestAppContext) {
 #[gpui::test]
 fn late_virustotal_answer_does_not_land_on_another_files_hashes(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    let index =
-        add_tile(&mut h, actions::Kind::Hash { algorithm: actions::Algorithm::Sha256, virustotal: "key".into() });
-    let file = h.sandbox.file("a.txt", "abc");
-    h.fake.state().outputs.push_back(Ok(crate::testing::output(0, "{}\n404", "")));
-    h.pending(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file]), cx));
-    h.fake.run_jobs();
-    h.cx.run_until_parked();
+    start_vt_check(&mut h, Some("{}\n404"));
     let other = actions::Digest { path: h.sandbox.join("b.txt"), sha256: "b".into(), md5: "b".into(), verdict: None };
     h.pending(|shelf, _, cx| shelf.open_hashes(vec![other], None, cx));
     h.settle();
@@ -205,12 +198,7 @@ fn late_virustotal_answer_does_not_land_on_another_files_hashes(cx: &mut TestApp
 #[gpui::test]
 fn stopping_the_virustotal_check_marks_the_files_as_stopped(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    let index =
-        add_tile(&mut h, actions::Kind::Hash { algorithm: actions::Algorithm::Sha256, virustotal: "key".into() });
-    let file = h.sandbox.file("a.txt", "abc");
-    h.pending(|shelf, _, cx| shelf.perform(index, Payload::Paths(vec![file]), cx));
-    h.fake.run_jobs();
-    h.cx.run_until_parked();
+    start_vt_check(&mut h, None);
     assert_eq!(h.running(), 1, "the VirusTotal check runs");
     h.act(|shelf, _, cx| shelf.stop_jobs(cx));
     let verdict = h.read(|shelf| shelf.hashes().and_then(|digests| digests[0].verdict.clone()));

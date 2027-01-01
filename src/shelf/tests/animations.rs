@@ -56,6 +56,13 @@ fn a_clip_repeats_every_frame_in_order_without_decoding_again(cx: &mut TestAppCo
     let round = [RED, GREEN, BLUE].map(Some);
     assert_eq!(seen, round.iter().copied().cycle().take(10).collect::<Vec<_>>());
     assert_eq!(decoded, 0, "after the first round the frames come from memory");
+    let before_hide = color(&mut h, &path);
+    h.act(|shelf, _, cx| shelf.hide("test", cx));
+    h.elapse(DELAY * 4);
+    assert_eq!(color(&mut h, &path), before_hide, "hidden window pauses animation playback");
+    let id = h.ids()[0].clone();
+    h.act(|shelf, _, cx| shelf.remove(&id, cx));
+    assert_eq!(color(&mut h, &path), None, "removing the card clears its animation state");
 }
 
 #[gpui::test]

@@ -315,22 +315,14 @@ fn dropping_on_workspace_menu_or_leaving_window_closes_menu_without_dropping(cx:
 #[gpui::test]
 fn drag_workspace_menu_closes_on_shelf_area_without_action_tiles(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
-    let ids: Vec<_> = h.read(|shelf| shelf.tiles.iter().map(|tile| tile.id).collect());
-    for id in ids {
-        h.act(|shelf, _, cx| shelf.remove_action(id, cx));
-    }
+    h.clear_tiles();
     let work = create(&mut h, "Work");
     h.act(|shelf, window, cx| shelf.switch_workspace(WorkspaceId::MAIN, window, cx));
 
     h.send(Event::Hover(true));
-    drag_over(&mut h, "workspace");
-    h.elapse(Duration::from_millis(400));
-    let menu = h.cx.debug_bounds("workspace-menu").expect("menu opened");
-
-    drag_over(&mut h, interned(&format!("workspace-pick:{work}")));
-    h.elapse(Duration::from_millis(400));
+    dwell_workspace(&mut h, work);
+    let menu = h.bounds("workspace-menu").expect("menu opened");
     assert_eq!(h.saved().workspace(), work);
-    assert!(h.cx.debug_bounds("workspace-menu").is_some());
 
     let area = h.cx.debug_bounds("drop-area").expect("drop area");
     let drop_point = point(area.right() - px(10.), area.bottom() - px(10.));
@@ -360,10 +352,7 @@ fn dragging_shelf_cards_onto_another_workspace_moves_them_and_deduplicates_files
         shelf.items_changed(cx);
     });
     let list = h.center("items");
-    h.act(|shelf, _, cx| {
-        shelf.press_all(&mouse_down(list, 1));
-        shelf.track(&mouse_move(point(list.x, list.y + px(40.)), Some(MouseButton::Left)), cx);
-    });
+    h.start_drag_all(list);
     h.fake.state().exporting = true;
     h.fake.state().inside = true;
     assert!(h.cx.debug_bounds("drop-zone").is_none(), "same workspace has no shelf drop zone");

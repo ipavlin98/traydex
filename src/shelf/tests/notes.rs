@@ -303,9 +303,11 @@ fn enter_opens_a_note_focused_at_the_end_and_keeps_titled_empty_notes(cx: &mut T
     h.keys("ctrl-n f2");
     h.cx.simulate_input("Позвонить Саше");
     h.keys("enter escape");
-    assert_eq!(h.read(|shelf| shelf.page()), Page::Shelf);
+    assert_eq!(h.page(), Page::Shelf);
     assert_eq!(h.titles(), ["Позвонить Саше"], "a titled note is kept even when its body is empty");
     let id = h.ids().remove(0);
+    let path = h.read(|shelf| shelf.store.item(&id).expect("note").path.clone());
+    assert!(path.exists(), "renaming an empty note ensures its .txt file is written");
     h.keys("down enter");
     assert_eq!(h.previewed(), Some(id.clone()), "Enter opens a note inside Traydex instead of Notepad");
     let area = h.note_area();
@@ -315,6 +317,11 @@ fn enter_opens_a_note_focused_at_the_end_and_keeps_titled_empty_notes(cx: &mut T
     h.keys("down enter");
     h.cx.simulate_input("!");
     assert_eq!(h.read(|shelf| shelf.store.item(&id).and_then(|i| i.text.clone())).as_deref(), Some("в 15:00!"));
+    h.fake.take_calls();
+    h.act(|shelf, _, cx| shelf.open_previewed(false, cx));
+    h.settle();
+    assert_eq!(std::fs::read_to_string(&path).expect("saved"), "в 15:00!");
+    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Open(opened) if *opened == id)));
 }
 
 #[gpui::test]
@@ -567,27 +574,4 @@ fn escape_closes_empty_mention_menu_ctrl_f_works_in_title_and_attach_skips_notes
     h.act(|shelf, _, cx| shelf.attach_files(cx));
     h.settle();
     assert!(h.read(|shelf| shelf.store.item(&note).expect("note").attachment_ids().is_empty()));
-}
-
-#[gpui::test]
-fn titled_only_note_creates_file_and_open_previewed_waits_for_save(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, window, cx| shelf.new_note(window, cx));
-    let note = h.previewed().expect("note");
-    let path = h.read(|shelf| shelf.store.item(&note).expect("note").path.clone());
-    h.keys("f2");
-    h.cx.simulate_input("Only title");
-    h.keys("escape");
-    h.keys("escape");
-    h.settle();
-    assert!(path.exists(), "renaming an empty note ensures its .txt file is written");
-
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::Notes, cx));
-    h.act(|shelf, window, cx| shelf.show_preview(note.clone(), window, cx));
-    h.cx.simulate_input("Fresh body");
-    h.fake.take_calls();
-    h.act(|shelf, _, cx| shelf.open_previewed(false, cx));
-    h.settle();
-    assert_eq!(std::fs::read_to_string(&path).expect("saved"), "Fresh body");
-    assert!(h.fake.calls().iter().any(|call| matches!(call, Call::Open(id) if *id == note)));
 }
