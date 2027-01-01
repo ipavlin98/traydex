@@ -86,7 +86,10 @@ impl Shelf {
 
     fn target_items(&self) -> Vec<Item> {
         if self.selection.is_empty() {
-            self.visible_items().into_iter().cloned().collect()
+            let visible = self.visible_items();
+            let present: Vec<Item> =
+                visible.iter().filter(|item| self.catalog.exists(&item.id)).map(|item| (*item).clone()).collect();
+            if present.is_empty() { visible.into_iter().cloned().collect() } else { present }
         } else {
             self.selected_items()
         }

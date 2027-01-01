@@ -459,6 +459,9 @@ impl Shelf {
     }
 
     fn flash_copied(&mut self, origin: SharedString, cx: &mut Context<Self>) {
+        if origin == COPY_SELECTED && self.selection.is_empty() {
+            self.show_toast(tr().copied.into(), cx);
+        }
         self.notices.update(cx, |notices, cx| notices.flash(origin, cx));
     }
 

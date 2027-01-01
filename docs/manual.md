@@ -251,7 +251,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Resize | Drag an edge or a corner |
 | Add the clipboard contents | `Ctrl+V` or the *Ctrl V paste from clipboard* button on the shelf |
 | Open the folder with saved content | The folder button in the status bar |
-| Copy cards | `Ctrl+C` copies the selection, the highlighted card or, if neither exists, the current filtered list. The *Selected* bar copies the selection |
+| Copy cards | `Ctrl+C` copies the selection, the highlighted card or, if neither exists, the current filtered list without missing files; a green check in the title bar confirms that the list was copied. The *Selected* bar copies the selection |
 | Clear the current list | The trash button beside the tabs or `Ctrl+Delete` asks before removing matching cards on the current tab. The prompt shows the count and only says originals stay in place when all the cards being cleared refer to external files or folders. Pins and cards referenced by notes that will remain are protected. If the set changes, confirm the new count before clearing |
 | Select cards | A click selects or deselects, `Shift` + click selects a range; switching tabs clears the selection |
 | Move between cards | `↑`/`↓` highlight a card as if hovered, and `Space` previews it. With no selection, `Enter`, `Ctrl+C` and `Delete` act on it; works from the search box too. Moving the mouse brings back normal hover |

@@ -61,3 +61,30 @@ fn escape_in_the_found_list_clears_the_search_before_hiding(cx: &mut TestAppCont
     h.keys("escape");
     assert!(!h.fake.state().visible);
 }
+
+#[gpui::test]
+fn copying_the_whole_list_skips_missing_files_and_says_it_worked(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        store.add_paths(["a.txt", "b.txt", "gone.txt"].map(|name| sandbox.file(name, name)).into());
+        std::fs::remove_file(sandbox.join("gone.txt")).expect("remove");
+    });
+    let (a, b, gone) = (h.id_of("a.txt"), h.id_of("b.txt"), h.id_of("gone.txt"));
+    h.keys("ctrl-c");
+    assert_eq!(h.fake.calls().last(), Some(&Call::Copy(vec![a.clone(), b.clone()])));
+    assert_eq!(h.toast().as_deref(), Some(tr().copied));
+    h.act(|shelf, _, cx| {
+        shelf.dismiss_notice(super::super::Notice::Toast, cx);
+        shelf.toggle(&a, cx);
+        shelf.toggle(&gone, cx);
+    });
+    h.keys("ctrl-c");
+    assert_eq!(h.fake.calls().last(), Some(&Call::Copy(vec![a.clone(), gone.clone()])), "a chosen card is not dropped");
+    assert!(h.toast().is_none(), "the button of the selection bar shows the check itself");
+    h.act(|shelf, _, cx| {
+        shelf.clear_selection(cx);
+        shelf.remove(&a, cx);
+        shelf.remove(&b, cx);
+    });
+    h.keys("ctrl-c");
+    assert_eq!(h.fake.calls().last(), Some(&Call::Copy(vec![gone])), "with nothing else left the error is shown");
+}
