@@ -285,8 +285,8 @@ pub struct State {
     pub local: Option<PathBuf>,
     pub serve_error: Option<String>,
     pub search_path: Option<OsString>,
-    pub temp: PathBuf,
-    pub downloads: PathBuf,
+    temp: PathBuf,
+    downloads: PathBuf,
     pub recognized: VecDeque<Result<String>>,
     pub scanned: Vec<RgbaImage>,
     pub read_in: Vec<String>,
@@ -364,15 +364,34 @@ impl Fake {
     fn record_result(&self, call: Call, error: impl FnOnce(&State) -> &Option<String>) -> Result<()> {
         let mut state = self.state();
         state.calls.push(call);
-        Self::failure(error(&state))
+        error(&state).as_ref().map_or(Ok(()), |message| Err(anyhow!(message.clone())))
     }
+}
 
-    fn failure(message: &Option<String>) -> Result<()> {
-        match message {
-            Some(message) => Err(anyhow!(message.clone())),
-            None => Ok(()),
+macro_rules! record_calls {
+    ($(fn $name:ident(&self $(, $arg:ident: $ty:ty)*) => $call:expr;)*) => {
+        $(
+            fn $name(&self $(, $arg: $ty)*) {
+                self.record($call);
+            }
+        )*
+    };
+}
+
+macro_rules! state_getters {
+    ($($mode:ident fn $name:ident(&self $(, $arg:ident: $ty:ty)*) -> $ret:ty => $field:ident;)*) => {
+        $(state_getters!(@one $mode fn $name(&self $(, $arg: $ty)*) -> $ret => $field);)*
+    };
+    (@one copy fn $name:ident(&self $(, $arg:ident: $ty:ty)*) -> $ret:ty => $field:ident) => {
+        fn $name(&self $(, $arg: $ty)*) -> $ret {
+            self.state().$field
         }
-    }
+    };
+    (@one clone fn $name:ident(&self $(, $arg:ident: $ty:ty)*) -> $ret:ty => $field:ident) => {
+        fn $name(&self $(, $arg: $ty)*) -> $ret {
+            self.state().$field.clone()
+        }
+    };
 }
 
 pub fn us_layout(key: u16) -> Option<char> {
@@ -396,16 +415,37 @@ pub fn us_layout(key: u16) -> Option<char> {
 }
 
 impl Desktop for Fake {
+    state_getters! {
+        copy fn animation_effects(&self) -> bool => animation_effects;
+        copy fn visible(&self) -> bool => visible;
+        copy fn pointer_inside(&self) -> bool => inside;
+        copy fn buttons_down(&self) -> bool => buttons;
+        copy fn exporting(&self) -> bool => exporting;
+    }
+
+    record_calls! {
+        fn focus(&self) => Call::Focus;
+        fn prepare(&self, width: f32, height: f32) => Call::Prepare(width, height);
+        fn place(&self, position: Option<(i32, i32)>) => Call::Place(position);
+        fn place_near_cursor(&self) => Call::PlaceNearCursor;
+        fn resize(&self, width: f32, height: f32) => Call::Resize(width, height);
+        fn set_min_size(&self, width: f32, height: f32) => Call::MinSize(width, height);
+        fn set_automatic(&self, enabled: bool) => Call::Automatic(enabled);
+        fn set_shake(&self, level: ShakeLevel) => Call::Shake(level);
+        fn set_corner(&self, corner: Option<Corner>) => Call::Corner(corner);
+        fn set_corner_drag(&self, enabled: bool) => Call::CornerDrag(enabled);
+        fn set_tray(&self, visible: bool) => Call::Tray(visible);
+        fn set_reject(&self, reject: bool) => Call::Reject(reject);
+        fn capture(&self, enabled: bool) => Call::Capture(enabled);
+        fn stop_watch(&self) => Call::StopWatch;
+        fn notify(&self, text: &str) => Call::Notify(text.into());
+        fn open(&self, item: &Item) => Call::Open(item.id.clone());
+        fn reveal(&self, item: &Item) => Call::Reveal(item.id.clone());
+        fn flush_clipboard(&self) => Call::FlushClipboard;
+    }
+
     fn layout_char(&self, key: u16) -> Option<char> {
         us_layout(key)
-    }
-
-    fn animation_effects(&self) -> bool {
-        self.state().animation_effects
-    }
-
-    fn visible(&self) -> bool {
-        self.state().visible
     }
 
     fn show(&self, activate: bool) {
@@ -420,68 +460,8 @@ impl Desktop for Fake {
         state.calls.push(Call::Hide);
     }
 
-    fn focus(&self) {
-        self.record(Call::Focus);
-    }
-
     fn set_alpha(&self, alpha: f32) {
         self.state().alpha = alpha;
-    }
-
-    fn pointer_inside(&self) -> bool {
-        self.state().inside
-    }
-
-    fn buttons_down(&self) -> bool {
-        self.state().buttons
-    }
-
-    fn exporting(&self) -> bool {
-        self.state().exporting
-    }
-
-    fn prepare(&self, width: f32, height: f32) {
-        self.record(Call::Prepare(width, height));
-    }
-
-    fn place(&self, position: Option<(i32, i32)>) {
-        self.record(Call::Place(position));
-    }
-
-    fn place_near_cursor(&self) {
-        self.record(Call::PlaceNearCursor);
-    }
-
-    fn resize(&self, width: f32, height: f32) {
-        self.record(Call::Resize(width, height));
-    }
-
-    fn set_min_size(&self, width: f32, height: f32) {
-        self.record(Call::MinSize(width, height));
-    }
-
-    fn set_automatic(&self, enabled: bool) {
-        self.record(Call::Automatic(enabled));
-    }
-
-    fn set_shake(&self, level: ShakeLevel) {
-        self.record(Call::Shake(level));
-    }
-
-    fn set_corner(&self, corner: Option<Corner>) {
-        self.record(Call::Corner(corner));
-    }
-
-    fn set_corner_drag(&self, enabled: bool) {
-        self.record(Call::CornerDrag(enabled));
-    }
-
-    fn set_tray(&self, visible: bool) {
-        self.record(Call::Tray(visible));
-    }
-
-    fn set_reject(&self, reject: bool) {
-        self.record(Call::Reject(reject));
     }
 
     fn bind(&self, command: Command, shortcut: Shortcut) -> bool {
@@ -490,32 +470,12 @@ impl Desktop for Fake {
         !state.busy.contains(&shortcut)
     }
 
-    fn capture(&self, enabled: bool) {
-        self.record(Call::Capture(enabled));
-    }
-
-    fn stop_watch(&self) {
-        self.record(Call::StopWatch);
-    }
-
-    fn notify(&self, text: &str) {
-        self.record(Call::Notify(text.into()));
-    }
-
     fn set_autostart(&self, enabled: bool) -> Result<()> {
         self.record_result(Call::Autostart(enabled), |s| &s.autostart_error)
     }
 
     fn set_context_menu(&self, enabled: bool, label: &str) -> Result<()> {
         self.record_result(Call::ContextMenu(enabled, label.into()), |s| &s.menu_error)
-    }
-
-    fn open(&self, item: &Item) {
-        self.record(Call::Open(item.id.clone()));
-    }
-
-    fn reveal(&self, item: &Item) {
-        self.record(Call::Reveal(item.id.clone()));
     }
 
     fn copy(&self, parcel: Parcel) -> Result<()> {
@@ -537,10 +497,6 @@ impl Desktop for Fake {
         Ok(self.state().drag_end)
     }
 
-    fn flush_clipboard(&self) {
-        self.record(Call::FlushClipboard);
-    }
-
     fn embed(&self, _: Handler, path: &Path, _: Frame, _: u32, _: u32) -> Result<Box<dyn Embedded>> {
         self.record_result(Call::Embed(path.into()), |s| &s.embed_error)?;
         Ok(Box::new(Pane))
@@ -550,6 +506,18 @@ impl Desktop for Fake {
 }
 
 impl Services for Fake {
+    state_getters! {
+        clone fn desktop_folder(&self) -> Option<PathBuf> => desktop;
+        clone fn thumbnail(&self, _path: &Path, _size: i32) -> Option<(u32, u32, Vec<u8>)> => thumbnail;
+        clone fn cover(&self, _path: &Path, _size: i32) -> Option<(u32, u32, Vec<u8>)> => cover;
+        copy fn preview_handler(&self, _path: &Path) -> Option<Handler> => handler;
+        clone fn type_name(&self, _path: &Path) -> Option<String> => type_name;
+        clone fn search_path(&self) -> Option<OsString> => search_path;
+        clone fn temp_dir(&self) -> PathBuf => temp;
+        clone fn ocr_languages(&self) -> Vec<(String, String)> => languages;
+        clone fn font(&self) -> Option<PathBuf> => font;
+    }
+
     fn spawn(&self, job: Box<dyn FnOnce() + Send>) {
         self.state().jobs.push_back(job);
     }
@@ -576,10 +544,6 @@ impl Services for Fake {
 
     fn downloads_folder(&self) -> Result<PathBuf> {
         Ok(self.state().downloads.clone())
-    }
-
-    fn desktop_folder(&self) -> Option<PathBuf> {
-        self.state().desktop.clone()
     }
 
     fn transfer(&self, files: &[PathBuf], folder: &Path, copy: bool) -> Result<()> {
@@ -620,22 +584,6 @@ impl Services for Fake {
             }
         }
         Ok(restored)
-    }
-
-    fn thumbnail(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
-        self.state().thumbnail.clone()
-    }
-
-    fn cover(&self, _: &Path, _: i32) -> Option<(u32, u32, Vec<u8>)> {
-        self.state().cover.clone()
-    }
-
-    fn preview_handler(&self, _: &Path) -> Option<Handler> {
-        self.state().handler
-    }
-
-    fn type_name(&self, _: &Path) -> Option<String> {
-        self.state().type_name.clone()
     }
 
     fn launch(&self, command: &mut process::Command) -> io::Result<()> {
@@ -710,14 +658,6 @@ impl Services for Fake {
         Ok(Server::detached(format!("http://192.0.2.10:8000/{}", files.len()), files))
     }
 
-    fn search_path(&self) -> Option<OsString> {
-        self.state().search_path.clone()
-    }
-
-    fn temp_dir(&self) -> PathBuf {
-        self.state().temp.clone()
-    }
-
     fn app_data(&self, place: AppData) -> Option<PathBuf> {
         let state = self.state();
         match place {
@@ -731,10 +671,6 @@ impl Services for Fake {
         state.scanned.push(image.clone());
         state.read_in.push(language.into());
         state.recognized.pop_front().unwrap_or_else(|| Err(anyhow!("no text recognition")))
-    }
-
-    fn ocr_languages(&self) -> Vec<(String, String)> {
-        self.state().languages.clone()
     }
 
     fn render_pdf(&self, path: &Path, each: &mut (dyn FnMut(RgbaImage) -> Result<()> + Send)) -> Result<()> {
@@ -766,9 +702,5 @@ impl Services for Fake {
         if !state.dictionary.iter().any(|seen| seen == word) {
             state.dictionary.push(word.to_owned());
         }
-    }
-
-    fn font(&self) -> Option<PathBuf> {
-        self.state().font.clone()
     }
 }

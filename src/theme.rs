@@ -23,12 +23,6 @@ pub enum ThemeChoice {
     Named(String),
 }
 
-impl From<String> for ThemeChoice {
-    fn from(id: String) -> Self {
-        if id == "System" { Self::System } else { Self::Named(id) }
-    }
-}
-
 impl From<ThemeChoice> for String {
     fn from(choice: ThemeChoice) -> Self {
         match choice {
@@ -41,37 +35,54 @@ impl From<ThemeChoice> for String {
 impl<'de> Deserialize<'de> for ThemeChoice {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(match serde_json::Value::deserialize(deserializer)? {
-            serde_json::Value::String(id) => Self::from(id),
+            serde_json::Value::String(id) if id != "System" => Self::Named(id),
             _ => Self::System,
         })
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Theme {
-    pub bg: Rgba,
-    pub surface: Rgba,
-    pub hover: Rgba,
-    pub active: Rgba,
-    pub border: Rgba,
-    pub border_strong: Rgba,
-    pub text: Rgba,
-    pub muted: Rgba,
-    pub faint: Rgba,
-    pub accent: Rgba,
-    pub accent_text: Rgba,
-    pub accent_tint: Rgba,
-    pub selection: Rgba,
-    pub selection_faint: Rgba,
-    pub danger: Rgba,
-    pub danger_tint: Rgba,
-    pub success: Rgba,
-    pub knob: Rgba,
-    pub on_accent: Rgba,
-    pub brand: Rgba,
-    pub code_ink: Rgba,
-    pub code_paper: Rgba,
+macro_rules! theme_tokens {
+    ($($name:ident),* $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        pub struct Theme {
+            $(pub $name: Rgba,)*
+        }
+
+        impl Theme {
+            fn token_mut(&mut self, name: &str) -> Option<&mut Rgba> {
+                match name {
+                    $(stringify!($name) => Some(&mut self.$name),)*
+                    _ => None,
+                }
+            }
+        }
+    };
 }
+
+theme_tokens!(
+    bg,
+    surface,
+    hover,
+    active,
+    border,
+    border_strong,
+    text,
+    muted,
+    faint,
+    accent,
+    accent_text,
+    accent_tint,
+    selection,
+    selection_faint,
+    danger,
+    danger_tint,
+    success,
+    knob,
+    on_accent,
+    brand,
+    code_ink,
+    code_paper,
+);
 
 impl Global for Theme {}
 
@@ -85,34 +96,6 @@ impl Theme {
 
     pub fn is_dark(&self) -> bool {
         palette::dark(self.bg)
-    }
-
-    fn token_mut(&mut self, name: &str) -> Option<&mut Rgba> {
-        Some(match name {
-            "bg" => &mut self.bg,
-            "surface" => &mut self.surface,
-            "hover" => &mut self.hover,
-            "active" => &mut self.active,
-            "border" => &mut self.border,
-            "border_strong" => &mut self.border_strong,
-            "text" => &mut self.text,
-            "muted" => &mut self.muted,
-            "faint" => &mut self.faint,
-            "accent" => &mut self.accent,
-            "accent_text" => &mut self.accent_text,
-            "accent_tint" => &mut self.accent_tint,
-            "selection" => &mut self.selection,
-            "selection_faint" => &mut self.selection_faint,
-            "danger" => &mut self.danger,
-            "danger_tint" => &mut self.danger_tint,
-            "success" => &mut self.success,
-            "knob" => &mut self.knob,
-            "on_accent" => &mut self.on_accent,
-            "brand" => &mut self.brand,
-            "code_ink" => &mut self.code_ink,
-            "code_paper" => &mut self.code_paper,
-            _ => return None,
-        })
     }
 
     fn dark() -> Self {
