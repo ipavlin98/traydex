@@ -155,6 +155,7 @@ impl Session {
     }
 
     pub(super) fn lend(&mut self, grab: Grab) {
+        self.offer = Some(Offer::of(&grab.export));
         self.lent = Some(grab);
     }
 

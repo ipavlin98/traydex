@@ -590,3 +590,60 @@ fn the_shake_slider_picks_every_level_and_turns_off_at_its_start(cx: &mut TestAp
         assert_eq!(h.fake.calls().last(), Some(&Call::Shake(ShakeLevel::new(level))));
     }
 }
+
+fn knob(h: &mut Harness) -> f32 {
+    h.refresh();
+    let area = h.cx.debug_bounds("switch:window-animations").expect("switch");
+    h.cx.update(|window, _| {
+        let area = area.scale(window.scale_factor());
+        let quads = window.painted_quads();
+        let knob = quads.iter().find(|quad| quad.smooth != 0 && area.contains(&quad.bounds.center())).expect("knob");
+        knob.bounds.left().0
+    })
+}
+
+#[gpui::test]
+fn switch_slides_to_its_new_side_until_windows_disables_motion(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    let flip = |h: &mut Harness| {
+        h.act(|shelf, _, cx| shelf.update_settings(|s| s.window_animations = !s.window_animations, cx));
+    };
+    let off = knob(&mut h);
+    flip(&mut h);
+    knob(&mut h);
+    h.elapse(Duration::from_millis(20));
+    let middle = knob(&mut h);
+    h.glide();
+    let on = knob(&mut h);
+    assert!(off < middle && middle < on, "{off}, {middle}, {on}");
+    h.send(Event::AnimationEffects(false));
+    flip(&mut h);
+    assert_eq!(knob(&mut h), off);
+}
+
+#[gpui::test]
+fn only_an_unchosen_circle_of_the_background_color_gets_a_rim(cx: &mut TestAppContext) {
+    const CIRCLE: f32 = 48.;
+    let mut h = open(cx, true);
+    let blue = crate::theme::Hex::parse("#3b82f6").expect("a color");
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    let circles = |h: &mut Harness| {
+        h.glide();
+        let color = blue.color();
+        h.cx.update(|window, _| {
+            let quads = window.painted_quads();
+            let circles: Vec<bool> = quads
+                .iter()
+                .filter(|quad| quad.background == color.into() && quad.bounds.size.width.0 == CIRCLE)
+                .map(|quad| quad.border_color != color.into())
+                .collect();
+            (circles.len(), circles.iter().filter(|rim| **rim).count())
+        })
+    };
+    assert_eq!(circles(&mut h), (1, 0), "the circle is easy to see on another background");
+    h.act(|shelf, _, cx| shelf.set_paint(Paint::Background, Some(blue), cx));
+    assert_eq!(circles(&mut h), (2, 1), "only the accent circle would be lost, the chosen background has its mark");
+    h.act(|shelf, _, cx| shelf.set_paint(Paint::Accent, Some(blue), cx));
+    assert_eq!(circles(&mut h), (2, 0));
+}

@@ -4808,6 +4808,32 @@ impl Window {
             corner_radii,
             border_widths: Edges::default(),
             border_style: quad.border_style,
+            smooth: 0,
+        });
+    }
+
+    /// Paint the background of a quad exactly where it is, without rounding its edges to device pixels:
+    /// a partly covered pixel gets a share of the color, so slow motion doesn't step from pixel to pixel.
+    /// Borders are ignored.
+    pub fn paint_smooth_quad(&mut self, quad: PaintQuad) {
+        self.invalidator.debug_assert_paint();
+
+        let scale_factor = self.scale_factor();
+        let bounds = quad.bounds.scale(scale_factor);
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(Quad {
+            order: 0,
+            bounds,
+            content_mask: self.snapped_content_mask(),
+            background: quad.background.opacity(opacity),
+            border_color: transparent_black(),
+            corner_radii: quad
+                .corner_radii
+                .scale(scale_factor)
+                .clamp_radii_for_quad_size(bounds.size),
+            border_widths: Edges::default(),
+            border_style: quad.border_style,
+            smooth: 1,
         });
     }
 
@@ -4834,6 +4860,7 @@ impl Window {
             corner_radii: quad.corner_radii.scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
+            smooth: 0,
         };
 
         if !quad.background.is_transparent() {

@@ -303,7 +303,7 @@ impl Shelf {
             div()
                 .id(SharedString::from(format!("{name}-option-{index}")))
                 .group(OPTION)
-                .when(index > 0, |d| d.pt(rem(space::X2S)))
+                .when(index > 0, |d| d.pt(rem(MENU_PADDING)))
                 .cursor_pointer()
                 .child(face)
                 .when(!fits, |d| d.tooltip(hint(t, (picker.label)(value))))
@@ -460,7 +460,7 @@ impl Shelf {
                 )
             })
             .child(
-                switch(t, format!("hotkey-{command:?}"), on)
+                switch(t, format!("hotkey-{command:?}"), on, self.animation_effects())
                     .mr(rem(space::S))
                     .tooltip(hint(t, if on { tr().shortcut_off } else { tr().shortcut_on }))
                     .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.switch_hotkey(command, cx))),
@@ -471,8 +471,8 @@ impl Shelf {
     fn switch_option(&self, t: Theme, query: Finder, row: SwitchRow, cx: &mut Context<Self>) -> Div {
         let (label, hint, preference, id, on, change) = row;
         let on = on && self.store().settings().unlocked(preference);
-        let control =
-            switch(t, id, on).on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
+        let control = switch(t, id, on, self.animation_effects())
+            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
         self.option(t, query, (label, Some(hint)), preference, control, cx)
     }
 

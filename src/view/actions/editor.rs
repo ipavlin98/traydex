@@ -165,8 +165,8 @@ impl Shelf {
             .child(control)
     }
 
-    fn icon_only_row(t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
-        let control = switch(t, "icon-only", on)
+    fn icon_only_row(&self, t: Theme, tile: TileId, on: bool, cx: &mut Context<Self>) -> Div {
+        let control = switch(t, "icon-only", on, self.animation_effects())
             .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.set_icon_only(tile, !on, cx)));
         Self::switch_row("icon-only", tr().icon_only, control)
     }
@@ -227,7 +227,7 @@ impl Shelf {
         match setting.input {
             Input::Toggle => {
                 let on = custom.value(setting).as_bool().unwrap_or_default();
-                let control = switch(t, mark.clone(), on).on_click(
+                let control = switch(t, mark.clone(), on, self.animation_effects()).on_click(
                     cx.safe_listener(move |shelf, _, _, cx| shelf.set_value(tile, &key, Value::Bool(!on), cx)),
                 );
                 Self::switch_row(mark, setting.label.clone(), control)
@@ -364,7 +364,7 @@ impl Shelf {
             })
             .collect();
         let labels = editor.inputs.iter().position(|(field, _)| *field == Field::Description).map_or(0, |at| at + 1);
-        fields.insert(labels, Self::icon_only_row(t, tile, action.icon_only, cx));
+        fields.insert(labels, self.icon_only_row(t, tile, action.icon_only, cx));
         if let Some(row) = self.destination_row(t, tile, action, window, cx) {
             fields.insert(labels + 1, row);
         }

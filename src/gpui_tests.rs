@@ -776,3 +776,35 @@ fn opaque_images_and_translucent_sprites_batch_separately() {
         "opaque image sprites must not merge into the same batch as translucent emoji sprites"
     );
 }
+
+struct Smooth(Bounds<Pixels>);
+
+impl Render for Smooth {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let bounds = self.0;
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                window.paint_quad(gpui::fill(bounds, gpui::red()));
+                window.paint_smooth_quad(gpui::fill(bounds, gpui::blue()));
+            },
+        )
+        .size_full()
+    }
+}
+
+#[gpui::test]
+fn smooth_quads_keep_fractions_of_a_device_pixel(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Smooth(rect(10.125, 4., 20.25, 8.)));
+    cx.run_until_parked();
+    let edges: Vec<(f32, f32)> = cx.update(|window, _| {
+        assert_eq!(window.scale_factor(), 2.);
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background == gpui::red().into() || quad.background == gpui::blue().into())
+            .map(|quad| (quad.bounds.left().0, quad.bounds.right().0))
+            .collect()
+    });
+    assert_eq!(edges, [(20., 61.), (20.25, 60.75)], "a usual quad is rounded, a smooth one stays in place");
+}

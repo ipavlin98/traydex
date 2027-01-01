@@ -1,7 +1,8 @@
 use super::{Marked, Tip, badge_icon, hint, icon, measure_weighted};
-use crate::design::{glyph, line, opacity, radius, rem, size, space, text};
+use crate::design::{glyph, line, opacity, radius, rem, scaled, size, snap, space, text};
 use crate::i18n::tr;
 use crate::theme::Theme;
+use crate::view::motion::{FLIP, stretched, tinted};
 use gpui::{prelude::*, *};
 
 const BUTTON_PADDING: f32 = space::L;
@@ -9,6 +10,8 @@ const BUTTON_TEXT: f32 = text::SMALL;
 const SAFE_ZONE: &str = "safe-zone";
 const SEGMENT: &str = "segment";
 const GLYPH_BUTTON: &str = "glyph-button";
+const SWITCH_WIDTH: f32 = 30.;
+const SWITCH_HEIGHT: f32 = 18.;
 const HEADING_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
 
 #[derive(Clone, Copy)]
@@ -238,6 +241,48 @@ pub(in crate::view) fn choice(
     cell.border_color(t.border)
         .text_color(if enabled { t.muted } else { t.faint })
         .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover).text_color(t.text)))
+}
+
+pub(in crate::view) fn switch(t: Theme, id: impl Into<SharedString>, on: bool, animated: bool) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    div()
+        .id(id.clone())
+        .marked(format!("switch:{id}"))
+        .relative()
+        .w(rem(SWITCH_WIDTH))
+        .h(rem(SWITCH_HEIGHT))
+        .flex_shrink_0()
+        .cursor_pointer()
+        .child(switch_face(t, on, animated))
+}
+
+fn switch_face(t: Theme, on: bool, animated: bool) -> impl IntoElement {
+    let (track, knob) = if on { (t.accent, t.bg) } else { (t.border_strong, t.knob) };
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, cx| {
+            let scale = window.scale_factor();
+            let whole = |value: Pixels| px(snap(f32::from(value), scale));
+            let face = gpui::size(whole(scaled(SWITCH_WIDTH, window)), whole(scaled(SWITCH_HEIGHT, window)));
+            let origin = point(whole(bounds.right() - face.width), whole(bounds.center().y - face.height / 2.));
+            let bounds = Bounds::new(origin, face);
+            let inset = whole(scaled(space::X2S, window));
+            let side = bounds.size.height - inset * 2.;
+            let start = if on { bounds.size.width - inset - side } else { inset };
+            let span = (f32::from(start), f32::from(start + side));
+            let (left, right) = stretched("knob", span, FLIP, animated, window, cx);
+            let track = tinted("track-tint", track, FLIP.tint, animated, window, cx);
+            let knob = tinted("knob-tint", knob, FLIP.tint, animated, window, cx);
+            let shape = Bounds::from_corners(
+                point(bounds.left() + px(left), bounds.top() + inset),
+                point(bounds.left() + px(right.max(left)), bounds.bottom() - inset),
+            );
+            window.paint_quad(fill(bounds, track).corner_radii(bounds.size.height / 2.));
+            window.paint_smooth_quad(fill(shape, knob).corner_radii(side / 2.));
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 pub(in crate::view) fn segments(t: Theme) -> Div {

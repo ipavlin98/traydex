@@ -534,6 +534,7 @@ struct Quad {
     Hsla border_color;
     Corners corner_radii;
     Edges border_widths;
+    uint smooth;
 };
 
 struct QuadVertexOutput {
@@ -561,7 +562,13 @@ QuadVertexOutput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_I
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint quad_id = batch_start_index + instance_id;
     Quad quad = quads[quad_id];
-    float4 device_position = to_device_position(unit_vertex, quad.bounds);
+    Bounds reach = quad.bounds;
+    if (quad.smooth != 0u) {
+        // Leave room for pixels that the fractional edges cover only partly.
+        reach.origin -= 1.0;
+        reach.size += 2.0;
+    }
+    float4 device_position = to_device_position(unit_vertex, reach);
 
     GradientColor gradient = prepare_gradient_color(
         quad.background.tag,
@@ -569,7 +576,7 @@ QuadVertexOutput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_I
         quad.background.solid,
         quad.background.colors
     );
-    float4 clip_distance = distance_from_clip_rect(unit_vertex, quad.bounds, quad.content_mask.bounds);
+    float4 clip_distance = distance_from_clip_rect(unit_vertex, reach, quad.content_mask.bounds);
     float4 border_color = hsla_to_rgba(quad.border_color);
 
     QuadVertexOutput output;
@@ -587,6 +594,11 @@ float4 quad_color(QuadFragmentInput input) {
     Quad quad = quads[input.quad_id];
     float4 background_color = gradient_color(quad.background, input.position.xy, quad.bounds,
     input.background_solid, input.background_color0, input.background_color1);
+
+    if (quad.smooth != 0u) {
+        float coverage = saturate(0.5 - quad_sdf(input.position.xy, quad.bounds, quad.corner_radii));
+        return float4(background_color.rgb, background_color.a * coverage);
+    }
 
     bool unrounded = quad.corner_radii.top_left == 0.0 &&
         quad.corner_radii.top_right == 0.0 &&

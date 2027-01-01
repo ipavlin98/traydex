@@ -146,7 +146,7 @@ impl Shelf {
                                 .child(known(note, HINT_SKELETON, ("media-hint", index), t, animated)),
                         ),
                 )
-                .child(switch(t, switch_id(extra), on).when(!enabled, dimmed).when(enabled, |d| {
+                .child(switch(t, switch_id(extra), on, animated).when(!enabled, dimmed).when(enabled, |d| {
                     d.on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.toggle_extra(extra, cx)))
                 }))
         });

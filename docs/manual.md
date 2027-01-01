@@ -336,8 +336,10 @@ the blur behind it fades together with the content and both settings work at onc
 effects* setting (*Settings → Accessibility → Visual effects*) is off, Traydex doesn't animate at all, whatever its own
 settings say, and it follows a change of that setting without a restart. The underline slides between shelf tabs
 whenever Windows animation effects are on, independently of the *Window animation* switch; when the window opens, it
-already stands at the tab that opens first. The check mark and the error icon in the title bar draw themselves when they
-appear, and the arrow of an open drop-down list turns up. With animation effects off, both change at once.
+already stands at the tab that opens first. The knob of a switch slides and the mark behind the chosen color circle
+glides to the new choice in the same way. These marks are drawn between device pixels, and a late frame slows them
+down instead of making them jump. The check mark and the error icon in the title bar draw themselves when they
+appear, and the arrow of an open drop-down list turns up. With animation effects off, all of them change at once.
 
 ### Color themes
 
@@ -357,6 +359,9 @@ Under it, three rows recolor the current theme:
   stays exactly as the theme or you set it, even when it reads poorly on the new background.
 - *Text color*: picked automatically for the background until you choose your own; the circle opens the palette, and
   the reset button next to it returns to the automatic one.
+
+The chosen circle has a translucent mark of the accent color behind it. A circle that isn't chosen and has exactly the
+color of the window background gets a thin rim inside its edge, so it doesn't disappear.
 
 Picks are kept per theme in `theme_colors` in `shelf.json` (`{"dracula": {"accent": "#22c55e"}}`); choosing the
 theme's own color removes the entry. *Reset all settings* clears them.
@@ -710,6 +715,11 @@ focus) and keeps grayscale text antialiasing instead of upstream's ClearType in 
     opened. `handle_paint_msg` (`vendor/gpui_windows/src/events.rs`) now leaves `WM_PAINT` of a hidden window to
     `DefWindowProcW`, whose `BeginPaint` and `EndPaint` clear the region. Headless tests don't use the Windows backend,
     so the E2E scenario `lifecycle/hidden-start` covers it.
+20. **Quads between device pixels.** `paint_quad` rounds edges to device pixels, so a mark that slows down moves in
+    visible steps. `Window::paint_smooth_quad` (`vendor/gpui/src/window.rs`) keeps fractional bounds and sets `smooth`
+    in `Quad` (`vendor/gpui/src/scene.rs`); the quad shader (`vendor/gpui_windows/src/shaders.hlsl`) then widens the
+    drawn area by a pixel and shades partly covered pixels by their coverage. The regression test is
+    `smooth_quads_keep_fractions_of_a_device_pixel` in `src/gpui_tests.rs`; the shader is checked by eye.
 
 The vendored crates leave out upstream's examples and test fonts, so their `Cargo.toml` lists no examples;
 `vendor/gpui` adds the `unicode-linebreak` dependency.

@@ -1,6 +1,6 @@
 use crate::keys::{Command, Shortcut};
 use crate::letter::Parcel;
-use crate::store::{Corner, Item, Payload, ShakeLevel, Storage};
+use crate::store::{Corner, Item, Kind, Payload, ShakeLevel, Storage};
 use anyhow::Result;
 use image::RgbaImage;
 use std::ffi::OsString;
@@ -45,6 +45,13 @@ pub enum Offer {
     Text,
     Image,
     Unknown,
+}
+
+impl Offer {
+    pub fn of(items: &[Item]) -> Self {
+        let offered = |item: &Item| Offered { path: item.path.clone(), folder: item.kind == Kind::Folder };
+        Self::Files(items.iter().map(offered).collect())
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
