@@ -55,6 +55,7 @@ impl Shelf {
         match self.page() {
             Page::Edit => self.navigate(Screen::Actions, cx),
             Page::Shelf if !self.selection.is_empty() => self.clear_selection(cx),
+            Page::Shelf if self.catalog.searching() => self.clear_search(cx),
             Page::Shelf => self.hide("Esc pressed", cx),
             _ => self.navigate(Screen::Shelf, cx),
         }
@@ -84,6 +85,11 @@ impl Shelf {
         if self.page() == Page::Shelf && matches!(key, "up" | "down") {
             let step = self.row_step();
             self.step_hover(if key == "up" { -step } else { step }, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.page() == Page::Shelf && matches!(key, "pageup" | "pagedown") {
+            self.jump_hover(key, cx);
             cx.stop_propagation();
             return;
         }
@@ -194,6 +200,7 @@ impl Shelf {
             "down" if page == Page::Shelf => self.step_hover(self.row_step(), cx),
             "left" if page == Page::Shelf && grid => self.step_hover(-1, cx),
             "right" if page == Page::Shelf && grid => self.step_hover(1, cx),
+            "home" | "end" | "pageup" | "pagedown" if page == Page::Shelf => self.jump_hover(key, cx),
             "up" | "down" | "pageup" | "pagedown" | "home" | "end"
                 if page == Page::Preview && self.scroll_preview(key, cx) => {}
             "left" | "up" if page == Page::Preview => self.step_preview(-1, window, cx),

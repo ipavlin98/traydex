@@ -360,6 +360,7 @@ fn search(index: usize) -> Action {
 }
 
 mod animations;
+mod browsing;
 mod folders;
 mod items;
 mod jobs;

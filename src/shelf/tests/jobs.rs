@@ -203,3 +203,38 @@ fn job_tooltip_keeps_a_long_subject_inside_its_box(cx: &mut TestAppContext) {
         assert!(inside, "{row:?} leaves the tooltip {frame:?}");
     }
 }
+
+#[gpui::test]
+fn the_result_icon_waits_until_the_job_controls_are_gone(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    let frame = |h: &mut Harness, wait: u64| {
+        h.elapse(Duration::from_millis(wait));
+        h.refresh();
+        ["jobs", "jobs-leaving", "toast-icon"].map(|mark| h.cx.debug_bounds(mark).is_some())
+    };
+    let start = |h: &mut Harness| {
+        let id = h.pending(|shelf, _, cx| {
+            shelf
+                .jobs
+                .update(cx, |jobs, cx| jobs.start(shelf.store.workspace(), String::new(), None, JobKind::Other, cx).0)
+        });
+        h.refresh();
+        id
+    };
+    let finish = |h: &mut Harness, id| {
+        h.pending(|shelf, _, cx| {
+            shelf.jobs.update(cx, |jobs, cx| jobs.end(id, cx));
+            shelf.show_toast("Готово".into(), cx);
+        })
+    };
+    let quick = start(&mut h);
+    frame(&mut h, 100);
+    finish(&mut h, quick);
+    assert_eq!(frame(&mut h, 0), [false, false, true], "a quick job shows only its result");
+    h.act(|shelf, _, cx| shelf.dismiss_notice(super::super::Notice::Toast, cx));
+    let long = start(&mut h);
+    assert_eq!(frame(&mut h, 700), [true, false, false]);
+    finish(&mut h, long);
+    assert_eq!(frame(&mut h, 50), [false, true, false], "the controls fade out before the result appears");
+    assert_eq!(frame(&mut h, 300), [false, false, true]);
+}

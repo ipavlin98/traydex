@@ -103,7 +103,8 @@ check failed; automatic checks run without a sign in Settings and only write fai
   enlarged image
   without uncovering its edges, a double-click zooms 3 times at the cursor or back to fit, and the next card starts
   fitted again (SVG and images whose size can't be read don't zoom); text and code are shown with line numbers, the
-  first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes; notes and links in
+  first 2 MB for large files; folders and ZIP archives as a grid of tiles with names and sizes (a tooltip
+  shows a name that doesn't fit and the path inside an archive); notes and links in
   full and editable right away. Everything else (PDF, Office documents, video, HTML and so on) opens with the same
   Windows preview handler as the Explorer preview pane. If there's no handler, you see a thumbnail or icon, the file
   type and an *Open* button.
@@ -244,24 +245,24 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Action | How |
 |---|---|
 | Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings; the reset button brings back the default and turns it on), the tray icon or the hot corner |
-| Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
+| Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first, then the search |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
 | Scroll | The mouse wheel scrolls the shelf, the pages, folder and archive previews, and sideways the tabs, the tile strip and a note's attachments smoothly: each notch glides to its place, quick notches add up. The arrow buttons of the tabs and the tile strip glide too. Sideways, a notch goes straight to the end of the row when that hides nothing you haven't seen whole, instead of stopping with both sides cut. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |
 | Resize | Drag an edge or a corner |
 | Add the clipboard contents | `Ctrl+V` or the *Ctrl V paste from clipboard* button on the shelf |
 | Open the folder with saved content | The folder button in the status bar |
-| Copy cards | `Ctrl+C` copies the selection, the highlighted card or, if neither exists, the current filtered list. The *Selected* bar copies the selection |
+| Copy cards | `Ctrl+C` copies the selection, the highlighted card or, if neither exists, the current filtered list without missing files; a green check in the title bar confirms that the list was copied. The *Selected* bar copies the selection |
 | Clear the current list | The trash button beside the tabs or `Ctrl+Delete` asks before removing matching cards on the current tab. The prompt shows the count and only says originals stay in place when all the cards being cleared refer to external files or folders. Pins and cards referenced by notes that will remain are protected. If the set changes, confirm the new count before clearing |
 | Select cards | A click selects or deselects, `Shift` + click selects a range; switching tabs clears the selection |
-| Move between cards | `↑`/`↓` highlight a card as if hovered, and `Space` previews it. With no selection, `Enter`, `Ctrl+C` and `Delete` act on it; works from the search box too. Moving the mouse brings back normal hover |
+| Move between cards | `↑`/`↓` highlight a card as if hovered, `PageUp`/`PageDown` go a screen up or down, `Home`/`End` go to the first or last card, and `Space` previews it. With no selection, `Enter`, `Ctrl+C` and `Delete` act on it; works from the search box too, except `Home` and `End`, which move the caret there. Moving the mouse brings back normal hover |
 | Select the card under the cursor | `X`, same as clicking the card |
 | Pin a card to the top | The pin button on the card or `P` (acts on the selected cards or, without a selection, the highlighted card). Pinned files, notes, images and links always stay at the start of the shelf with a highlighted pin button; new cards go below them. Clearing the shelf keeps pinned cards; remove one with its cross or `Delete` |
 | Move the selected cards at once | Drag any selected card |
 | Move everything at once | Drag the *Drag everything* row above the search; it counts and takes available cards on the current tab, search included. Missing files are skipped |
 | Select all | `Ctrl+A` |
-| Remove the selected cards | `Delete` or the button on the *Selected* bar |
-| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom. Keyboard shortcuts select the previous query for replacement; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. The search box is hidden while the shelf is empty and while something is dragged over the window |
+| Remove the selected cards | `Delete` or the button on the *Selected* bar; `Ctrl+Z` brings them back, as the tooltip of the cross on a card reminds |
+| Find a card | `/`, `Ctrl+F`, or a click on the search box at the bottom. Keyboard shortcuts select the previous query for replacement; `Enter` opens the highlighted or first match, `Tab` moves focus to the filtered list without clearing the query, `Esc` clears the query and a second `Esc` leaves the search box. Another tab, a changed query and a cleared one show the list from the top. The search box is hidden while the shelf is empty and while something is dragged over the window |
 | Find a setting or a tile | The same search box on Settings and the tiles page highlights matches and shows the current one and their count (`2/7`); `Enter` goes to the next match and `Shift+Enter` to the previous; the other matches get a lighter tint than the current one, and only a match that isn't fully visible is scrolled to the middle of the page when there is room |
 | Edit text in a field | In the search box, note titles and other one-line fields `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes, as in notes. `Ctrl+←`/`Ctrl+→` and `Ctrl+Backspace`/`Ctrl+Delete` work by words, which end at spaces and punctuation such as `\` and `.`; a double click selects a word, a triple click everything. Emoji and letters with accents move and erase whole |
 | Open a card | `Enter`, the arrow button, or a double-click when *Preview on double-click* is off |
@@ -298,7 +299,7 @@ when the first match is further down the text, the preview starts next to it. Wi
 two in longer ones. Tab counters show only what was found.
 
 Files and folders in Traydex are links to the originals. Under the name a card shows the type, the size of a file and
-the folder it's in. If an original is moved or deleted, the card shows *Original unavailable*. Text, pasted images and files from browsers and mail are saved in
+the folder it's in. If an original is moved or deleted, the card shows *Original unavailable*, and its tooltip tells where the original was. Text, pasted images and files from browsers and mail are saved in
 `%LOCALAPPDATA%\Traydex\content`, one folder or file per card; the cards of such files and folders say *Stored only in
 Traydex* instead of a folder. They're deleted together with their card or by *Clear current view*, after the change is
 written to `shelf.json`; originals from Explorer are never touched. With *Delete to the Recycle Bin* (on by default)
@@ -339,7 +340,9 @@ whenever Windows animation effects are on, independently of the *Window animatio
 already stands at the tab that opens first. The knob of a switch slides and the mark behind the chosen color circle
 glides to the new choice in the same way. These marks are drawn between device pixels, and a late frame slows them
 down instead of making them jump. The check mark and the error icon in the title bar draw themselves when they
-appear, and the arrow of an open drop-down list turns up. With animation effects off, all of them change at once.
+appear, and the arrow of an open drop-down list turns up. The progress and stop buttons appear there only when a job
+lasts longer than 0.2 s and then stay for at least 0.4 s, so they never flash. They fade out first, and only then the
+result icon draws itself in their place. With animation effects off, all of them change at once.
 
 ### Color themes
 

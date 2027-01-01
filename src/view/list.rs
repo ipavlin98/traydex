@@ -146,7 +146,7 @@ impl Shelf {
                                                 shelf.toggle_tab_menu(filter, cx);
                                             }),
                                         )
-                                        .when(!open, |d| d.tooltip(hint(t, Tip::muted(tr().tab_menu))))
+                                        .when(!open && !active, |d| d.tooltip(hint(t, Tip::muted(tr().tab_menu))))
                                     })
                                     .when(open, |d| d.child(self.tab_menu(t, filter, window, cx)))
                             })),

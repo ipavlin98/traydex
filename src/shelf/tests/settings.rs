@@ -576,6 +576,42 @@ fn the_transparency_slider_follows_clicks_and_drags_by_one_percent(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_dimmed_slider_has_no_bar_showing_through_its_knob(cx: &mut TestAppContext) {
+    let mut h = open(cx, true);
+    h.cx.simulate_resize(size(px(600.), px(1600.)));
+    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    for (percent, bars) in [(0, 1), (20, 2), (40, 1)] {
+        h.configure(|settings| settings.transparency = percent);
+        h.refresh();
+        let area = h.cx.debug_bounds("slider:transparency").expect("slider");
+        let painted = h.cx.update(|window, _| {
+            let area = area.scale(window.scale_factor());
+            let quads = window.painted_quads().into_iter().map(|quad| (quad.bounds, quad.content_mask.bounds));
+            quads
+                .filter(|(quad, _)| area.contains(&quad.center()) && quad.size.height < area.size.height)
+                .collect::<Vec<_>>()
+        });
+        let (knob, rails): (Vec<_>, Vec<_>) =
+            painted.into_iter().partition(|(quad, _)| quad.size.width == quad.size.height);
+        let face = knob.first().expect("the knob").0;
+        assert_eq!(rails.len(), bars, "{percent}%: {rails:?}");
+        for (rail, _) in rails {
+            for (face, shown) in &knob {
+                let common = rail.intersect(&face.intersect(shown));
+                assert!(common.is_empty(), "{percent}%: {rail:?} goes under the knob at {common:?}");
+            }
+            let filled = rail.left() < face.left();
+            let reach = if filled { rail.right() - face.left() } else { face.right() - rail.left() };
+            let seam = if filled { 1. } else { 0. };
+            assert_eq!(
+                reach.0, seam,
+                "{percent}%: the filled bar covers the soft edge of the knob, the other one meets it"
+            );
+        }
+    }
+}
+
+#[gpui::test]
 fn the_shake_slider_picks_every_level_and_turns_off_at_its_start(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
     h.cx.simulate_resize(size(px(600.), px(1600.)));

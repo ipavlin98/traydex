@@ -1,7 +1,91 @@
+use super::motion::Veil;
 use super::*;
+
+struct Working {
+    veil: Veil,
+    fraction: Option<f32>,
+    alert: bool,
+    toast: bool,
+}
 
 fn crumb_dot(t: Theme, mark: &'static str) -> Div {
     div().marked(mark).flex_shrink_0().font_weight(FontWeight::SEMIBOLD).text_color(t.faint).child("·")
+}
+
+fn job_slot(id: &'static str) -> Stateful<Div> {
+    div().id(id).size(rem(BAR_BUTTON)).flex_shrink_0().flex().items_center().justify_center()
+}
+
+fn progress_ring(t: Theme, fraction: Option<f32>) -> Div {
+    let ring = |path: SharedString, color: Rgba| {
+        svg().path(path).size(rem(glyph::M)).absolute().top_0().left_0().text_color(color)
+    };
+    let arc = match fraction {
+        Some(fraction) => {
+            let percent = (fraction.clamp(0., 1.) * 100.).round() as u32;
+            ring(format!("ring-{percent}").into(), t.accent).into_any_element()
+        }
+        None => ring("ring-25".into(), t.accent)
+            .with_animation("job-spin", Animation::new(timing::SPIN).repeat(), |svg, delta| {
+                svg.with_transformation(Transformation::rotate(percentage(delta)))
+            })
+            .into_any_element(),
+    };
+    div().relative().size(rem(glyph::M)).child(ring("ring-track".into(), t.border_strong)).child(arc)
+}
+
+#[derive(IntoElement)]
+struct Status {
+    theme: Theme,
+    animated: bool,
+    fraction: Option<f32>,
+    controls: Option<Div>,
+    alert: Option<AnyElement>,
+    toast: Option<AnyElement>,
+    pin: Stateful<Div>,
+}
+
+impl RenderOnce for Status {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { theme: t, animated, fraction, controls, alert, toast, pin } = self;
+        let now = cx.background_executor().now();
+        let running = controls.is_some();
+        let notices = (alert.is_some(), toast.is_some());
+        let state = window.use_keyed_state("working", cx, |_, _| Working {
+            veil: Veil::hidden(now),
+            fraction: None,
+            alert: false,
+            toast: false,
+        });
+        let ((level, moving), fraction, standing) = state.update(cx, |working, _| {
+            if running {
+                working.fraction = fraction;
+                (working.alert, working.toast) = notices;
+            }
+            (working.veil.follow(running, animated, now), working.fraction, (working.alert, working.toast))
+        });
+        if moving {
+            window.request_animation_frame();
+        }
+        let leaving = !running && level > 0.;
+        let (alert, toast) =
+            if leaving { (alert.filter(|_| standing.0), toast.filter(|_| standing.1)) } else { (alert, toast) };
+        let slots = 1 + usize::from(alert.is_some()) + usize::from(toast.is_some());
+        let row = || div().flex().flex_shrink_0().items_center().gap(rem(BUTTON_GAP));
+        let ghost = leaving.then(|| {
+            row()
+                .marked("jobs-leaving")
+                .opacity(level)
+                .absolute()
+                .top_0()
+                .right(rem((BAR_BUTTON + BUTTON_GAP) * slots as f32))
+                .child(job_slot("jobs-stop").child(icon("stop", t.muted, glyph::M)))
+                .child(job_slot("jobs").child(progress_ring(t, fraction)))
+        });
+        row()
+            .children(controls.map(|controls| controls.opacity(level)))
+            .child(row().relative().children(ghost).children(alert).children(toast).child(pin))
+    }
 }
 
 impl Shelf {
@@ -143,7 +227,6 @@ impl Shelf {
         let page = self.page();
         let settings = page == Page::Settings;
         let actions = matches!(page, Page::Actions | Page::Edit);
-        let pinned = self.store().settings().pinned;
         div()
             .marked("title-buttons")
             .relative()
@@ -156,33 +239,7 @@ impl Shelf {
             .child(tiles::probe(move |bounds| {
                 trailing.set(Caption { trailing: bounds.size.width.into(), ..trailing.get() })
             }))
-            .when_some(self.jobs(cx).last(), |d, job| {
-                let count = self.jobs(cx).iter().count();
-                let tip = if count > 1 {
-                    Tip::plain(fill(tr().stop_all, count))
-                } else {
-                    Tip::plain(tr().stop).line(Tip::muted(job.label.clone()))
-                };
-                d.child(
-                    icon_button(t, "jobs-stop", "stop", tip, false)
-                        .marked("jobs-stop")
-                        .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.stop_jobs(cx))),
-                )
-            })
-            .when_some(self.job_indicator(t, cx), |d, indicator| d.child(indicator))
-            .when_some(self.notice_indicator(t, Notice::Alert, cx), |d, indicator| d.child(indicator))
-            .when_some(self.notice_indicator(t, Notice::Toast, cx), |d, indicator| d.child(indicator))
-            .child(
-                icon_button(
-                    t,
-                    "pin",
-                    "pin",
-                    Tip::keys(if pinned { tr().pin_on } else { tr().pin_off }, &self.keys(Command::Pin)),
-                    pinned,
-                )
-                .marked("pin")
-                .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_pinned(cx))),
-            )
+            .child(self.title_status(t, cx))
             .child(
                 icon_button(t, "actions", "zap", Tip::keys(tr().actions, &self.keys(Command::Actions)), actions)
                     .marked("actions")
@@ -206,49 +263,69 @@ impl Shelf {
             )
     }
 
-    fn job_indicator(&self, t: Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let jobs = self.jobs(cx);
-        jobs.last()?;
-        let ring = |path: SharedString, color: Rgba| {
-            svg().path(path).size(rem(glyph::M)).absolute().top_0().left_0().text_color(color)
-        };
-        let arc = match jobs.fraction() {
-            Some(fraction) => {
-                let percent = (fraction.clamp(0., 1.) * 100.).round() as u32;
-                ring(format!("ring-{percent}").into(), t.accent).into_any_element()
-            }
-            None => ring("ring-25".into(), t.accent)
-                .with_animation("job-spin", Animation::new(timing::SPIN).repeat(), |svg, delta| {
-                    svg.with_transformation(Transformation::rotate(percentage(delta)))
-                })
-                .into_any_element(),
-        };
-        let navigable = jobs.iter().any(|job| job.place().is_some());
-        let jobs = self.jobs_entity();
-        Some(
+    fn title_status(&self, t: Theme, cx: &mut Context<Self>) -> Status {
+        let pinned = self.store().settings().pinned;
+        let fraction = self.jobs(cx).fraction();
+        let controls = self.stop_button(t, cx).map(|stop| {
             div()
-                .id("jobs")
-                .marked("jobs")
-                .size(rem(BAR_BUTTON))
-                .flex_shrink_0()
                 .flex()
+                .flex_shrink_0()
                 .items_center()
-                .justify_center()
-                .rounded(rem(radius::SMALL))
-                .when(navigable, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.bg(t.hover))
-                        .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.open_job(window, cx)))
-                })
-                .child(
-                    div().relative().size(rem(glyph::M)).child(ring("ring-track".into(), t.border_strong)).child(arc),
-                )
-                .tooltip(move |_, cx| {
-                    let jobs = jobs.clone();
-                    cx.new(|cx| JobsHint { _observer: cx.observe(&jobs, |_, _, cx| cx.notify()), jobs, theme: t })
-                        .into()
-                }),
+                .gap(rem(BUTTON_GAP))
+                .child(stop)
+                .child(self.job_indicator(t, fraction, cx))
+        });
+        Status {
+            theme: t,
+            animated: self.animation_effects(),
+            fraction,
+            controls,
+            alert: self.notice_indicator(t, Notice::Alert, cx),
+            toast: self.notice_indicator(t, Notice::Toast, cx),
+            pin: icon_button(
+                t,
+                "pin",
+                "pin",
+                Tip::keys(if pinned { tr().pin_on } else { tr().pin_off }, &self.keys(Command::Pin)),
+                pinned,
+            )
+            .marked("pin")
+            .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.toggle_pinned(cx))),
+        }
+    }
+
+    fn stop_button(&self, t: Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let jobs = self.jobs(cx);
+        let label = jobs.last()?.label.clone();
+        let count = jobs.iter().count();
+        let tip = if count > 1 {
+            Tip::plain(fill(tr().stop_all, count))
+        } else {
+            Tip::plain(tr().stop).line(Tip::muted(label))
+        };
+        Some(
+            icon_button(t, "jobs-stop", "stop", tip, false)
+                .marked("jobs-stop")
+                .on_click(cx.safe_listener(|shelf, _, _, cx| shelf.stop_jobs(cx))),
         )
+    }
+
+    fn job_indicator(&self, t: Theme, fraction: Option<f32>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let navigable = self.jobs(cx).iter().any(|job| job.place().is_some());
+        let jobs = self.jobs_entity();
+        job_slot("jobs")
+            .marked("jobs")
+            .rounded(rem(radius::SMALL))
+            .when(navigable, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(t.hover))
+                    .on_click(cx.safe_listener(|shelf, _, window, cx| shelf.open_job(window, cx)))
+            })
+            .child(progress_ring(t, fraction))
+            .tooltip(move |_, cx| {
+                let jobs = jobs.clone();
+                cx.new(|cx| JobsHint { _observer: cx.observe(&jobs, |_, _, cx| cx.notify()), jobs, theme: t }).into()
+            })
     }
 
     fn notice_indicator(&self, t: Theme, notice: Notice, cx: &mut Context<Self>) -> Option<AnyElement> {

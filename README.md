@@ -223,6 +223,7 @@ Selection takes priority over the pointer when copying, opening, pinning or remo
 | Search | `/` or `Ctrl+F` |
 | Preview | `Space` or double-click |
 | Open | `Enter` |
+| Move between cards | Arrows, `PageUp`/`PageDown`, `Home`/`End` |
 | Clear the current tab or search results | `Ctrl+Delete` |
 | Copy, delete, undo removal | `Ctrl+C`, `Delete`, `Ctrl+Z` |
 | Undo, redo in text fields | `Ctrl+Z`, `Ctrl+Y` |

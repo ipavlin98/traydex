@@ -58,12 +58,18 @@ impl Shelf {
         });
     }
 
+    pub(super) fn scroll_to_start(&self) {
+        self.scroll(Page::Shelf).set_offset(Point::default());
+    }
+
     pub(super) fn reveal_row(&self, row: usize) {
         let rows = self.rows.get();
         let scroll = self.scroll(Page::Shelf);
         let view = f32::from(scroll.bounds().size.height);
         let top = if row == 0 { 0. } else { rows.top + row as f32 * rows.pitch };
-        let bottom = rows.top + row as f32 * rows.pitch + rows.pitch - rows.gap;
+        let max = f32::from(scroll.max_offset().y).max(0.);
+        let last = (row + 1) * rows.columns >= self.visible_items().len();
+        let bottom = if last { max + view } else { rows.top + row as f32 * rows.pitch + rows.pitch - rows.gap };
         let scrolled = -f32::from(scroll.offset().y);
         let target = if top < scrolled {
             top
@@ -72,8 +78,7 @@ impl Shelf {
         } else {
             return;
         };
-        let target = target.clamp(0., f32::from(scroll.max_offset().y).max(0.));
-        scroll.set_offset(point(px(0.), px(-target)));
+        scroll.set_offset(point(px(0.), px(-target.clamp(0., max))));
     }
 
     pub(super) fn selected_items(&self) -> Vec<Item> {
@@ -82,7 +87,10 @@ impl Shelf {
 
     fn target_items(&self) -> Vec<Item> {
         if self.selection.is_empty() {
-            self.visible_items().into_iter().cloned().collect()
+            let visible = self.visible_items();
+            let present: Vec<Item> =
+                visible.iter().filter(|item| self.catalog.exists(&item.id)).map(|item| (*item).clone()).collect();
+            if present.is_empty() { visible.into_iter().cloned().collect() } else { present }
         } else {
             self.selected_items()
         }
@@ -356,6 +364,7 @@ impl Shelf {
             }
             self.stop_pulse(cx);
             self.reveal_tab();
+            self.scroll_to_start();
             self.fit(cx);
             self.selection.reset();
             self.hover.clear();
@@ -443,11 +452,36 @@ impl Shelf {
             None if delta > 0 => 0,
             None => last,
         };
-        let Some(key) = order.get(next) else {
+        self.hover_at(&order, next, cx);
+    }
+
+    pub(super) fn jump_hover(&mut self, key: &str, cx: &mut Context<Self>) {
+        let order = self.visible_ids();
+        let Some(last) = order.len().checked_sub(1) else {
+            return;
+        };
+        let (rows, scroll) = (self.rows.get(), self.scroll(Page::Shelf));
+        let (columns, pitch) = (rows.columns.max(1), rows.pitch.max(1.));
+        let fitting = (f32::from(scroll.bounds().size.height) / pitch) as usize;
+        let page = fitting.saturating_sub(1).max(1) * columns;
+        let top = (-f32::from(scroll.offset().y) / pitch) as usize * columns;
+        let current = self.hovered_item().and_then(|key| order.iter().position(|id| *id == key)).unwrap_or(top);
+        let next = match key {
+            "home" => 0,
+            "end" => last,
+            "pageup" => current.saturating_sub(page),
+            "pagedown" => (current + page).min(last),
+            _ => return,
+        };
+        self.hover_at(&order, next, cx);
+    }
+
+    fn hover_at(&mut self, order: &[ItemId], index: usize, cx: &mut Context<Self>) {
+        let Some(key) = order.get(index) else {
             return;
         };
         self.hover.step_to(Hovered::Item(key.clone()));
-        self.reveal_row(next / self.rows.get().columns.max(1));
+        self.reveal_row(index / self.rows.get().columns.max(1));
         cx.notify();
     }
 

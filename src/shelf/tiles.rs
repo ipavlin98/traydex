@@ -1,4 +1,4 @@
-use super::{Editor, Ended, Job, JobKind, Page, Screen, Shelf, Waiting};
+use super::{Editor, Ended, Job, JobKind, Notice, Page, Screen, Shelf, Waiting};
 use crate::actions::{self, Action, Field, Presence, Slot, TileId, Tiles, Tool};
 use crate::geometry;
 use crate::glide::Glide;
@@ -99,6 +99,7 @@ impl Shelf {
         let subject = payload.subject();
         let storage = self.store.storage().clone();
         let services = self.services.clone();
+        self.dismiss_notice(Notice::Toast, cx);
         let id = self.run_job(
             cx,
             JobKind::Action { tile, timeout },
