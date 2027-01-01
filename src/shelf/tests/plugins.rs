@@ -43,7 +43,7 @@ fn dropped_bundle_installs_a_plugin_while_other_files_land_on_the_shelf(cx: &mut
     assert_eq!(installed, ["resize"]);
     let tile =
         h.read(|shelf| shelf.tiles.find(&actions::Slot::Custom("resize".into(), None))).expect("the tile is added");
-    assert_eq!(h.read(|shelf| shelf.editor().map(|editor| editor.tile)), Some(tile), "its settings open at once");
+    assert_eq!(h.editing(), Some(tile), "its settings open at once");
     assert_eq!(h.toast(), Some(fill(tr().plugin_installed, "Уменьшить фото")));
 }
 
@@ -56,7 +56,7 @@ fn reinstalled_plugin_opens_the_settings_of_its_existing_tile(cx: &mut TestAppCo
     archive(&bundle, &[("action.json", MANIFEST.as_bytes()), ("main.ps1", b"exit 0")]);
     h.send(Event::Drop(Payload::Paths(vec![bundle])));
     assert_eq!(h.read(|shelf| shelf.tiles.len()), tiles, "no second tile");
-    assert_eq!(h.read(|shelf| shelf.editor().map(|editor| editor.tile)), Some(tile));
+    assert_eq!(h.editing(), Some(tile));
 }
 
 fn resize_bundle(h: &Harness, multiple: bool) -> PathBuf {
@@ -262,43 +262,39 @@ fn disabled_plugin_ignores_values_reset_to_the_manifest_defaults(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn plugin_file_setting_accepts_a_text_file(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| {
-        plant_plugin(store.storage(), &MANIFEST.replace("folder", "file"));
-    });
-    let tile = add_plugin_tile(&mut h);
-    let prompt = h.sandbox.file("english.txt", "Translate");
-    h.fake.state().picked.push_back(Ok(Some(prompt.clone())));
-    h.act(|shelf, _, cx| shelf.pick_value(tile, "target".into(), false, cx));
-    assert!(h.fake.calls().contains(&Call::Pick(tr().pick_file.into(), PathPicker::File)));
-    let saved = saved_tiles(&h).pop().expect("saved tile");
-    assert_eq!(serde_json::to_value(saved).expect("json")["values"]["target"], json!(prompt));
-}
-
-#[gpui::test]
 fn plugin_settings_get_editor_fields_and_are_saved(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, with_plugin);
+    let manifest = MANIFEST.replace(
+        r#"{"key": "target", "label": "Папка", "type": "folder"}"#,
+        r#"{"key": "target", "label": "Папка", "type": "folder"}, {"key": "prompt", "label": "Файл", "type": "file"}"#,
+    );
+    let mut h = open_with(cx, true, move |_, store, _| plant_plugin(store.storage(), &manifest));
     let tile = add_plugin_tile(&mut h);
     h.act(|shelf, window, cx| shelf.open_editor(tile, None, window, cx));
     let fields: Vec<(String, Entity<crate::input::TextInput>)> =
         h.read(|shelf| shelf.editor().expect("editor").settings.clone());
     let keys: Vec<&str> = fields.iter().map(|(key, _)| key.as_str()).collect();
-    assert_eq!(keys, ["quality", "target"], "a toggle needs no text field");
+    assert_eq!(keys, ["quality", "target", "prompt"], "a toggle needs no text field");
 
     let (_, quality) = fields.first().expect("quality field").clone();
     h.act(|_, window, cx| quality.update(cx, |input, cx| input.focus(window, cx)));
     h.cx.simulate_input("90 %");
     h.act(|shelf, _, cx| shelf.set_value(tile, "keep", Value::Bool(true), cx));
     let folder = h.sandbox.folder("Готовые фото");
+    let prompt = h.sandbox.file("english.txt", "Translate");
     h.fake.state().picked.push_back(Ok(Some(folder.clone())));
-    h.act(|shelf, _, cx| shelf.pick_value(tile, "target".into(), true, cx));
+    h.fake.state().picked.push_back(Ok(Some(prompt.clone())));
+    h.act(|shelf, _, cx| {
+        shelf.pick_value(tile, "target".into(), true, cx);
+        shelf.pick_value(tile, "prompt".into(), false, cx);
+    });
 
     assert!(h.fake.calls().contains(&Call::Pick(tr().pick_folder.into(), PathPicker::Folder)));
+    assert!(h.fake.calls().contains(&Call::Pick(tr().pick_file.into(), PathPicker::File)));
     let (_, target) = fields.get(1).expect("target field").clone();
     assert_eq!(h.cx.update(|_, cx| target.read(cx).text().to_string()), folder.display().to_string());
     let saved = saved_tiles(&h).pop().expect("saved tile");
     let json = serde_json::to_value(&saved).expect("json");
-    assert_eq!(json["values"], json!({"quality": "90 %", "keep": true, "target": folder}));
+    assert_eq!(json["values"], json!({"quality": "90 %", "keep": true, "target": folder, "prompt": prompt}));
     h.act(|shelf, _, cx| shelf.remove_action(tile, cx));
     add_plugin_tile(&mut h);
     let restored = serde_json::to_value(saved_tiles(&h).pop().expect("restored tile")).expect("json");
@@ -314,8 +310,7 @@ fn clicks_around_the_uninstall_button_up_to_the_card_border_are_taken_by_the_but
     });
     h.keys("/");
     h.cx.simulate_input("Уменьшить");
-    h.cx.update(|window, _| window.refresh());
-    h.cx.run_until_parked();
+    h.refresh();
     let tiles = h.read(|shelf| shelf.tiles.len());
     let card = h.cx.debug_bounds("chip:plugin:resize").expect("the plugin card is rendered");
     let border = px(size::HAIRLINE / 2.);

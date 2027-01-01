@@ -1,5 +1,5 @@
 use super::{GRID, Probe};
-use crate::{helper, input, wait, win};
+use crate::{helper, suites, wait, win};
 use anyhow::{Result, bail};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -64,11 +64,7 @@ impl Probe<'_> {
             bail!("the window is covered even after making it topmost: {}", covered.join(", "));
         }
         if win::foreground() != panel {
-            let helper = self.ctx.layout.helper;
-            input::click(POINT { x: (helper.left + helper.right) / 2, y: (helper.top + helper.bottom) / 2 })?;
-            wait("the helper window became active", Duration::from_secs(3), || {
-                (win::foreground() == helper::window()).then_some(())
-            })?;
+            suites::focus_helper(self.ctx)?;
             win::set_foreground(panel);
             wait("the panel became active", Duration::from_secs(3), || (win::foreground() == panel).then_some(()))?;
         }

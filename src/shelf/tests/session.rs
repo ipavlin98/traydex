@@ -34,7 +34,7 @@ fn near_cursor_is_locked_while_auto_show_is_off_and_kept_for_later(cx: &mut Test
         store.settings_mut().corner = Some(Corner::TopRight);
         store.settings_mut().corner_drag = true;
     });
-    h.configure(Settings::toggle_near_cursor);
+    h.configure(|s| s.toggle(Preference::NearCursor, |s| &mut s.near_cursor));
     assert!(h.read(|shelf| shelf.store.settings().near_cursor), "a flip while auto-show is off is ignored");
     h.fake.state().buttons = true;
     h.send(Event::DragToCorner);
@@ -80,48 +80,37 @@ fn shake_level_is_locked_while_auto_show_is_off_and_kept_for_later(cx: &mut Test
 }
 
 #[gpui::test]
-fn corner_drag_is_locked_only_while_the_window_shows_at_once(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| {
-        store.settings_mut().corner = Some(Corner::TopRight);
-        store.settings_mut().corner_drag = true;
-    });
+fn corner_drag_follows_hot_corner_auto_show_and_shake(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |_, store, _| store.settings_mut().automatic = false);
     let last = |h: &Harness| h.fake.calls().into_iter().rev().find(|call| matches!(call, Call::CornerDrag(_)));
+    assert!(!h.saved().settings().corner_drag, "off by default: corners react only to the cursor");
+    h.fake.take_calls();
+    h.configure(|s| s.toggle(Preference::CornerDrag, |s| &mut s.corner_drag));
+    assert!(!h.read(|shelf| shelf.store.settings().corner_drag), "locked while no corner is chosen");
+    assert_eq!(last(&h), None);
+    h.configure(|s| {
+        s.corner = Some(Corner::TopRight);
+        s.toggle(Preference::CornerDrag, |s| &mut s.corner_drag);
+    });
+    assert!(h.saved().settings().corner_drag);
+    assert_eq!(last(&h), Some(Call::CornerDrag(true)));
+    h.configure(|s| s.automatic = true);
     assert_eq!(last(&h), Some(Call::CornerDrag(false)), "the window already shows on every drag");
-    h.configure(Settings::toggle_corner_drag);
+    h.configure(|s| s.toggle(Preference::CornerDrag, |s| &mut s.corner_drag));
     assert!(h.read(|shelf| shelf.store.settings().corner_drag), "a flip while the window shows at once is ignored");
     h.configure(|s| s.automatic = false);
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "without auto-show the kept choice comes back");
     h.configure(|s| s.automatic = true);
-    assert_eq!(last(&h), Some(Call::CornerDrag(false)));
     h.configure(|s| s.set_shake(ShakeLevel::LOW));
     assert_eq!(last(&h), Some(Call::CornerDrag(true)), "the corner works alongside the shake");
-    h.configure(Settings::toggle_corner_drag);
+    h.configure(|s| s.toggle(Preference::CornerDrag, |s| &mut s.corner_drag));
     assert!(!h.saved().settings().corner_drag, "the switch is free while the window waits for a shake");
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
     h.configure(|s| {
-        s.toggle_corner_drag();
+        s.toggle(Preference::CornerDrag, |s| &mut s.corner_drag);
         s.set_shake(ShakeLevel::OFF);
     });
     assert_eq!(last(&h), Some(Call::CornerDrag(false)));
-}
-
-#[gpui::test]
-fn corner_drag_switch_needs_a_hot_corner_and_reaches_the_system(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| store.settings_mut().automatic = false);
-    assert!(!h.saved().settings().corner_drag, "off by default: corners react only to the cursor");
-    h.fake.take_calls();
-    h.configure(Settings::toggle_corner_drag);
-    assert!(!h.read(|shelf| shelf.store.settings().corner_drag), "locked while no corner is chosen");
-    assert!(!h.fake.calls().iter().any(|call| matches!(call, Call::CornerDrag(_))));
-    h.configure(|s| {
-        s.corner = Some(Corner::TopRight);
-        s.toggle_corner_drag();
-    });
-    assert!(h.saved().settings().corner_drag);
-    assert_eq!(h.fake.calls().last(), Some(&Call::CornerDrag(true)));
-    h.configure(Settings::toggle_corner_drag);
-    assert!(!h.saved().settings().corner_drag);
-    assert_eq!(h.fake.calls().last(), Some(&Call::CornerDrag(false)));
 }
 
 #[gpui::test]

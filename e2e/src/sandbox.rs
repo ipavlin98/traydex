@@ -109,7 +109,7 @@ pub fn cleanup(sandbox: &Sandbox) -> Vec<String> {
     let ours = win::processes_under(&sandbox.root);
     for pid in &ours {
         if let Some(relay) = app::relay_of(*pid) {
-            win::post(relay, windows::Win32::UI::WindowsAndMessaging::WM_APP + 5, 0, 0);
+            win::post(relay, app::QUIT, 0, 0);
         }
     }
     for _ in 0..60 {

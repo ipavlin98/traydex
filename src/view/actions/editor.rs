@@ -41,11 +41,7 @@ impl Shelf {
                 })
             })
             .collect();
-        labelled(t, tr().search_engine).child(div().flex().flex_col().gap(rem(space::S)).children(grid(
-            cells,
-            ENGINE_COLUMNS,
-            space::S,
-        )))
+        labelled(t, tr().search_engine).child(grid(cells, ENGINE_COLUMNS, space::S))
     }
 
     fn ocr_languages(&self, t: Theme, tile: TileId, current: &str, cx: &mut Context<Self>) -> Div {
@@ -76,15 +72,11 @@ impl Shelf {
                 )
             })
             .collect();
-        labelled(t, tr().ocr_language)
-            .child(div().marked("ocr-languages").flex().flex_col().gap(rem(space::S)).children(grid(
-                cells,
-                LANGUAGE_COLUMNS,
-                space::S,
-            )))
-            .child(div().flex().child(
+        labelled(t, tr().ocr_language).child(grid(cells, LANGUAGE_COLUMNS, space::S).marked("ocr-languages")).child(
+            div().flex().child(
                 link(t, "ocr-language-add", tr().ocr_language_add, WINDOWS_LANGUAGES, cx).marked("ocr-language-add"),
-            ))
+            ),
+        )
     }
 
     fn extras(&self, t: Theme, tile: TileId, action: &Action, text_width: f32, cx: &mut Context<Self>) -> Option<Div> {
@@ -178,16 +170,7 @@ impl Shelf {
 
     fn plugin_settings(&self, t: Theme, tile: TileId, custom: &Custom, cx: &mut Context<Self>) -> Div {
         let Some(plugin) = custom.plugin() else {
-            return div()
-                .marked("plugin-missing")
-                .flex()
-                .items_start()
-                .gap(rem(space::S))
-                .text_size(rem(text::SMALL))
-                .line_height(rem(line::SMALL))
-                .text_color(t.danger)
-                .child(icon("alert", t.danger, glyph::S))
-                .child(div().flex_1().min_w_0().child(fill(tr().plugin_missing, &custom.id)));
+            return alert_note("plugin-missing", t.danger, fill(tr().plugin_missing, &custom.id));
         };
         let rows: Vec<Div> = plugin
             .settings()

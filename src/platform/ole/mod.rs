@@ -127,6 +127,14 @@ fn wide_string(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&words)
 }
 
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+fn crlf(text: &str) -> String {
+    text.replace('\r', "").replace('\n', "\r\n")
+}
+
 pub fn copy(parcel: Parcel) -> anyhow::Result<()> {
     let data: IDataObject = Data::new(parcel)?.into();
     unsafe { OleSetClipboard(&data)? };

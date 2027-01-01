@@ -63,10 +63,6 @@ impl Selection {
         self.anchor = Some(id.clone());
     }
 
-    pub(super) fn remove(&mut self, id: &ItemId) {
-        self.ids.remove(id);
-    }
-
     pub(super) fn retain(&mut self, keep: impl Fn(&ItemId) -> bool) {
         self.ids.retain(keep);
     }

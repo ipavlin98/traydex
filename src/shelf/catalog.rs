@@ -136,8 +136,7 @@ impl Shelf {
                     Err(error) => log::warn!("Couldn't describe the items: {error:#}"),
                 }
                 shelf.refresh_mentions(cx);
-                shelf.load_thumbnails(cx);
-                shelf.sync_animations(cx);
+                shelf.sync_media(cx);
                 cx.notify();
             },
         );
@@ -159,12 +158,16 @@ impl Shelf {
                 }
                 if changed && shelf.catalog.searching() {
                     shelf.update_hits(cx);
-                    shelf.load_thumbnails(cx);
-                    shelf.sync_animations(cx);
+                    shelf.sync_media(cx);
                     cx.notify();
                 }
             },
         );
+    }
+
+    pub(super) fn sync_media(&mut self, cx: &mut Context<Self>) {
+        self.load_thumbnails(cx);
+        self.sync_animations(cx);
     }
 
     pub(super) fn load_thumbnails(&mut self, cx: &mut Context<Self>) {

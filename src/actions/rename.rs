@@ -52,11 +52,11 @@ pub struct Batch {
 
 impl Batch {
     pub fn ready(&self, rule: Rule, name: &str) -> bool {
-        rule != Rule::Name || !clean(name).is_empty()
+        rule != Rule::Name || !clean_name(name, None).is_empty()
     }
 
     pub fn plan(&self, rule: Rule, name: &str) -> Vec<(PathBuf, PathBuf)> {
-        let label = clean(name);
+        let label = clean_name(name, None);
         let mut groups: HashMap<&str, usize> = HashMap::new();
         for entry in &self.entries {
             *groups.entry(entry.date.as_str()).or_default() += 1;
@@ -142,10 +142,6 @@ fn date_at(chars: &[char]) -> Option<String> {
     }
     let valid = (1990..=2099).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day);
     valid.then(|| format!("{year:04}-{month:02}-{day:02}"))
-}
-
-fn clean(name: &str) -> String {
-    clean_name(name, None)
 }
 
 fn letter(c: char) -> Option<&'static str> {

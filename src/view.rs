@@ -177,16 +177,21 @@ fn lane_edges(scroll: &ScrollHandle) -> [bool; 2] {
     Edge::BOTH.map(|edge| edge.hidden(offset, max))
 }
 
-fn side_fades(t: Theme, lane: Lane, scroll: ScrollHandle, buttons: [bool; 2]) -> impl IntoElement {
+fn side_fades(t: Theme, scroll: ScrollHandle, lane: Option<(Lane, [bool; 2])>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            let inset = scaled(lane_inset(lane), window);
             let hidden = lane_edges(&scroll);
-            if hidden != buttons {
-                let view = window.current_view();
-                cx.defer(move |cx| cx.notify(view));
-            }
+            let (inset, buttons) = match lane {
+                Some((lane, buttons)) => {
+                    if hidden != buttons {
+                        let view = window.current_view();
+                        cx.defer(move |cx| cx.notify(view));
+                    }
+                    (scaled(lane_inset(lane), window), buttons)
+                }
+                None => (px(0.), [false, false]),
+            };
             for ((edge, button), hidden) in Edge::BOTH.into_iter().zip(buttons).zip(hidden) {
                 if !button && hidden {
                     let [_, body] =
@@ -202,6 +207,10 @@ fn side_fades(t: Theme, lane: Lane, scroll: ScrollHandle, buttons: [bool; 2]) ->
     .size_full()
 }
 
+pub(super) fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
+
 fn text_width(window: &Window, text: &str) -> f32 {
     measure(window, text, TEXT_SIZE)
 }
@@ -210,7 +219,7 @@ impl Shelf {
     fn lane_covers(&self, t: Theme, lane: Lane, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let scroll = self.lane(lane);
         let buttons = lane_edges(scroll);
-        let fades = side_fades(t, lane, scroll.clone(), buttons).into_any_element();
+        let fades = side_fades(t, scroll.clone(), Some((lane, buttons))).into_any_element();
         let sides = Edge::BOTH.into_iter().zip(buttons).filter(|(_, shown)| *shown);
         std::iter::once(fades)
             .chain(sides.map(|(edge, _)| self.scroll_button(t, lane, edge, cx).into_any_element()))

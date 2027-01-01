@@ -187,12 +187,6 @@ impl Shelf {
         })
     }
 
-    fn item_state(&self, item: &Item) -> (bool, bool) {
-        let selected = self.selection().contains(&item.id);
-        let exists = self.catalog().meta(&item.id).is_none_or(|m| m.exists);
-        (selected, exists)
-    }
-
     fn cited_badge(&self, t: Theme, item: &Item) -> Option<Stateful<Div>> {
         let names: Vec<&str> = self
             .catalog()
@@ -256,7 +250,7 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let key = item.id.clone();
-        let (selected, _) = self.item_state(item);
+        let selected = self.selection().contains(&key);
         let preview = if selected {
             badge_icon(t, "check", ICON_SIZE, true)
         } else {
@@ -386,7 +380,8 @@ impl Shelf {
         let scale = design::scale(window);
         let edge = design::device(size::HAIRLINE, window.scale_factor()) / scale;
         let text_width = (width - (design::snap(TILE_PADDING, scale) + edge) * 2.).max(20.);
-        let (selected, exists) = self.item_state(item);
+        let selected = self.selection().contains(&key);
+        let exists = self.catalog().exists(&key);
         let level = self.pulse_level(&key, cx);
         let t = if selected { pulse_background(t, level) } else { t };
         let tint = Rgba { a: if selected { 1. } else { level }, ..t.accent };

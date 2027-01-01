@@ -146,16 +146,13 @@ fn run(s: &mut Session) {
         let mut expected = vec![kept, sent];
         expected.sort();
         expect_eq("saved shelf items", expected, paths)?;
-        let leftovers: Vec<String> = fs::read_dir(&data)?
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.ends_with(".tmp"))
-            .collect();
+        let leftovers: Vec<String> = super::listing(&data).into_iter().filter(|name| name.ends_with(".tmp")).collect();
         expect_eq("unfinished temp files in the profile", Vec::<String>::new(), leftovers)?;
-        let temp: Vec<String> = fs::read_dir(ctx.sandbox.profile.join("Temp"))
-            .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-            .unwrap_or_default();
-        expect_eq("the test profile temp folder is empty", Vec::<String>::new(), temp)?;
+        expect_eq(
+            "the test profile temp folder is empty",
+            Vec::<String>::new(),
+            super::listing(&ctx.sandbox.profile.join("Temp")),
+        )?;
         Ok(())
     });
 

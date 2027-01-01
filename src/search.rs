@@ -38,7 +38,7 @@ fn fold(c: char) -> char {
     }
 }
 
-pub fn folded(text: &str) -> String {
+fn folded(text: &str) -> String {
     text.chars().map(fold).collect()
 }
 

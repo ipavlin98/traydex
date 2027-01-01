@@ -1,4 +1,4 @@
-use super::widgets::{disabled_button, glyph_button, inset, reset_button, switch};
+use super::widgets::{anchored_popup, disabled_button, glyph_button, inset, popup_surface, reset_button, switch};
 use super::*;
 use crate::store::{Expiry, Sort};
 
@@ -67,17 +67,9 @@ impl Shelf {
             reset: (expiry != Expiry::default()).then_some(Shelf::reset_tab_expiry),
         };
         let due = self.store().expired().len();
-        let menu = div()
-            .id("tab-menu")
-            .marked("tab-menu")
+        let menu = popup_surface(t, "tab-menu", radius::LARGE)
             .py(rem(space::XS))
             .px(rem(space::XL))
-            .flex()
-            .flex_col()
-            .rounded(rem(radius::LARGE))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
             .whitespace_nowrap()
             .text_size(rem(text::SMALL))
             .text_color(t.text)
@@ -104,10 +96,7 @@ impl Shelf {
                     )
                 })
             });
-        div().absolute().top_full().left_0().mt(rem(space::M)).child(
-            deferred(anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(space::XS)).child(menu))
-                .with_priority(1),
-        )
+        div().absolute().top_full().left_0().mt(rem(space::M)).child(anchored_popup(gpui::Anchor::TopLeft, menu))
     }
 
     fn stepper(&self, t: Theme, filter: Filter, stepper: Stepper, cx: &mut Context<Self>) -> Div {

@@ -11,14 +11,12 @@ const CHECKBOX_SIZE: f32 = glyph::S;
 const CHECK_MARK: f32 = glyph::XS;
 const URL_TRIM: [char; 10] = ['.', ',', ';', ':', '!', '?', '>', '"', '\'', '»'];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Task {
     pub(super) display_box: Range<usize>,
     pub(super) edit_box: Range<usize>,
     pub(super) checked: bool,
 }
 
-#[derive(Clone)]
 pub(super) struct PlacedTask {
     pub(super) bounds: Bounds<Pixels>,
     pub(super) edit_box: Range<usize>,
@@ -28,7 +26,6 @@ pub(super) struct PlacedTask {
     pub(super) radius: Pixels,
 }
 
-#[derive(Clone)]
 pub(super) struct PlacedUrl {
     pub(super) bounds: Bounds<Pixels>,
     pub(super) url: SharedString,
@@ -155,22 +152,16 @@ pub(super) fn enter_list(raw: &str, cursor: usize) -> Option<(Range<usize>, Stri
 }
 
 fn list_prefix(rest: &str) -> Option<(usize, String)> {
-    for (prefix, next) in [
-        ("- [ ] ", "- [ ] "),
-        ("- [x] ", "- [ ] "),
-        ("- [X] ", "- [ ] "),
-        ("* [ ] ", "* [ ] "),
-        ("* [x] ", "* [ ] "),
-        ("* [X] ", "* [ ] "),
-        ("[ ] ", "[ ] "),
-        ("[x] ", "[ ] "),
-        ("[X] ", "[ ] "),
-        ("- ", "- "),
-        ("* ", "* "),
-    ] {
-        if rest.starts_with(prefix) {
-            return Some((prefix.len(), next.into()));
-        }
+    let (bullet, after) = rest
+        .strip_prefix("- ")
+        .map(|after| ("- ", after))
+        .or_else(|| rest.strip_prefix("* ").map(|after| ("* ", after)))
+        .unwrap_or(("", rest));
+    if ["[ ] ", "[x] ", "[X] "].iter().any(|box_| after.starts_with(box_)) {
+        return Some((bullet.len() + 4, format!("{bullet}[ ] ")));
+    }
+    if !bullet.is_empty() {
+        return Some((2, bullet.into()));
     }
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if digits > 0 && digits <= 6 && rest.get(digits..).is_some_and(|tail| tail.starts_with(". ")) {

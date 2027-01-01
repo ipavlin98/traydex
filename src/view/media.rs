@@ -1,8 +1,7 @@
 use super::actions::{group, labelled, options, segment};
-use super::faded;
-use super::widgets::{Marked, choice, dimmed, grid, heading, heading_width, hint, page, skeleton_line, switch};
+use super::widgets::{Marked, choice, dimmed, grid, heading, heading_room, heading_title, page, skeleton_line, switch};
 use crate::actions::{Extra, Fetch, HEIGHTS, Media, Mode, Pending, Quality};
-use crate::design::{line, rem, size, space, text, units};
+use crate::design::{line, rem, space, text};
 use crate::i18n::tr;
 use crate::shelf::{Page, SafeListener, Shelf};
 use crate::theme::Theme;
@@ -23,7 +22,13 @@ fn switch_id(extra: Extra) -> &'static str {
     }
 }
 
-fn known(text: Option<Div>, skeleton: f32, id: (&'static str, usize), t: Theme, animated: bool) -> AnyElement {
+fn known(
+    text: Option<impl IntoElement>,
+    skeleton: f32,
+    id: (&'static str, usize),
+    t: Theme,
+    animated: bool,
+) -> AnyElement {
     match text {
         Some(text) => text.into_any_element(),
         None => div().w(rem(skeleton)).max_w_full().child(skeleton_line(t, id, animated)).into_any_element(),
@@ -55,16 +60,8 @@ impl Shelf {
 
     fn media_header(&self, t: Theme, media: Option<&Media>, window: &Window) -> Div {
         let animated = self.animation_effects();
-        let room = units(window.viewport_size().width, window) - (space::PAGE * 2. + size::PAGE_BADGE + space::XL);
-        let title = media.map(|media| {
-            let clipped = heading_width(window, &media.title) > room;
-            div().child(
-                div()
-                    .id("media-title-text")
-                    .child(faded(t, room, media.title.clone(), t.bg, false, 0.))
-                    .when(clipped, |d| d.tooltip(hint(t, media.title.clone()))),
-            )
-        });
+        let room = heading_room(window);
+        let title = media.map(|media| heading_title(t, "media-title-text", media.title.clone(), room, window));
         let info = media.map(|media| div().w(rem(room)).truncate().child(media.detail()));
         heading(
             t,
@@ -108,10 +105,11 @@ impl Shelf {
                     })
             })
             .collect();
-        labelled(t, tr().media_quality)
-            .marked("media-quality")
-            .flex_shrink_0()
-            .child(div().flex().flex_col().gap(rem(space::S)).children(grid(cells, QUALITY_COLUMNS, space::S)))
+        labelled(t, tr().media_quality).marked("media-quality").flex_shrink_0().child(grid(
+            cells,
+            QUALITY_COLUMNS,
+            space::S,
+        ))
     }
 
     fn media_extras(&self, t: Theme, media: Option<&Media>, fetch: Fetch, cx: &mut Context<Self>) -> Div {

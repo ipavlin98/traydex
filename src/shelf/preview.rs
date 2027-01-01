@@ -72,7 +72,6 @@ impl Shelf {
             .is_some_and(|item| !item.named && item.text.as_deref().is_some_and(|text| text.trim().is_empty()));
         if blank {
             self.store.remove(&HashSet::from([preview.key.clone()]));
-            self.selection.remove(&preview.key);
             self.items_changed(cx);
         } else {
             self.flush_typing(cx);

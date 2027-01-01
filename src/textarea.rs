@@ -29,8 +29,8 @@ use chips::{Display, Refs};
 pub(crate) use history::{Edit, History};
 use layout::{Layout, stack};
 use links::Painted;
-use words::{clean, previous};
-pub(crate) use words::{head, step, tail, word_around};
+use words::{clean, previous, tail};
+pub(crate) use words::{head, step, word_around};
 
 pub struct TextArea {
     focus: FocusHandle,
@@ -110,10 +110,7 @@ impl TextArea {
     }
 
     pub fn matches_word(&self, version: usize, range: &Range<usize>, expected: &str) -> bool {
-        self.text_version == version
-            && range.start <= range.end
-            && range.end <= self.raw().len()
-            && self.raw().get(range.clone()) == Some(expected)
+        self.text_version == version && self.raw().get(range.clone()) == Some(expected)
     }
 
     pub fn replace_word(
@@ -207,10 +204,6 @@ impl TextArea {
         }
     }
 
-    fn remember(&mut self, edit: Edit) {
-        self.history.remember(edit, &self.edit);
-    }
-
     pub fn spell_snapshot(&self) -> (usize, String) {
         let mut text = String::with_capacity(self.raw().len());
         for c in self.raw().chars() {
@@ -292,7 +285,7 @@ impl TextArea {
         if range.is_empty() && text.is_empty() {
             return;
         }
-        self.remember(edit);
+        self.history.remember(edit, &self.edit);
         self.shift_misspelled(&range, text.len());
         self.edit.replace(range, text);
         self.changed(cx);
@@ -300,16 +293,15 @@ impl TextArea {
 
     fn erase(&mut self, forward: bool, words: bool, cx: &mut Context<Self>) {
         let mut range = self.edit.selected();
-        let cursor = self.cursor();
-        let before = head(self.raw(), cursor).chars().next_back();
-        if range.is_empty() && !forward && !words && before.is_some_and(chips::is_chip) {
-            let chip = cursor - before.map_or(0, char::len_utf8)..cursor;
-            return self.write(chip, &chips::TRIGGER.to_string(), Edit::Other, cx);
-        }
         if range.is_empty() {
             let cursor = self.cursor();
-            let text = self.raw();
-            let edge = step(text, cursor, forward, words);
+            if !forward
+                && !words
+                && let Some(c) = head(self.raw(), cursor).chars().next_back().filter(|&c| chips::is_chip(c))
+            {
+                return self.write(cursor - c.len_utf8()..cursor, "\\", Edit::Other, cx);
+            }
+            let edge = step(self.raw(), cursor, forward, words);
             range = cursor.min(edge)..cursor.max(edge);
         }
         self.replace(range, "", Edit::Erasing, cx);

@@ -133,12 +133,7 @@ impl Notices {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.pulse = None;
-        self.alert = None;
-        self.toast = None;
-        self.held = None;
-        self.copied = None;
-        self.copied_task = None;
+        *self = Self::default();
         cx.notify();
     }
 

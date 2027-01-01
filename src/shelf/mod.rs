@@ -202,8 +202,7 @@ impl Shelf {
                 shelf.hover.clear();
                 shelf.update_hits(cx);
                 shelf.scroll_to_start();
-                shelf.load_thumbnails(cx);
-                shelf.sync_animations(cx);
+                shelf.sync_media(cx);
                 cx.notify();
             }),
             cx.subscribe_in(&search, window, |shelf, _, _: &Submitted, window, cx| {
@@ -315,7 +314,7 @@ impl Shelf {
             Event::DragStart => self.drag_started(cx),
             Event::DragToCorner => self.drag_reached_corner(cx),
             Event::DragEnd => self.drag_ended(cx),
-            Event::HideDuringDrag => self.hide_during_drag(cx),
+            Event::HideDuringDrag => self.hide_and_mark("right button pressed during a drag", cx),
             Event::Hover(hovering) => self.hover_changed(hovering, cx),
             Event::AnimationEffects(enabled) => self.animation_effects_changed(enabled, cx),
             Event::Offer(offer) => self.offered(offer, cx),
@@ -362,7 +361,8 @@ impl Shelf {
                 self.session.end();
                 if self.shown(cx) {
                     self.hide("toggled by the hotkey, the tray icon or the hot corner", cx);
-                } else if matches!(event, Event::Toggle) && self.recently_dismissed(cx) {
+                } else if matches!(event, Event::Toggle) && self.session.just_dismissed(cx.background_executor().now())
+                {
                     log::debug!("Toggle ignored: the window was just hidden by the same click");
                 } else {
                     self.reveal(cx);

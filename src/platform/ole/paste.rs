@@ -1,7 +1,6 @@
 use self::field::Watch;
-use super::source::process_of;
-use super::{MAX_BYTES, global, global_bytes, registered};
-use crate::platform::guarded;
+use super::{MAX_BYTES, crlf, global, global_bytes, registered, utf16_bytes};
+use crate::platform::{guarded, process_of};
 use anyhow::{Context, Result, bail, ensure};
 use std::cell::RefCell;
 use std::sync::{Mutex, TryLockError};
@@ -135,10 +134,6 @@ fn paste(text: &str, target: HWND) -> Result<()> {
     });
     board.restore(&kept).context("couldn't put the clipboard back")?;
     pasted
-}
-
-fn lines(text: &str) -> String {
-    text.replace('\r', "").replace('\n', "\r\n")
 }
 
 fn answers(window: HWND) -> bool {
@@ -284,7 +279,7 @@ impl Board {
     }
 
     fn offer(&self, text: &str, reader: u32) -> Result<()> {
-        let text = lines(text).encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let text = utf16_bytes(&crlf(text));
         let _opened = self.open(OPEN_LIMIT)?;
         unsafe { EmptyClipboard()? };
         OFFER.set(Some(Offer { text, reader, pressed: false, read: false }));

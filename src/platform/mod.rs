@@ -27,8 +27,9 @@ use crate::{
 use futures::channel::mpsc::UnboundedSender;
 use std::sync::OnceLock;
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, POINT},
     System::Ole::{OleInitialize, OleUninitialize},
+    UI::WindowsAndMessaging::{GetCursorPos, GetWindowThreadProcessId},
 };
 
 static EVENTS: OnceLock<UnboundedSender<Event>> = OnceLock::new();
@@ -45,6 +46,17 @@ pub fn send(event: Event) {
 
 fn guarded<T>(fallback: T, job: impl FnOnce() -> T) -> T {
     guard::or_else(|| fallback, job)
+}
+
+pub(super) fn cursor_pos() -> Option<POINT> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.ok().map(|()| point)
+}
+
+pub(super) fn process_of(window: HWND) -> u32 {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
 }
 
 pub fn attach(hwnd: HWND, hidden: bool, storage: Storage) -> anyhow::Result<()> {

@@ -21,7 +21,7 @@ fn specs() -> Vec<Spec> {
 pub(super) const TOGGLE: [windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY; 4] =
     [VK_CONTROL, VK_SHIFT, VK_MENU, VK_F9];
 
-pub(super) fn focus_helper(ctx: &Ctx) -> Result<()> {
+pub(crate) fn focus_helper(ctx: &Ctx) -> Result<()> {
     input::click(win::center(ctx.layout.helper))?;
     wait("the helper window is active", Duration::from_secs(3), || {
         (win::foreground() == crate::helper::window()).then_some(())
@@ -174,7 +174,7 @@ fn run(s: &mut Session) {
         })?;
         let [left, top, right, bottom] = app.rect(&diag, "chip:add-folder")?;
         let y = (top + bottom) / 2;
-        let beside = POINT { x: left - ctx.layout.dpi as i32 * 8 / 96, y };
+        let beside = POINT { x: left - ctx.layout.scaled(8), y };
         let inside = POINT { x: (left + right) / 2, y };
         pointer_after(beside, "cursor in the page margin", win::Pointer::Arrow)?;
         pointer_after(inside, "cursor on a card after one move", win::Pointer::Hand)?;
@@ -215,7 +215,7 @@ fn run(s: &mut Session) {
             win::client(app.panel().context("panel not found")?)
         };
         let grab = caption(ctx)?;
-        let shift = POINT { x: -(ctx.layout.dpi as i32) * 120 / 96, y: ctx.layout.dpi as i32 * 60 / 96 };
+        let shift = POINT { x: -ctx.layout.scaled(120), y: ctx.layout.scaled(60) };
         let slack = 2 * input::drag_threshold() + 2;
         let panel = ctx.app()?.panel().context("panel not found")?;
         input::drag(grab, POINT { x: grab.x + shift.x, y: grab.y + shift.y }, 20)?;
@@ -237,7 +237,7 @@ fn run(s: &mut Session) {
                 show_rect(moved),
             ));
         }
-        let grow = ctx.layout.dpi as i32 * 50 / 96;
+        let grow = ctx.layout.scaled(50);
         let corner = POINT { x: moved.right - 3, y: moved.bottom - 3 };
         input::drag(corner, POINT { x: corner.x + grow, y: corner.y + grow }, 20)?;
         let resized = settled(panel)?;

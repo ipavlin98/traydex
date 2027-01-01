@@ -125,6 +125,19 @@ pub fn wait<T>(what: &str, timeout: Duration, probe: impl FnMut() -> Option<T>) 
     })
 }
 
+pub fn wait_eq<T: std::fmt::Debug + PartialEq>(
+    what: &str,
+    timeout: Duration,
+    expected: T,
+    mut read: impl FnMut() -> T,
+) -> Result<()> {
+    let actual = poll(timeout, || {
+        let value = read();
+        (value == expected).then_some(value)
+    })?;
+    expect_eq(what, expected, actual.unwrap_or_else(read))
+}
+
 pub fn poll<T>(timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> Result<Option<T>> {
     let started = Instant::now();
     loop {
@@ -144,6 +157,12 @@ pub struct Layout {
     pub helper: RECT,
     pub explorer: RECT,
     pub dpi: u32,
+}
+
+impl Layout {
+    pub fn scaled(&self, value: i32) -> i32 {
+        value * self.dpi as i32 / 96
+    }
 }
 
 pub struct Ctx {
@@ -171,6 +190,21 @@ impl Ctx {
         self.sandbox.reset_profile()
     }
 
+    pub fn for_probe(sandbox: Sandbox, layout: Layout, out: PathBuf) -> Self {
+        Self {
+            sandbox,
+            layout,
+            reports: out.clone(),
+            baselines: out,
+            config: String::new(),
+            update: false,
+            powershell: None,
+            ffmpeg: None,
+            app: RefCell::new(None),
+            changes: RefCell::new(Vec::new()),
+        }
+    }
+
     pub fn start(
         &self,
         settings: serde_json::Value,
@@ -178,23 +212,21 @@ impl Ctx {
         actions: serde_json::Value,
         args: &[&str],
     ) -> Result<()> {
-        self.stop();
-        app::seed(self, settings, items, actions)?;
-        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-        *self.app.borrow_mut() = Some(app::App::launch(self, &args)?);
-        Ok(())
+        self.start_with(settings, items, actions, args, None)
     }
 
-    pub fn start_measured(
+    pub fn start_with(
         &self,
         settings: serde_json::Value,
         items: Vec<serde_json::Value>,
         actions: serde_json::Value,
-        frames: &std::path::Path,
+        args: &[&str],
+        frames: Option<&std::path::Path>,
     ) -> Result<()> {
         self.stop();
         app::seed(self, settings, items, actions)?;
-        *self.app.borrow_mut() = Some(app::App::launch_with(self, &[], Some(frames))?);
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        *self.app.borrow_mut() = Some(app::App::launch_with(self, &args, frames)?);
         Ok(())
     }
 
@@ -312,6 +344,32 @@ fn installed_ffmpeg() -> Option<PathBuf> {
 
 fn find_on_path(file: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(file)).find(|path| path.is_file())
+}
+
+pub fn acquire_runner_lock() -> Result<windows::Win32::Foundation::HANDLE> {
+    let lock = unsafe { CreateMutexW(None, true, w!("Local\\Traydex.E2E.Runner")) }
+        .map_err(|e| anyhow::anyhow!("couldn't create runner mutex: {e}"))?;
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        anyhow::bail!("another E2E run is in progress");
+    }
+    Ok(lock)
+}
+
+pub fn countdown(seconds: u64) -> Option<String> {
+    for left in (1..=seconds).rev() {
+        print!("\rStarting in {left} s... ");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            if let Some(reason) = guard::tripped() {
+                println!();
+                return Some(reason);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    println!("\rRun started.                   ");
+    None
 }
 
 fn layout() -> Layout {
@@ -482,10 +540,10 @@ fn run(options: Options) -> i32 {
         finish(report, &reports)
     };
 
-    let _runner = unsafe { CreateMutexW(None, true, w!("Local\\Traydex.E2E.Runner")) };
-    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        return preflight_fail(report, "another E2E run is in progress".into());
-    }
+    let _runner = match acquire_runner_lock() {
+        Ok(lock) => lock,
+        Err(error) => return preflight_fail(report, format!("{error:#}")),
+    };
     let source = exe_dir.join("traydex.exe");
     if !source.is_file() {
         return preflight_fail(report, format!("{} not found", source.display()));
@@ -563,21 +621,12 @@ fn run(options: Options) -> i32 {
         guard::STOP_CHORD
     );
     println!("Ctrl+Alt+Del also gives input back in an emergency. The lock starts after the countdown.\n");
-    for left in (1..=options.countdown).rev() {
-        print!("\rStarting in {left} s... ");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-        let until = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < until {
-            if guard::tripped().is_some() {
-                println!("\nCancelled before start, nothing changed.");
-                guard::stop();
-                report.stopped = Some("cancelled by the user before start".into());
-                return finish(report, &reports);
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
+    if countdown(options.countdown).is_some() {
+        println!("Cancelled before start, nothing changed.");
+        guard::stop();
+        report.stopped = Some("cancelled by the user before start".into());
+        return finish(report, &reports);
     }
-    println!("\rRun started.                   ");
     guard::arm(Duration::from_secs(options.run_timeout + LOCK_MARGIN));
     let _ = RUN_DEADLINE.set(Instant::now() + Duration::from_secs(options.run_timeout));
     spawn_watchdog(sandbox.clone(), Duration::from_secs(options.run_timeout + 90), Duration::from_secs(20), "run");

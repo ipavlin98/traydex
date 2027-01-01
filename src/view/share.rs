@@ -68,7 +68,7 @@ fn line_skeleton(t: Theme, id: &'static str, width: f32, animated: bool) -> Div 
 
 fn shared_files(files: &[PathBuf]) -> String {
     match files {
-        [file] => file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned(),
+        [file] => super::file_name(file),
         files => fill(tr().phone_files, files.len()),
     }
 }

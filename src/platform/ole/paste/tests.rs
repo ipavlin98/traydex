@@ -29,9 +29,7 @@ fn isolated(test: &str) -> bool {
     false
 }
 
-fn utf16(text: &str) -> Vec<u8> {
-    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
-}
+use super::super::utf16_bytes as utf16;
 
 fn fill(board: &Board, items: &[(u32, Vec<u8>)]) {
     let _opened = board.open(OPEN_LIMIT).expect("open");

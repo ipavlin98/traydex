@@ -257,27 +257,18 @@ impl TextArea {
     }
 
     pub(super) fn paste(&mut self, selected: Range<usize>, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
+        let Some(text) = cx
+            .read_from_clipboard()
+            .filter(|item| {
+                !item
+                    .entries()
+                    .iter()
+                    .any(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_) | ClipboardEntry::Image(_)))
+            })
+            .and_then(|item| item.text())
+        else {
             return cx.emit(AreaEvent::Paste);
         };
-        let has_media = item
-            .entries()
-            .iter()
-            .any(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_) | ClipboardEntry::Image(_)));
-        if has_media {
-            return cx.emit(AreaEvent::Paste);
-        }
-        let text: String = item
-            .entries()
-            .iter()
-            .filter_map(|entry| match entry {
-                ClipboardEntry::String(string) => Some(string.text.as_str()),
-                _ => None,
-            })
-            .collect();
-        if text.is_empty() {
-            return cx.emit(AreaEvent::Paste);
-        }
         let stored = cx.try_global::<CopiedNote>().and_then(|copied| copied.behind(&text)).map(str::to_owned);
         match stored {
             Some(stored) => {

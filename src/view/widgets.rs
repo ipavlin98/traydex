@@ -482,7 +482,22 @@ pub(super) fn searched<R>(
     build(Finder { query, pass: Pass::Show(grade, regions, current) })
 }
 
+pub(super) struct Match {
+    pub(super) missed: bool,
+    pub(super) highlight: Highlight,
+    pub(super) title: Vec<Range<usize>>,
+    pub(super) detail: Vec<Range<usize>>,
+}
+
 impl Finder<'_> {
+    pub(super) fn search(self, title: &str, detail: &str) -> Match {
+        let found = self.locate(title, detail);
+        let missed = found.is_none();
+        let highlight = self.highlight(!missed);
+        let (title, detail) = found.unwrap_or_default();
+        Match { missed, highlight, title, detail }
+    }
+
     pub(super) fn locate(self, title: &str, detail: &str) -> Option<Located> {
         let Some(query) = self.query else {
             return Some(Located::default());
@@ -535,23 +550,21 @@ pub(super) fn highlighted(
     StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), style)))
 }
 
-pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description: Option<&'static str>) -> Div {
-    let found = finder.locate(label, description.unwrap_or_default());
-    let missed = found.is_none();
-    let highlight = finder.highlight(!missed);
-    let (title, detail) = found.unwrap_or_default();
-    div()
+pub(super) fn setting_row(
+    t: Theme,
+    finder: Finder,
+    label: &'static str,
+    description: Option<&'static str>,
+) -> (Div, bool) {
+    let found = finder.search(label, description.unwrap_or_default());
+    let row = div()
         .relative()
-        .when(missed, unmatched)
-        .children(finder.hit(!missed))
-        .min_h(rem(SETTING_HEIGHT))
-        .py(rem(space::M))
+        .when(found.missed, unmatched)
+        .children(finder.hit(!found.missed))
         .flex()
         .items_center()
         .justify_between()
         .gap(rem(space::APART))
-        .border_b_1()
-        .border_color(t.border)
         .child(
             div()
                 .flex_1()
@@ -559,34 +572,45 @@ pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description
                 .flex()
                 .flex_col()
                 .gap(rem(space::SUBTITLE))
-                .child(highlighted(t, label, &title, highlight))
+                .child(highlighted(t, label, &found.title, found.highlight))
                 .when_some(description, |d, text| {
-                    d.child(
-                        div()
-                            .text_size(rem(text::SMALL))
-                            .text_color(t.muted)
-                            .child(highlighted(t, text, &detail, highlight)),
-                    )
+                    d.child(div().text_size(rem(text::SMALL)).text_color(t.muted).child(highlighted(
+                        t,
+                        text,
+                        &found.detail,
+                        found.highlight,
+                    )))
                 }),
-        )
+        );
+    (row, found.missed)
 }
 
-pub(super) fn grid<E: IntoElement>(items: Vec<E>, columns: usize, gap: f32) -> Vec<Div> {
+pub(super) fn setting(t: Theme, finder: Finder, label: &'static str, description: Option<&'static str>) -> Div {
+    setting_row(t, finder, label, description)
+        .0
+        .min_h(rem(SETTING_HEIGHT))
+        .py(rem(space::M))
+        .border_b_1()
+        .border_color(t.border)
+}
+
+pub(super) fn grid_row<E: IntoElement>(row: Vec<E>, columns: usize, gap: f32) -> Div {
+    let padding = columns.saturating_sub(row.len());
+    let cell = || div().flex_1().min_w_0().flex();
+    div()
+        .flex()
+        .gap(rem(gap))
+        .children(row.into_iter().map(|item| cell().child(item)))
+        .children((0..padding).map(|_| cell()))
+}
+
+pub(super) fn grid<E: IntoElement>(items: Vec<E>, columns: usize, gap: f32) -> Div {
     let mut items = items.into_iter().peekable();
     let mut rows = Vec::new();
     while items.peek().is_some() {
-        let row: Vec<E> = items.by_ref().take(columns).collect();
-        let padding = columns - row.len();
-        let cell = || div().flex_1().min_w_0().flex();
-        rows.push(
-            div()
-                .flex()
-                .gap(rem(gap))
-                .children(row.into_iter().map(|item| cell().child(item)))
-                .children((0..padding).map(|_| cell())),
-        );
+        rows.push(grid_row(items.by_ref().take(columns).collect(), columns, gap));
     }
-    rows
+    div().flex().flex_col().gap(rem(gap)).children(rows)
 }
 
 pub(super) fn mark(name: SharedString) -> Option<impl IntoElement> {
@@ -607,9 +631,9 @@ mod controls;
 mod item_hint;
 
 pub(super) use controls::{
-    Look, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link, glyph_button, heading,
-    heading_width, icon_button, page, picked, reset_button, row_button, segment_base, segments, switch, text_button,
-    unmatched, zoned_row_button,
+    Look, anchored_popup, bare_button, choice, copy_button, dimmed, disabled_button, edge_reach, external_link,
+    glyph_button, heading, heading_room, heading_title, icon_button, page, picked, popup_surface, reset_button,
+    row_button, segment_base, segments, switch, text_button, unmatched, zone_button, zoned_row_button,
 };
 
 pub(super) use item_hint::ItemHint;

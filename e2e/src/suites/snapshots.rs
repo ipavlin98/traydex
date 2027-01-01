@@ -18,7 +18,7 @@ const STATES: [(&str, &str); 5] = [
     ("settings", "settings"),
     ("actions", "tile editor"),
 ];
-const THEMES: [(&str, &str, &str); 2] = [("light", "Light", "light"), ("dark", "Dark", "dark")];
+const THEMES: [(&str, &str); 2] = [("light", "Light"), ("dark", "Dark")];
 const LANGUAGES: [(&str, &str); 2] = [("ru", "Russian"), ("en", "English")];
 const SCREEN_STEP: f32 = 0.85;
 const MAX_SCREENS: usize = 12;
@@ -31,12 +31,12 @@ fn id(state: &str, theme: &str, language: &str) -> String {
 
 fn specs() -> Vec<Spec> {
     let mut specs = Vec::new();
-    for (theme, _, theme_title) in THEMES {
+    for (theme, _) in THEMES {
         for (language, _) in LANGUAGES {
             for (state, title) in STATES {
                 specs.push(spec(
                     &id(state, theme, language),
-                    &format!("Snapshot: {title}, {theme_title} theme, {language}"),
+                    &format!("Snapshot: {title}, {theme} theme, {language}"),
                     false,
                 ));
             }
@@ -277,7 +277,7 @@ fn open_page(ctx: &Ctx, button: &str, page: &str) -> Result<()> {
 }
 
 fn run(s: &mut Session) {
-    for (theme, mode, _) in THEMES {
+    for (theme, mode) in THEMES {
         for (language, name) in LANGUAGES {
             let check = |ctx: &Ctx| -> Result<()> {
                 let diag = ctx.app()?.diag().context("no diagnostics")?;

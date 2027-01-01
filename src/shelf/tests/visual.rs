@@ -22,7 +22,6 @@ const TITLE_ITEMS: [&str; 12] = [
 const SWITCHES: [&str; 12] = [
     "blur",
     "window-animations",
-    // "interface-animations",
     "automatic",
     "corner-drag",
     "autostart",
@@ -979,8 +978,7 @@ fn run_with_scale(cx: &mut TestAppContext, scenes: &[Scene], scale: u16) {
                     h.cx.simulate_resize(size(px(width.max(min_width)), px(height.max(min_height))));
                 }
                 let ids = h.read(|shelf| shelf.visible_items().iter().map(|item| item.id.clone()).collect::<Vec<_>>());
-                h.cx.update(|window, _| window.refresh());
-                h.cx.run_until_parked();
+                h.refresh();
                 let window = h.cx.update(|window, _| Bounds::new(point(px(0.), px(0.)), window.viewport_size()));
                 let mut check = Check {
                     h: &mut h,
@@ -1086,9 +1084,8 @@ fn placeholders_keep_the_layout_of_the_result(cx: &mut TestAppContext) {
             let (index, payload) = page_tile(&mut h, opened);
             let marks = page_marks(opened);
             let layout = |h: &mut Harness| {
-                h.cx.update(|window, _| window.refresh());
-                h.cx.run_until_parked();
-                marks.iter().map(|mark| h.cx.debug_bounds(interned(mark))).collect::<Vec<_>>()
+                h.refresh();
+                marks.iter().map(|mark| h.bounds(mark)).collect::<Vec<_>>()
             };
             h.pending(|shelf, _, cx| shelf.perform(index, payload, cx));
             let waiting = layout(&mut h);
@@ -1155,7 +1152,7 @@ fn scrolled_shelf_renders_the_rows_in_view(cx: &mut TestAppContext) {
             h.act(|shelf, _, cx| shelf.toggle_layout(cx));
         }
         h.act(|shelf, _, cx| {
-            shelf.scrolls[Page::Shelf as usize].set_offset(point(px(0.), px(-1500.)));
+            shelf.scroll(Page::Shelf).set_offset(point(px(0.), px(-1500.)));
             cx.notify();
         });
         h.refresh();
@@ -1221,8 +1218,8 @@ fn keyboard_navigation_keeps_the_hovered_row_in_view(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_controls_share_one_column_at_fractional_scales(cx: &mut TestAppContext) {
     let _language = language(Language::Russian);
-    let mut h = open_with(cx, true, |_, _, _| {});
-    h.act(|shelf, _, cx| shelf.toggle_page(Page::Settings, cx));
+    let mut h = open(cx, true);
+    h.toggle_page(Page::Settings);
     for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
         h.cx.simulate_scale_factor_change(scale);
         h.refresh();

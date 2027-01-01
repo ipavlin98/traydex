@@ -45,13 +45,21 @@ pub fn tether(child: &Child) -> Option<Tether> {
 fn run(
     command: &mut Command,
     input: Option<Vec<u8>>,
-    body: impl FnOnce(&mut Child, Option<Vec<u8>>) -> io::Result<Output>,
+    body: impl FnOnce(&mut Child) -> io::Result<(std::process::ExitStatus, Vec<u8>)>,
 ) -> io::Result<Output> {
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
     let mut child =
         command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn()?;
     let tether = tether(&child);
-    let result = body(&mut child, input);
+    let result = (|| {
+        let writer = feed(&mut child, input)?;
+        let stderr = drain(child.stderr.take())?;
+        let (status, stdout) = body(&mut child)?;
+        if let Some(writer) = writer {
+            let _ = writer.join();
+        }
+        Ok(Output { status, stdout, stderr: stderr.join().unwrap_or_default() })
+    })();
     if result.is_err() {
         drop(tether);
         let _ = child.kill();
@@ -61,7 +69,7 @@ fn run(
 }
 
 pub fn output(command: &mut Command, input: Option<Vec<u8>>, progress: &Progress) -> io::Result<Output> {
-    run(command, input, |child, input| watch(child, input, progress))
+    run(command, input, |child| watch(child, progress))
 }
 
 pub fn stream(
@@ -70,7 +78,7 @@ pub fn stream(
     progress: &Progress,
     line: &mut dyn FnMut(&str),
 ) -> io::Result<Output> {
-    run(command, input, |child, input| follow(child, input, progress, line))
+    run(command, input, |child| follow(child, progress, line))
 }
 
 fn feed(child: &mut Child, input: Option<Vec<u8>>) -> io::Result<Option<JoinHandle<()>>> {
@@ -83,51 +91,48 @@ fn feed(child: &mut Child, input: Option<Vec<u8>>) -> io::Result<Option<JoinHand
     }
 }
 
-fn watch(child: &mut Child, input: Option<Vec<u8>>, progress: &Progress) -> io::Result<Output> {
-    let writer = feed(child, input)?;
+fn cancelled(progress: &Progress) -> io::Result<()> {
+    if progress.cancelled() {
+        log::info!("Stopping a child process on request");
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    Ok(())
+}
+
+fn watch(child: &mut Child, progress: &Progress) -> io::Result<(std::process::ExitStatus, Vec<u8>)> {
     let stdout = drain(child.stdout.take())?;
-    let stderr = drain(child.stderr.take())?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if progress.cancelled() {
-            log::info!("Stopping a child process on request");
-            return Err(io::ErrorKind::Interrupted.into());
-        }
+        cancelled(progress)?;
         thread::sleep(POLL);
     };
-    if let Some(writer) = writer {
-        let _ = writer.join();
-    }
-    Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+    Ok((status, stdout.join().unwrap_or_default()))
 }
 
 fn follow(
     child: &mut Child,
-    input: Option<Vec<u8>>,
     progress: &Progress,
     line: &mut dyn FnMut(&str),
-) -> io::Result<Output> {
-    let writer = feed(child, input)?;
+) -> io::Result<(std::process::ExitStatus, Vec<u8>)> {
     let (tx, lines) = mpsc::channel::<String>();
-    let reader = child.stdout.take().map(|stdout| {
-        spawn("traydex-lines", move || {
-            for text in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-                if tx.send(String::from_utf8_lossy(&text).trim_end().to_string()).is_err() {
-                    break;
+    let reader = child
+        .stdout
+        .take()
+        .map(|stdout| {
+            spawn("traydex-lines", move || {
+                for text in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+                    if tx.send(String::from_utf8_lossy(&text).trim_end().to_string()).is_err() {
+                        break;
+                    }
                 }
-            }
+            })
         })
-    });
-    let reader = reader.transpose()?;
-    let stderr = drain(child.stderr.take())?;
+        .transpose()?;
     let mut stdout = Vec::new();
     loop {
-        if progress.cancelled() {
-            log::info!("Stopping a child process on request");
-            return Err(io::ErrorKind::Interrupted.into());
-        }
+        cancelled(progress)?;
         match lines.recv_timeout(POLL) {
             Ok(text) => {
                 line(&text);
@@ -142,10 +147,7 @@ fn follow(
     if let Some(reader) = reader {
         let _ = reader.join();
     }
-    if let Some(writer) = writer {
-        let _ = writer.join();
-    }
-    Ok(Output { status, stdout, stderr: stderr.join().unwrap_or_default() })
+    Ok((status, stdout))
 }
 
 fn spawn<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> io::Result<JoinHandle<T>> {

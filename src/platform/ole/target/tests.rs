@@ -81,9 +81,7 @@ fn offer(formats: Vec<(u16, Vec<u8>)>, contents: Vec<Contents>) -> IDataObject {
     Offer { formats, contents }.into()
 }
 
-fn wide(text: &str) -> Vec<u8> {
-    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
-}
+use super::super::utf16_bytes as wide;
 
 struct Descriptor {
     name: &'static str,

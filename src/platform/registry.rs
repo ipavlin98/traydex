@@ -117,28 +117,25 @@ fn write_menus(label: &str, exe: &str) -> anyhow::Result<bool> {
 }
 
 pub fn set_context_menu(enabled: bool, label: &str) -> anyhow::Result<()> {
-    let result = if enabled {
-        exe().and_then(|exe| {
-            let changed = write_menus(label, &exe);
-            if let Ok(true) = changed {
-                log::debug!("Context menu registered for {exe}");
-            }
-            changed
-        })
-    } else {
-        delete_menus().inspect(|changed| {
-            if *changed {
-                log::debug!("Context menu removed");
-            }
-        })
-    };
-    if enabled
-        && result.is_err()
+    if !enabled {
+        if delete_menus()? {
+            log::debug!("Context menu removed");
+        }
+        return Ok(());
+    }
+    let result = exe().and_then(|exe| {
+        let changed = write_menus(label, &exe)?;
+        if changed {
+            log::debug!("Context menu registered for {exe}");
+        }
+        Ok(())
+    });
+    if result.is_err()
         && let Err(error) = delete_menus()
     {
         log::warn!("Couldn't roll back a partial context menu: {error:#}");
     }
-    result.map(|_| ())
+    result
 }
 
 #[cfg(test)]

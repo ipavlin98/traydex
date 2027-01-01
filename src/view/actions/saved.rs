@@ -13,14 +13,13 @@ impl Shelf {
             .enumerate()
             .map(|(index, tile)| {
                 let id = tile.id;
-                let name = format!("forget-tile:{index}");
-                let forget =
-                    zoned_row_button(t, SharedString::from(name.clone()), "trash", tr().forget_tile, CHIP_BUTTON_REACH)
-                        .marked(name)
-                        .on_click(cx.safe_listener(move |shelf, _, _, cx| {
-                            cx.stop_propagation();
-                            shelf.ask_forget(id, cx);
-                        }));
+                let forget = chip_trash(
+                    t,
+                    format!("forget-tile:{index}"),
+                    tr().forget_tile,
+                    move |shelf, cx| shelf.ask_forget(id, cx),
+                    cx,
+                );
                 chip(
                     t,
                     format!("restore:{index}"),
@@ -35,10 +34,6 @@ impl Shelf {
                 .on_click(cx.safe_listener(move |shelf, _, window, cx| shelf.restore_action(id, window, cx)))
             })
             .collect();
-        Some(
-            section(t, tr().section_disabled)
-                .marked("disabled-tiles")
-                .child(div().flex().flex_col().gap(rem(space::S)).children(grid(buttons, CHIP_COLUMNS, space::S))),
-        )
+        Some(section(t, tr().section_disabled).marked("disabled-tiles").child(grid(buttons, CHIP_COLUMNS, space::S)))
     }
 }

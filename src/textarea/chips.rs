@@ -124,14 +124,10 @@ impl Refs {
     }
 
     pub(super) fn decode(&self, edit: &str) -> String {
-        self.expand(edit, |r| mention::token(&r.id, &r.name))
-    }
-
-    fn expand(&self, edit: &str, write: impl Fn(&Ref) -> String) -> String {
         let mut out = String::with_capacity(edit.len());
         for c in edit.chars() {
             match self.get(c) {
-                Some(r) => out.push_str(&write(r)),
+                Some(r) => out.push_str(&mention::token(&r.id, &r.name)),
                 None if is_chip(c) => {}
                 None => out.push(c),
             }

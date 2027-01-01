@@ -166,11 +166,6 @@ impl Probe<'_> {
         Ok((point.x - client.left, point.y - client.top))
     }
 
-    fn helper_point(&self) -> POINT {
-        let helper = self.ctx.layout.helper;
-        POINT { x: (helper.left + helper.right) / 2, y: (helper.top + helper.bottom) / 2 }
-    }
-
     fn frames_summary(&mut self) -> Option<String> {
         let path = self.frames.clone()?;
         let summary = Frames::read(&path, self.frames_from, FRAME).summary();
@@ -221,7 +216,7 @@ impl Probe<'_> {
             }
             Action::Leave => {
                 if self.input {
-                    input::hover(self.helper_point())?;
+                    input::hover(win::center(self.ctx.layout.helper))?;
                 } else {
                     win::post_leave(self.panel()?);
                 }

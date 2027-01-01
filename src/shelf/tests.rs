@@ -3,7 +3,9 @@ use crate::actions::{self, Action, Field, Single, Slot, TileId, Tool};
 use crate::i18n::{Language, fill, tr};
 use crate::keys::{Command, Shortcut};
 use crate::preview::Content;
-use crate::store::{self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, Settings, ShakeLevel, Store};
+use crate::store::{
+    self, Brand, Corner, ImageData, ItemId, Kind, Layout, Payload, Preference, Settings, ShakeLevel, Store,
+};
 use crate::system::{Event, Handler};
 use crate::testing::{Call, Fake, Invocation, NARROW_SIZE, Sandbox, language, output, plant_tools, png, video_info};
 use crate::textarea::TextArea;
@@ -169,6 +171,50 @@ impl Harness<'_> {
     fn keys(&mut self, keystrokes: &str) {
         self.cx.simulate_keystrokes(keystrokes);
         self.settle();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    fn bounds(&mut self, mark: &str) -> Option<gpui::Bounds<Pixels>> {
+        self.cx.debug_bounds(interned(mark))
+    }
+
+    fn hover_hint(&mut self, at: Point<Pixels>) -> Option<gpui::Bounds<Pixels>> {
+        self.cx.simulate_mouse_move(at, None, Modifiers::default());
+        self.elapse(Duration::from_millis(600));
+        self.refresh();
+        self.cx.debug_bounds("hint")
+    }
+
+    fn resize(&mut self, width: f32, height: f32) {
+        let window = self.read(|shelf| shelf.window);
+        self.cx.simulate_window_resize(window, size(px(width), px(height)));
+        self.settle();
+        self.refresh();
+    }
+
+    fn page(&mut self) -> Page {
+        self.read(|shelf| shelf.page())
+    }
+
+    fn toggle_page(&mut self, page: Page) {
+        self.act(|shelf, _, cx| shelf.toggle_page(page, cx));
+    }
+
+    fn filter(&mut self, filter: Filter) {
+        self.act(|shelf, _, cx| shelf.set_filter(filter, cx));
+    }
+
+    fn new_note(&mut self) -> ItemId {
+        self.act(|shelf, window, cx| shelf.new_note(window, cx));
+        self.previewed().expect("note")
+    }
+
+    fn preview(&mut self, key: ItemId) {
+        self.act(|shelf, window, cx| shelf.show_preview(key, window, cx));
     }
 
     fn elapse(&mut self, duration: Duration) {

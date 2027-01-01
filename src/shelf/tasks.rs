@@ -61,7 +61,7 @@ impl Shelf {
             self.screen = Screen::Shelf;
         }
         self.selection.reset();
-        self.deleted.clear();
+        self.deleted = Default::default();
         self.saving.clear_waiters();
         self.hover.clear();
         self.session.release();

@@ -4,7 +4,7 @@ use super::widgets::{
     row_button, searched, section, segment_base, segments, spinner, subtitle_lift, subtitled, switch, text_button,
     ui_font, unmatched, zoned_row_button,
 };
-use super::{FADE, fade_cover};
+use super::{FADE, ROW_HEIGHT, fade_cover};
 use crate::actions::{
     Action, Algorithm, Compression, Custom, ENGINES, Fetch, Field, Input, Kind, MAX_TILES, Presence, Setting, Slot,
     Tile, TileId, Tool, Upload, VIRUSTOTAL_JOIN, engine_name,
@@ -25,7 +25,6 @@ mod saved;
 
 const PERCENT_TEXT: f32 = text::BODY;
 const LIST_CHROME: f32 = 238.;
-const ROW_HEIGHT: f32 = size::ROW;
 const ROW_RADIUS: f32 = radius::LARGE - size::HAIRLINE;
 const ROW_BADGE: f32 = size::ROW_BADGE;
 const EDITOR_CHROME: f32 = 150.;
@@ -199,10 +198,7 @@ fn chip(
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
     let (text, tip): (SharedString, SharedString) = (text.into(), tip.into());
-    let found = chips.finder.locate(&text, &tip);
-    let missed = found.is_none();
-    let highlight = chips.finder.highlight(!missed);
-    let (title, _) = found.unwrap_or_default();
+    let found = chips.finder.search(&text, &tip);
     let blocked = chips.full && !matches!(mark, Mark::Added);
     let added = !blocked && !matches!(mark, Mark::Empty | Mark::Count(0));
     let color = if blocked {
@@ -213,7 +209,7 @@ fn chip(
         t.muted
     };
     let tip = if blocked { Tip::from(fill(tr().tiles_full, MAX_TILES)) } else { Tip::from(tip) };
-    let shown = if missed { opacity::UNMATCHED } else { 1. };
+    let shown = if found.missed { opacity::UNMATCHED } else { 1. };
     let seen = |fill: Rgba| t.bg.blend(Rgba { a: fill.a * shown, ..fill });
     let under = seen(if added { t.accent_tint } else { t.surface });
     let hover = (!added && !blocked).then(|| (CHIP_GROUP, seen(t.hover)));
@@ -223,7 +219,7 @@ fn chip(
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
-        .child(highlighted(t, text, &title, highlight))
+        .child(highlighted(t, text, &found.title, found.highlight))
         .child(fade_cover(FADE, under, hover));
     div()
         .id(id.clone())
@@ -247,8 +243,8 @@ fn chip(
             d.border_color(t.border).bg(t.surface).hover(move |s| s.bg(t.hover).border_color(t.border_strong))
         })
         .relative()
-        .when(missed, unmatched)
-        .children(chips.finder.hit(!missed))
+        .when(found.missed, unmatched)
+        .children(chips.finder.hit(!found.missed))
         .child(icon(name, color, glyph::M))
         .child(label)
         .map(|d| match mark {
@@ -275,6 +271,34 @@ fn drop_marker(t: Theme, below: bool) -> Div {
     div().absolute().inset_0().opacity(0.).drag_over::<DraggedTile>(|style, _, _, _| style.opacity(1.)).child(line)
 }
 
+fn alert_note(mark: &'static str, color: Rgba, text: String) -> Div {
+    div()
+        .marked(mark)
+        .flex()
+        .items_start()
+        .gap(rem(space::S))
+        .text_size(rem(text::SMALL))
+        .line_height(rem(line::SMALL))
+        .text_color(color)
+        .child(icon("alert", color, glyph::S))
+        .child(div().flex_1().min_w_0().child(text))
+}
+
+fn chip_trash(
+    t: Theme,
+    name: String,
+    tip: &'static str,
+    on_remove: impl Fn(&mut Shelf, &mut Context<Shelf>) + 'static,
+    cx: &mut Context<Shelf>,
+) -> Stateful<Div> {
+    zoned_row_button(t, SharedString::from(name.clone()), "trash", tip, CHIP_BUTTON_REACH).marked(name).on_click(
+        cx.safe_listener(move |shelf, _, _, cx| {
+            cx.stop_propagation();
+            on_remove(shelf, cx);
+        }),
+    )
+}
+
 pub(super) fn segment(t: Theme, id: &'static str, text: &'static str, active: bool) -> Stateful<Div> {
     segment_base(t, id, active, div().flex_1().px(rem(space::L)).justify_center().child(text)).flex_1()
 }
@@ -284,17 +308,14 @@ impl Shelf {
         let ready = self.ready(action);
         let (title, detail) = (action.title(), if ready { action.detail() } else { tr().needs_setup.into() });
         let full = (measure(row.window, &detail, text::CAPTION) > row.text_width).then(|| detail.clone());
-        let found = row.finder.locate(&title, &detail);
-        let missed = found.is_none();
-        let highlight = row.finder.highlight(!missed);
-        let (title_hits, detail_hits) = found.unwrap_or_default();
+        let found = row.finder.search(&title, &detail);
         let text = subtitled(
             row.lift,
             div().marked(format!("action-title:{index}")).w(rem(row.text_width)).truncate().child(highlighted(
                 t,
                 title,
-                &title_hits,
-                highlight,
+                &found.title,
+                found.highlight,
             )),
             div()
                 .id(("action-detail", index))
@@ -303,11 +324,11 @@ impl Shelf {
                 .truncate()
                 .when_some(full, |d, full| d.tooltip(hint(t, full)))
                 .text_color(if ready { t.muted } else { t.danger })
-                .child(highlighted(t, detail, &detail_hits, highlight)),
+                .child(highlighted(t, detail, &found.detail, found.highlight)),
         )
         .flex_1()
         .min_w_0();
-        (text, missed)
+        (text, found.missed)
     }
 
     fn action_row(&self, t: Theme, index: usize, tile: &Tile, row: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -482,19 +503,13 @@ impl Shelf {
                 };
                 let make = move || Action::new(Kind::Custom(custom.clone()));
                 let id = plugin.id().to_string();
-                let name = format!("uninstall-plugin:{id}");
-                let uninstall = zoned_row_button(
+                let uninstall = chip_trash(
                     t,
-                    SharedString::from(name.clone()),
-                    "trash",
+                    format!("uninstall-plugin:{id}"),
                     tr().plugin_uninstall,
-                    CHIP_BUTTON_REACH,
-                )
-                .marked(name)
-                .on_click(cx.safe_listener(move |shelf, _, _, cx| {
-                    cx.stop_propagation();
-                    shelf.ask_uninstall(&id, cx);
-                }));
+                    move |shelf, cx| shelf.ask_uninstall(&id, cx),
+                    cx,
+                );
                 chip(
                     t,
                     format!("plugin:{}", plugin.id()),
@@ -519,8 +534,7 @@ impl Shelf {
             .line_height(rem(line::SMALL))
             .text_color(t.muted)
             .child(tr().plugins_hint);
-        let list = (!chips.is_empty())
-            .then(|| div().flex().flex_col().gap(rem(space::S)).children(grid(chips, CHIP_COLUMNS, space::S)));
+        let list = (!chips.is_empty()).then(|| grid(chips, CHIP_COLUMNS, space::S));
         section(t, tr().section_plugins)
             .marked("plugins")
             .child(div().flex().flex_col().gap(rem(space::M)).children(list).child(hint))
@@ -564,27 +578,14 @@ impl Shelf {
             })
             .collect();
         let chips = self.chips(t, finder, cx);
-        let limit = self.tiles().full().then(|| {
-            div()
-                .marked("tiles-full")
-                .pb(rem(space::M))
-                .flex()
-                .items_start()
-                .gap(rem(space::S))
-                .text_size(rem(text::SMALL))
-                .line_height(rem(line::SMALL))
-                .text_color(t.muted)
-                .child(icon("alert", t.muted, glyph::S))
-                .child(div().flex_1().min_w_0().child(fill(tr().tiles_full, MAX_TILES)))
-        });
+        let limit = self
+            .tiles()
+            .full()
+            .then(|| alert_note("tiles-full", t.muted, fill(tr().tiles_full, MAX_TILES)).pb(rem(space::M)));
         page("actions")
             .gap(rem(space::SECTION))
             .child(self.folders_section(t, window, width, finder, cx))
-            .child(
-                section(t, tr().section_add)
-                    .children(limit)
-                    .child(div().flex().flex_col().gap(rem(space::S)).children(grid(chips, CHIP_COLUMNS, space::S))),
-            )
+            .child(section(t, tr().section_add).children(limit).child(grid(chips, CHIP_COLUMNS, space::S)))
             .child(self.plugins_section(t, finder, cx))
             .children(self.disabled_section(t, finder, cx))
             .child(section(t, tr().section_tiles).child(if rows.is_empty() {

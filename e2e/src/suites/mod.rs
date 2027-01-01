@@ -46,17 +46,7 @@ impl Session<'_> {
         let Some(spec) = self.specs.iter().find(|spec| spec.id == id) else {
             return;
         };
-        let mut entry = Entry {
-            suite: self.suite.id.into(),
-            id: spec.id.clone(),
-            title: spec.title.clone(),
-            status: Status::NotExecuted,
-            reason: None,
-            expected: None,
-            actual: None,
-            seconds: 0.,
-            artifacts: Vec::new(),
-        };
+        let mut entry = Entry::new(self.suite.id, &spec.id, &spec.title);
         if let Some(reason) = guard::tripped() {
             entry.reason = Some(format!("run stopped: {reason}"));
             self.entries.push(entry);
@@ -149,17 +139,10 @@ pub fn execute(ctx: &Ctx, suite: &'static Suite, timeout: u64) -> Vec<Entry> {
     for spec in &session.specs {
         if !entries.iter().any(|entry| entry.id == spec.id) {
             entries.push(Entry {
-                suite: suite.id.into(),
-                id: spec.id.clone(),
-                title: spec.title.clone(),
-                status: Status::NotExecuted,
                 reason: Some(
                     guard::tripped().map_or("the scenario didn't run".into(), |r| format!("run stopped: {r}")),
                 ),
-                expected: None,
-                actual: None,
-                seconds: 0.,
-                artifacts: Vec::new(),
+                ..Entry::new(suite.id, &spec.id, &spec.title)
             });
         }
     }
@@ -172,15 +155,8 @@ pub fn isolation(
     real: bool,
 ) -> Entry {
     let mut entry = Entry {
-        suite: "isolation".into(),
-        id: "real-profile-untouched".into(),
-        title: "The real Traydex profile and registry keys didn't change".into(),
         status: Status::Passed,
-        reason: None,
-        expected: None,
-        actual: None,
-        seconds: 0.,
-        artifacts: Vec::new(),
+        ..Entry::new("isolation", "real-profile-untouched", "The real Traydex profile and registry keys didn't change")
     };
     let mut changed = Vec::new();
     for (key, name, before) in registry {
@@ -236,6 +212,20 @@ pub fn pattern(seed: u32, length: usize) -> Vec<u8> {
 
 pub fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::read(a), fs::read(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+pub(crate) use input::focus_helper;
+
+pub fn start_hidden(ctx: &Ctx, settings: serde_json::Value, actions: serde_json::Value) -> Result<()> {
+    ctx.reset()?;
+    ctx.start(settings, vec![], actions, &["--autostart"])?;
+    crate::pause(500)
+}
+
+pub fn listing(folder: &Path) -> Vec<String> {
+    fs::read_dir(folder)
+        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default()
 }
 
 pub fn none() -> serde_json::Value {

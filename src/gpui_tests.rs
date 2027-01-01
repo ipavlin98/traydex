@@ -10,34 +10,38 @@ use std::time::Duration;
 
 type Hitboxes = Rc<RefCell<Vec<Hitbox>>>;
 
-struct Boxes {
-    bounds: Vec<Bounds<Pixels>>,
-    inserted: Hitboxes,
-}
+struct View<F>(F);
 
-impl Render for Boxes {
+impl<F: FnMut() -> gpui::AnyElement + 'static> Render for View<F> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let bounds = self.bounds.clone();
-        let inserted = self.inserted.clone();
-        div().size_full().child(
-            canvas(
-                move |_, window, _| {
-                    bounds
-                        .into_iter()
-                        .map(|bounds| window.insert_hitbox(bounds, HitboxBehavior::Normal))
-                        .collect::<Vec<_>>()
-                },
-                move |_, hitboxes, _, _| *inserted.borrow_mut() = hitboxes,
-            )
-            .size_full(),
-        )
+        (self.0)()
     }
 }
 
 fn boxes(cx: &mut TestAppContext, bounds: Vec<Bounds<Pixels>>) -> (Hitboxes, &mut VisualTestContext) {
     let inserted = Hitboxes::default();
     let shared = inserted.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| Boxes { bounds, inserted: shared });
+    let (_, cx) = cx.add_window_view(move |_, _| {
+        View(move || {
+            let bounds = bounds.clone();
+            let inserted = shared.clone();
+            div()
+                .size_full()
+                .child(
+                    canvas(
+                        move |_, window, _| {
+                            bounds
+                                .into_iter()
+                                .map(|bounds| window.insert_hitbox(bounds, HitboxBehavior::Normal))
+                                .collect::<Vec<_>>()
+                        },
+                        move |_, hitboxes, _, _| *inserted.borrow_mut() = hitboxes,
+                    )
+                    .size_full(),
+                )
+                .into_any_element()
+        })
+    });
     cx.run_until_parked();
     (inserted, cx)
 }
@@ -99,16 +103,21 @@ impl Probe {
     }
 }
 
-struct Tip {
-    probe: Rc<Probe>,
-}
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let probe = self.probe.clone();
-        div()
-            .size(px(40.))
-            .child(canvas(move |bounds, _, _| probe.origin.set(Some(bounds.origin)), |_, _, _, _| {}).size_full())
+fn tip(probe: Rc<Probe>) -> impl Fn(&mut Window, &mut gpui::App) -> AnyView {
+    move |_, cx| {
+        probe.built.set(probe.built.get() + 1);
+        let probe = probe.clone();
+        AnyView::from(cx.new(|_| {
+            View(move || {
+                let probe = probe.clone();
+                div()
+                    .size(px(40.))
+                    .child(
+                        canvas(move |bounds, _, _| probe.origin.set(Some(bounds.origin)), |_, _, _, _| {}).size_full(),
+                    )
+                    .into_any_element()
+            })
+        }))
     }
 }
 
@@ -120,16 +129,19 @@ struct Source {
 
 impl Render for Source {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let probe = self.probe.clone();
         let left = if self.shifted { 300. } else { 0. };
         div()
             .size_full()
             .relative()
-            .child(div().id("source").absolute().left(px(left)).top(px(0.)).size(px(100.)).tooltip(move |_, cx| {
-                probe.built.set(probe.built.get() + 1);
-                let probe = probe.clone();
-                AnyView::from(cx.new(|_| Tip { probe }))
-            }))
+            .child(
+                div()
+                    .id("source")
+                    .absolute()
+                    .left(px(left))
+                    .top(px(0.))
+                    .size(px(100.))
+                    .tooltip(tip(self.probe.clone())),
+            )
             .children(self.covered.then(|| div().id("cover").absolute().size(px(200.)).occlude()))
     }
 }
@@ -206,12 +218,6 @@ fn a_nested_tooltip_replaces_the_outer_one_only_after_the_usual_delay(cx: &mut T
     let (_, cx) = cx.add_window_view(move |_, _| {
         View(move || {
             let (outer, inner) = shared.clone();
-            let tip = |probe: Rc<Probe>| {
-                move |_: &mut Window, cx: &mut gpui::App| {
-                    let probe = probe.clone();
-                    AnyView::from(cx.new(|_| Tip { probe }))
-                }
-            };
             div()
                 .size_full()
                 .child(
@@ -314,39 +320,37 @@ fn leaving_an_element_that_became_hoverable_under_a_still_cursor_redraws_it(cx: 
 const RESTING_TEXT: Hsla = Hsla { h: 0., s: 0., l: 0.4, a: 1. };
 const HOVER_TEXT: Hsla = Hsla { h: 0., s: 0., l: 0.9, a: 1. };
 
-struct HoverTarget {
-    seen: Rc<Cell<Option<(Hsla, AbsoluteLength)>>>,
-}
-
-impl Render for HoverTarget {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let seen = self.seen.clone();
-        div().size_full().child(
-            div()
-                .id("target")
-                .debug_selector(|| "target".into())
-                .size(px(10.))
-                .text_size(px(12.))
-                .text_color(RESTING_TEXT)
-                .hover(|s| s.size(px(20.)).text_color(HOVER_TEXT))
-                .child(
-                    canvas(
-                        move |_, window, _| {
-                            let text = window.text_style();
-                            seen.set(Some((text.color, text.font_size)));
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .size_full(),
-                ),
-        )
-    }
-}
-
 #[gpui::test]
 fn hover_applies_text_color_without_changing_size(cx: &mut TestAppContext) {
-    let seen = Rc::new(Cell::new(None));
-    let (view, cx) = cx.add_window_view(|_, _| HoverTarget { seen: seen.clone() });
+    let seen: Rc<Cell<Option<(Hsla, AbsoluteLength)>>> = Rc::new(Cell::new(None));
+    let shared = seen.clone();
+    let (view, cx) = cx.add_window_view(move |_, _| {
+        View(move || {
+            let seen = shared.clone();
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .id("target")
+                        .debug_selector(|| "target".into())
+                        .size(px(10.))
+                        .text_size(px(12.))
+                        .text_color(RESTING_TEXT)
+                        .hover(|s| s.size(px(20.)).text_color(HOVER_TEXT))
+                        .child(
+                            canvas(
+                                move |_, window, _| {
+                                    let text = window.text_style();
+                                    seen.set(Some((text.color, text.font_size)));
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .size_full(),
+                        ),
+                )
+                .into_any_element()
+        })
+    });
     cx.run_until_parked();
     cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
     cx.run_until_parked();
@@ -358,14 +362,6 @@ fn hover_applies_text_color_without_changing_size(cx: &mut TestAppContext) {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Lifted(usize);
-
-struct View<F>(F);
-
-impl<F: FnMut() -> gpui::AnyElement + 'static> Render for View<F> {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        (self.0)()
-    }
-}
 
 type Masks = Rc<RefCell<Vec<gpui::ContentMask<gpui::ScaledPixels>>>>;
 
@@ -522,27 +518,16 @@ fn rounded_overflow_cuts_content_to_the_inner_edge_of_its_corners(cx: &mut TestA
 #[gpui::test]
 fn rounded_overflow_snaps_fractional_borders_and_respects_translucent_ones(cx: &mut TestAppContext) {
     let masks = paint_masks(cx, |masks| {
-        div()
-            .flex()
-            .child(
-                div()
-                    .size(px(40.))
-                    .rounded(px(8.))
-                    .border(px(0.6))
-                    .border_color(gpui::black())
-                    .overflow_hidden()
-                    .child(probe_mask(masks)),
-            )
-            .child(
-                div()
-                    .size(px(40.))
-                    .rounded(px(8.))
-                    .border(px(0.6))
-                    .border_color(gpui::black().opacity(0.5))
-                    .overflow_hidden()
-                    .child(probe_mask(masks)),
-            )
-            .into_any_element()
+        let card = |color| {
+            div()
+                .size(px(40.))
+                .rounded(px(8.))
+                .border(px(0.6))
+                .border_color(color)
+                .overflow_hidden()
+                .child(probe_mask(masks))
+        };
+        div().flex().child(card(gpui::black())).child(card(gpui::black().opacity(0.5))).into_any_element()
     });
     let [opaque, translucent] = masks.as_slice() else {
         panic!("both probes paint once, got {} masks", masks.len());
@@ -777,25 +762,22 @@ fn opaque_images_and_translucent_sprites_batch_separately() {
     );
 }
 
-struct Smooth(Bounds<Pixels>);
-
-impl Render for Smooth {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let bounds = self.0;
-        canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.paint_quad(gpui::fill(bounds, gpui::red()));
-                window.paint_smooth_quad(gpui::fill(bounds, gpui::blue()));
-            },
-        )
-        .size_full()
-    }
-}
-
 #[gpui::test]
 fn smooth_quads_keep_fractions_of_a_device_pixel(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| Smooth(rect(10.125, 4., 20.25, 8.)));
+    let bounds = rect(10.125, 4., 20.25, 8.);
+    let (_, cx) = cx.add_window_view(move |_, _| {
+        View(move || {
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    window.paint_quad(gpui::fill(bounds, gpui::red()));
+                    window.paint_smooth_quad(gpui::fill(bounds, gpui::blue()));
+                },
+            )
+            .size_full()
+            .into_any_element()
+        })
+    });
     cx.run_until_parked();
     let edges: Vec<(f32, f32)> = cx.update(|window, _| {
         assert_eq!(window.scale_factor(), 2.);

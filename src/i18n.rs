@@ -41,34 +41,27 @@ impl Language {
     pub const ALL: [Language; 6] =
         [Language::English, Language::Chinese, Language::Hindi, Language::Spanish, Language::French, Language::Russian];
 
-    pub fn native_name(self) -> &'static str {
+    fn info(self) -> (&'static str, &'static str, Option<&'static str>, &'static Strings) {
         match self {
-            Language::English => "English",
-            Language::Chinese => "简体中文",
-            Language::Hindi => "हिन्दी",
-            Language::Spanish => "Español",
-            Language::French => "Français",
-            Language::Russian => "Русский",
+            Language::English => ("English", "en", None, &en::EN),
+            Language::Chinese => ("简体中文", "zh", Some("Microsoft YaHei UI"), &zh::ZH),
+            Language::Hindi => ("हिन्दी", "hi", Some("Nirmala UI"), &hi::HI),
+            Language::Spanish => ("Español", "es", None, &es::ES),
+            Language::French => ("Français", "fr", None, &fr::FR),
+            Language::Russian => ("Русский", "ru", None, &ru::RU),
         }
+    }
+
+    pub fn native_name(self) -> &'static str {
+        self.info().0
     }
 
     pub fn code(self) -> &'static str {
-        match self {
-            Language::English => "en",
-            Language::Chinese => "zh",
-            Language::Hindi => "hi",
-            Language::Spanish => "es",
-            Language::French => "fr",
-            Language::Russian => "ru",
-        }
+        self.info().1
     }
 
     pub fn script_font(self) -> Option<&'static str> {
-        match self {
-            Language::Chinese => Some("Microsoft YaHei UI"),
-            Language::Hindi => Some("Nirmala UI"),
-            Language::English | Language::Spanish | Language::French | Language::Russian => None,
-        }
+        self.info().2
     }
 
     pub fn system() -> Self {
@@ -84,14 +77,7 @@ impl Language {
     }
 
     fn strings(self) -> &'static Strings {
-        match self {
-            Language::English => &en::EN,
-            Language::Chinese => &zh::ZH,
-            Language::Hindi => &hi::HI,
-            Language::Spanish => &es::ES,
-            Language::French => &fr::FR,
-            Language::Russian => &ru::RU,
-        }
+        self.info().3
     }
 }
 

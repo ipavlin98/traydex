@@ -27,6 +27,14 @@ fn shortcut_recording_validates_and_assigns(cx: &mut TestAppContext) {
     let held = shortcut(true, VK_CONTROL);
     h.send(Event::Recording(held));
     assert_eq!(h.read(|shelf| shelf.recorder.held()), held);
+    h.send(Event::Recorded(shortcut(false, VK_Q)));
+    assert_eq!(h.alert().as_deref(), Some(tr().shortcut_needs_modifier));
+    let busy = shortcut(true, VK_Q);
+    h.fake.state().busy.push(busy);
+    h.send(Event::Recorded(busy));
+    assert_eq!(h.alert(), Some(fill(tr().hotkey_busy, busy.text())));
+    assert_eq!(h.saved().settings().shortcuts.get(Command::Toggle), Command::Toggle.default_shortcut());
+    h.act(|shelf, _, cx| shelf.record(Command::Toggle, cx));
     h.send(Event::Recorded(Command::Actions.default_shortcut()));
     assert_eq!(h.alert(), Some(fill(tr().shortcut_taken, Command::Actions.label())));
     assert_eq!(h.read(|shelf| shelf.recorder.command()), Some(Command::Toggle));
@@ -104,45 +112,11 @@ fn the_recording_field_keeps_its_width_and_grows_only_for_longer_shortcuts(cx: &
 fn the_tooltip_of_the_open_page_button_stays_where_it_appeared(cx: &mut TestAppContext) {
     for (page, button) in [(Page::Settings, "settings"), (Page::Actions, "actions")] {
         let mut h = open(cx, true);
-        h.act(|shelf, _, cx| shelf.toggle_page(page, cx));
+        h.toggle_page(page);
         let at = h.center(button);
-        h.cx.simulate_mouse_move(at, None, Modifiers::default());
-        h.elapse(Duration::from_millis(600));
-        h.refresh();
-        let first = h.cx.debug_bounds("hint").expect("the tooltip");
-        h.cx.simulate_mouse_move(point(at.x - px(4.), at.y + px(4.)), None, Modifiers::default());
-        h.elapse(Duration::from_millis(600));
-        h.refresh();
-        assert_eq!(h.cx.debug_bounds("hint"), Some(first), "{button}");
+        let first = h.hover_hint(at).expect("the tooltip");
+        assert_eq!(h.hover_hint(point(at.x - px(4.), at.y + px(4.))), Some(first), "{button}");
     }
-}
-
-#[gpui::test]
-fn system_shortcuts_need_modifiers_and_a_free_hotkey(cx: &mut TestAppContext) {
-    let mut h = open(cx, true);
-    h.act(|shelf, _, cx| {
-        shelf.toggle_page(Page::Settings, cx);
-        shelf.record(Command::Toggle, cx);
-    });
-    h.render();
-    h.send(Event::Recorded(shortcut(false, VK_Q)));
-    assert_eq!(h.alert().as_deref(), Some(tr().shortcut_needs_modifier));
-    let busy = shortcut(true, VK_Q);
-    h.fake.state().busy.push(busy);
-    h.send(Event::Recorded(busy));
-    assert_eq!(h.alert(), Some(fill(tr().hotkey_busy, busy.text())));
-    assert_eq!(h.saved().settings().shortcuts.get(Command::Toggle), Command::Toggle.default_shortcut());
-    h.act(|shelf, _, cx| {
-        shelf.toggle_page(Page::Settings, cx);
-        shelf.record(Command::Toggle, cx);
-    });
-    h.render();
-    let free = Shortcut { alt: true, ..shortcut(true, VK_T) };
-    h.send(Event::Recorded(free));
-    assert!(h.fake.calls().contains(&Call::Bind(Command::Toggle, free)));
-    assert_eq!(h.saved().settings().shortcuts.get(Command::Toggle), free);
-    h.act(|shelf, _, cx| shelf.reset_shortcut(Command::Toggle, cx));
-    assert_eq!(h.saved().settings().shortcuts.get(Command::Toggle), Command::Toggle.default_shortcut());
 }
 
 #[gpui::test]
@@ -188,7 +162,7 @@ fn settings_toggles_persist_and_reach_the_system(cx: &mut TestAppContext) {
                 s.autostart = false;
                 s.context_menu = false;
                 s.transparency = 40;
-                s.toggle_blur();
+                s.toggle(Preference::Blur, |s| &mut s.blur);
                 s.window_animations = true;
                 s.tray_icon = false;
             },

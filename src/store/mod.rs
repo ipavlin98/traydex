@@ -122,40 +122,26 @@ struct StoredItem {
 
 impl From<StoredItem> for Item {
     fn from(stored: StoredItem) -> Self {
-        let StoredItem {
-            id,
-            workspace,
-            kind,
-            title,
-            path,
-            text,
-            managed,
-            named,
-            pinned,
-            updated,
-            attached,
-            kept_since,
-        } = stored;
         let mut item = Item {
-            id,
-            workspace,
-            kind,
-            title,
-            path,
-            text,
-            managed,
+            id: stored.id,
+            workspace: stored.workspace,
+            kind: stored.kind,
+            title: stored.title,
+            path: stored.path,
+            text: stored.text,
+            managed: stored.managed,
             named: false,
-            pinned,
-            updated,
-            attached,
-            kept_since,
+            pinned: stored.pinned,
+            updated: stored.updated,
+            attached: stored.attached,
+            kept_since: stored.kept_since,
             ephemeral: false,
         };
         if item.editable() {
             let text = item.text.as_deref().unwrap_or_default();
             let auto = title_of(text);
             let legacy: String = squash(text).chars().take(TITLE_LIMIT).collect();
-            item.named = named.unwrap_or(item.title != auto && item.title != legacy);
+            item.named = stored.named.unwrap_or(item.title != auto && item.title != legacy);
             if !item.named {
                 item.title = auto;
             }
@@ -230,7 +216,7 @@ pub enum ImageData {
 }
 
 impl Item {
-    pub(super) fn new(workspace: WorkspaceId, kind: Kind, title: String, path: PathBuf) -> Self {
+    pub(crate) fn new(workspace: WorkspaceId, kind: Kind, title: String, path: PathBuf) -> Self {
         Self {
             id: ItemId::new(),
             workspace,
@@ -290,10 +276,6 @@ impl Item {
 
     pub fn note(&self) -> bool {
         self.kind == Kind::Note
-    }
-
-    pub fn auto_title(&self) -> bool {
-        !self.named
     }
 
     pub fn only_in_storage(&self) -> bool {

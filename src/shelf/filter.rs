@@ -77,8 +77,7 @@ impl Shelf {
         };
         self.store.set_tab_layout(self.tabs.chosen, next);
         self.fit(cx);
-        self.load_thumbnails(cx);
-        self.sync_animations(cx);
+        self.sync_media(cx);
         cx.notify();
     }
 
@@ -100,8 +99,7 @@ impl Shelf {
 
     fn sort_tab(&mut self, filter: Filter, sort: Sort, cx: &mut Context<Self>) {
         self.store.set_tab_sort(filter, sort);
-        self.load_thumbnails(cx);
-        self.sync_animations(cx);
+        self.sync_media(cx);
         cx.notify();
     }
 
@@ -157,8 +155,7 @@ impl Shelf {
         self.hover.clear();
         self.scroll_to_start();
         self.reveal_tab();
-        self.load_thumbnails(cx);
-        self.sync_animations(cx);
+        self.sync_media(cx);
         cx.notify();
     }
 

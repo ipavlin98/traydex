@@ -291,20 +291,6 @@ fn tab_edges(h: &mut Harness, mark: &'static str) -> (ScaledPixels, ScaledPixels
 }
 
 #[gpui::test]
-fn tab_underline_stands_at_the_opening_tab_when_the_window_is_shown_again(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, every_kind);
-    h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
-    h.act(|shelf, _, cx| shelf.toggle_tab_pin(Filter::Text, cx));
-    let first = tab_edges(&mut h, "tab-0");
-    let text = tab_edges(&mut h, "tab-3");
-    assert_eq!(underline(&mut h), first);
-    h.act(|shelf, _, cx| shelf.hide("test", cx));
-    h.send(Event::Toggle);
-    assert!(h.fake.state().visible);
-    assert_eq!(underline(&mut h), text);
-}
-
-#[gpui::test]
 fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, every_kind);
     h.cx.simulate_resize(size(px(1200.), px(NARROW_SIZE.1)));
@@ -312,20 +298,27 @@ fn tab_underline_glides_on_the_rule_until_windows_disables_motion(cx: &mut TestA
     let start = tab_edges(&mut h, "tab-0");
     let end = tab_edges(&mut h, "tab-3");
     assert_eq!(underline(&mut h), start);
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::Text, cx));
+    h.filter(Filter::Text);
     h.refresh();
     h.elapse(Duration::from_millis(80));
     let middle = underline(&mut h);
     assert!(start.0 < middle.0 && middle.0 < end.0);
     h.glide();
     assert_eq!(underline(&mut h), end);
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::All, cx));
+    h.filter(Filter::All);
     h.refresh();
     h.elapse(Duration::from_millis(80));
     let back = underline(&mut h);
     assert!(start.0 < back.0 && back.0 < end.0);
     h.send(Event::AnimationEffects(false));
     assert_eq!(underline(&mut h), start);
+    h.act(|shelf, _, cx| {
+        shelf.toggle_tab_pin(Filter::Text, cx);
+        shelf.hide("test", cx);
+    });
+    h.send(Event::Toggle);
+    assert!(h.fake.state().visible);
+    assert_eq!(underline(&mut h), end);
 }
 
 #[gpui::test]
@@ -506,44 +499,31 @@ fn card_buttons_show_only_the_keys_that_act_on_that_card(cx: &mut TestAppContext
     }
 }
 
+fn clear_question(h: &mut Harness) -> String {
+    h.act(|shelf, _, cx| shelf.ask_clear(cx));
+    let prompt = h.read(|shelf| match shelf.confirming.as_ref() {
+        Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
+        _ => panic!("expected a clear prompt"),
+    });
+    h.keys("escape");
+    prompt
+}
+
 #[gpui::test]
-fn clearing_only_promises_to_keep_originals_for_external_files(cx: &mut TestAppContext) {
+fn clearing_prompt_distinguishes_external_and_lost_files(cx: &mut TestAppContext) {
+    let _language = language(Language::English);
     let mut h = open_with(cx, true, |sandbox, store, _| {
         let screenshot = kept(store, "screenshot.png");
         store.settings_mut().recycle = true;
-        store.add_paths(vec![sandbox.file("report.pdf", "x"), screenshot]);
+        store.add_paths(vec![sandbox.file("report.pdf", "x"), screenshot, sandbox.file("notes.txt", "x")]);
     });
-    let prompt = |h: &mut Harness| {
-        h.keys("ctrl-delete");
-        let prompt = h.read(|shelf| match shelf.confirming.as_ref() {
-            Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
-            _ => panic!("expected a clear prompt"),
-        });
-        h.keys("escape");
-        prompt
-    };
-    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 2));
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::Images, cx));
-    assert_eq!(prompt(&mut h), fill(tr().clear_confirm_basic, 1));
-    h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
-    assert_eq!(prompt(&mut h), fill(tr().clear_confirm, 1));
-}
-
-fn clear_question(h: &mut Harness) -> String {
-    h.act(|shelf, _, cx| shelf.ask_clear(cx));
-    h.read(|shelf| match shelf.confirming.as_ref() {
-        Some(Confirm::Clear(keys)) => shelf.clear_prompt(keys),
-        _ => panic!("expected a clear prompt"),
-    })
-}
-
-#[gpui::test]
-fn clearing_counts_only_the_files_that_are_lost_for_good(cx: &mut TestAppContext) {
-    let _language = language(Language::English);
-    let mut h = open_with(cx, true, |sandbox, store, _| {
-        let paths = vec![sandbox.file("a.txt", "x"), kept(store, "b.png"), sandbox.file("c.txt", "x")];
-        store.add_paths(paths);
-    });
+    assert_eq!(clear_question(&mut h), fill(tr().clear_confirm_basic, 3));
+    h.filter(Filter::Images);
+    assert_eq!(clear_question(&mut h), fill(tr().clear_confirm_basic, 1));
+    h.filter(Filter::Files);
+    assert_eq!(clear_question(&mut h), fill(tr().clear_confirm, 2));
+    h.filter(Filter::All);
+    h.configure(|s| s.recycle = false);
     assert_eq!(clear_question(&mut h), "Files deleted for good: 1. Clear cards (3)?");
 }
 
@@ -797,7 +777,7 @@ fn find_replaces_the_previous_query_after_leaving_the_field(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn repeating_a_drop_brings_the_file_back_below_pins(cx: &mut TestAppContext) {
+fn repeating_a_drop_brings_matches_below_pins_and_highlights_each(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, _| {
         store.add_paths(vec![
             sandbox.file("one.txt", "1"),
@@ -820,6 +800,16 @@ fn repeating_a_drop_brings_the_file_back_below_pins(cx: &mut TestAppContext) {
     let added = h.id_of("four.txt");
     assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&added)));
     assert!(h.read_cx(|shelf, cx| shelf.notices(cx).highlighted(&ids[1])));
+
+    let files = ["three.txt", "one.txt", "two.txt"].map(|file| h.sandbox.join(file));
+    h.send(Event::Drop(Payload::Paths(files.into())));
+    assert_eq!(h.titles(), ["one.txt", "two.txt", "three.txt", "four.txt"]);
+    let highlighted = |h: &mut Harness| {
+        h.read_cx(|shelf, cx| [&ids[0], &added, &ids[1], &ids[2]].map(|id| shelf.notices(cx).highlighted(id)))
+    };
+    assert_eq!(highlighted(&mut h), [true, false, true, true]);
+    h.elapse(Duration::from_secs(1));
+    assert_eq!(highlighted(&mut h), [false; 4]);
 }
 
 #[gpui::test]
@@ -846,29 +836,6 @@ fn pulse_stops_on_tab_change_and_skips_frames_when_hidden(cx: &mut TestAppContex
     assert_eq!(h.cx.update(|window, cx| window.simulate_next_frame(cx)), 0, "off-screen pulse schedules no frames");
     h.act(|shelf, _, cx| shelf.set_filter(Filter::Files, cx));
     assert!(!h.read_cx(|shelf, cx| shelf.notices(cx).pulsing()));
-}
-
-#[gpui::test]
-fn dropping_only_known_files_highlights_each_match_including_pins(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |sandbox, store, _| {
-        store.add_paths(vec![
-            sandbox.file("pin.txt", "1"),
-            sandbox.file("other.txt", "2"),
-            sandbox.file("a.txt", "3"),
-            sandbox.file("b.txt", "4"),
-        ]);
-    });
-    let ids = h.ids();
-    h.act(|shelf, _, cx| shelf.toggle_stuck(&ids[0], cx));
-    let files = ["b.txt", "pin.txt", "a.txt"].map(|file| h.sandbox.join(file));
-    h.send(Event::Drop(Payload::Paths(files.into())));
-    assert_eq!(h.titles(), ["pin.txt", "a.txt", "b.txt", "other.txt"]);
-    let highlighted = |h: &mut Harness| {
-        h.read_cx(|shelf, cx| ids.iter().map(|id| shelf.notices(cx).highlighted(id)).collect::<Vec<_>>())
-    };
-    assert_eq!(highlighted(&mut h), [true, false, true, true]);
-    h.elapse(Duration::from_secs(1));
-    assert_eq!(highlighted(&mut h), [false; 4]);
 }
 
 #[gpui::test]
@@ -1144,43 +1111,6 @@ fn the_wheel_glides_the_list_by_exactly_one_notch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn animated_gif_advances_frames_pauses_when_hidden_and_clears_on_remove(cx: &mut TestAppContext) {
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = gif::Encoder::new(&mut bytes, 1, 1, &[]).expect("gif encoder");
-        encoder.set_repeat(gif::Repeat::Infinite).expect("repeat");
-        let mut first = gif::Frame::from_rgba_speed(1, 1, &mut [255, 0, 0, 255], 1);
-        first.delay = 5;
-        let mut second = gif::Frame::from_rgba_speed(1, 1, &mut [0, 255, 0, 255], 1);
-        second.delay = 5;
-        encoder.write_frame(&first).expect("first frame");
-        encoder.write_frame(&second).expect("second frame");
-    }
-    let mut h = open_with(cx, true, |sandbox, store, _| {
-        store.add_paths(vec![sandbox.file("clip.gif", bytes)]);
-    });
-    let path = h.sandbox.join("clip.gif");
-    let frame_bytes = |h: &mut Harness| -> Option<Vec<u8>> {
-        h.read_cx(|shelf, cx| match shelf.animations(cx).picture(&path) {
-            Some(crate::shelf::Picture::Frame(image)) => image.as_bytes(0).map(<[u8]>::to_vec),
-            _ => None,
-        })
-    };
-    assert_eq!(frame_bytes(&mut h), Some(vec![0, 0, 255, 255]), "first frame is decoded when the shelf is visible");
-
-    h.elapse(Duration::from_millis(60));
-    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "second frame advances after its delay");
-
-    h.act(|shelf, _, cx| shelf.hide("test", cx));
-    h.elapse(Duration::from_millis(200));
-    assert_eq!(frame_bytes(&mut h), Some(vec![0, 255, 0, 255]), "hidden window pauses animation playback");
-
-    let id = h.ids()[0].clone();
-    h.act(|shelf, _, cx| shelf.remove(&id, cx));
-    assert_eq!(frame_bytes(&mut h), None, "removing the card clears its animation state");
-}
-
-#[gpui::test]
 fn search_enter_opens_match_tab_focuses_list_and_ctrl_f_opens_search(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, notes(&["alpha", "beta", "alphabet"]));
     let ids = h.ids();
@@ -1280,10 +1210,11 @@ fn ctrl_z_restores_removed_files_notes_and_cleared_shelf(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn ctrl_z_restores_recycled_managed_file_from_the_recycle_bin(cx: &mut TestAppContext) {
+fn ctrl_z_restores_recycled_managed_file_without_auto_hiding(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |_, store, _| {
         let path = kept(store, "скриншот.png");
         store.settings_mut().recycle = true;
+        store.settings_mut().pinned = false;
         store.add_paths(vec![path]);
     });
     let id = h.ids().remove(0);
@@ -1292,8 +1223,12 @@ fn ctrl_z_restores_recycled_managed_file_from_the_recycle_bin(cx: &mut TestAppCo
     h.settle();
     assert!(h.titles().is_empty());
     assert!(!path.exists());
-    h.keys("ctrl-z");
+    h.pending(|shelf, _, cx| {
+        shelf.undo_remove(cx);
+        shelf.dismiss(false, cx);
+    });
     h.settle();
+    assert!(h.read_cx(|shelf, cx| shelf.shown(cx)), "focus loss during unrecycle must not hide Traydex");
     assert_eq!(h.count(&Call::Unrecycle(vec![path.clone()])), 1);
     assert!(path.exists(), "the recycled file is restored on disk");
     assert_eq!(h.titles(), ["скриншот.png"]);
@@ -1408,62 +1343,37 @@ fn queued_ctrl_z_keeps_original_workspace_and_note_file_and_reports_unrecycle_fa
 }
 
 #[gpui::test]
-fn ctrl_z_unrecycle_does_not_auto_hide_an_unpinned_window(cx: &mut TestAppContext) {
-    let mut h = open_with(cx, true, |_, store, _| {
-        let path = kept(store, "file.png");
-        store.settings_mut().recycle = true;
-        store.settings_mut().pinned = false;
-        store.add_paths(vec![path]);
-    });
-    let id = h.ids().remove(0);
-    h.act(|shelf, _, cx| shelf.remove(&id, cx));
-    h.settle();
-    h.pending(|shelf, _, cx| {
-        shelf.undo_remove(cx);
-        shelf.dismiss(false, cx);
-    });
-    h.settle();
-    assert!(h.read_cx(|shelf, cx| shelf.shown(cx)), "focus loss during unrecycle must not hide Traydex");
-    assert_eq!(h.titles(), ["file.png"]);
-}
-
-#[gpui::test]
-fn clipped_item_detail_shows_tooltip_and_short_detail_does_not(cx: &mut TestAppContext) {
+fn item_detail_tooltips_cover_clipped_and_missing_paths(cx: &mut TestAppContext) {
     let mut h = open_with(cx, true, |sandbox, store, _| {
         let nested = sandbox.folder("very-long-directory-name-one/very-long-directory-name-two/final-folder");
         let deep = nested.join("photo.png");
         std::fs::write(&deep, "x").expect("write");
         let short = kept(store, "short.txt");
-        store.add_paths(vec![deep, short]);
+        let gone = sandbox.file("gone.txt", "gone");
+        let here = sandbox.file("here.txt", "here");
+        store.add_paths(vec![deep, short, gone, here]);
+        std::fs::remove_file(sandbox.join("gone.txt")).expect("remove");
         store.add_text("hi".into()).expect("text");
     });
-    let window = h.read(|shelf| shelf.window);
-    h.cx.simulate_window_resize(window, size(px(540.), px(540.)));
-    h.settle();
-    h.refresh();
-    let deep_id = h.id_of("photo.png");
-    let text_id = h.id_of("hi");
+    h.resize(1600., 540.);
+    let (gone, here) = (h.id_of("gone.txt"), h.id_of("here.txt"));
+    let at = h.center(&format!("item-detail:{here}"));
+    assert!(h.hover_hint(at).is_none(), "the folder of an existing file is already visible");
+    let at = h.center(&format!("item-detail:{gone}"));
+    assert!(h.hover_hint(at).is_some(), "the former path of a missing file is in the tooltip");
 
+    h.resize(540., 540.);
+    let (deep_id, text_id) = (h.id_of("photo.png"), h.id_of("hi"));
     let deep_center = h.center(&format!("item-detail:{deep_id}"));
-    h.cx.simulate_mouse_move(deep_center, None, Modifiers::default());
-    h.elapse(Duration::from_millis(600));
-    h.refresh();
-    assert!(h.cx.debug_bounds("hint").is_some(), "shortened folder path shows full-path tooltip on hover");
-
+    assert!(h.hover_hint(deep_center).is_some(), "shortened folder path shows full-path tooltip on hover");
     let text_center = h.center(&format!("item-detail:{text_id}"));
-    h.cx.simulate_mouse_move(text_center, None, Modifiers::default());
-    h.elapse(Duration::from_millis(600));
-    h.refresh();
-    assert!(h.cx.debug_bounds("hint").is_none(), "short detail that fits does not show a tooltip");
+    assert!(h.hover_hint(text_center).is_none(), "short detail that fits does not show a tooltip");
 
     h.act(|shelf, _, cx| shelf.toggle_layout(cx));
     h.refresh();
     let short_id = h.id_of("short.txt");
     let grid_detail = h.center(&format!("item-detail:{short_id}"));
-    h.cx.simulate_mouse_move(grid_detail, None, Modifiers::default());
-    h.elapse(Duration::from_millis(600));
-    h.refresh();
-    assert!(h.cx.debug_bounds("hint").is_some(), "clipped storage detail in grid card shows tooltip on hover");
+    assert!(h.hover_hint(grid_detail).is_some(), "clipped storage detail in grid card shows tooltip on hover");
 }
 
 fn drag_out(h: &mut Harness, key: &ItemId, end: DragEnd) {

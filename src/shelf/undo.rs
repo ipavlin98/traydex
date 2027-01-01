@@ -49,13 +49,6 @@ impl Deleted {
         self.restoring
     }
 
-    pub(super) fn clear(&mut self) {
-        self.batches.clear();
-        self.pending.clear();
-        self.restoring = false;
-        self.handed_over.clear();
-    }
-
     fn drop_entries(&mut self, keys: &HashSet<ItemId>) {
         for batch in &mut self.batches {
             batch.entries.retain(|(_, item)| !keys.contains(&item.id));
@@ -89,7 +82,6 @@ impl Shelf {
         log::debug!("{} card(s) left the shelf after dragging", taken.len());
         self.deleted.handed_over.extend(taken.iter().map(|(_, item)| item.clone()).filter(|item| item.managed));
         self.deleted.push(self.store.workspace(), taken);
-        self.selection.retain(|key| !keys.contains(key));
         self.items_changed(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HAND_OVER_TIME).await;

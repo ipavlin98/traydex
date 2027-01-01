@@ -14,7 +14,11 @@ use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 pub const TITLE: &str = "Traydex Test";
 pub const RELAY: &str = "Traydex.Test.Relay";
 pub const MUTEX: &str = "Local\\Traydex.Test.Singleton";
-const QUIT: u32 = WM_APP + 5;
+pub const QUIT: u32 = WM_APP + 5;
+
+pub fn item_id(item: &Value) -> &str {
+    item["id"].as_str().unwrap_or_default()
+}
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Item {

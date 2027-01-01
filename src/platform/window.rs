@@ -1,7 +1,7 @@
 mod geometry;
 
 use self::geometry::{anchored, beside, edge, edge_code, region, stretch};
-use super::{Event, corner, drag, guarded, send};
+use super::{Event, corner, cursor_pos, drag, guarded, process_of, send};
 use crate::store::MIN_SIZE;
 use crate::system::Caption;
 use std::{
@@ -182,23 +182,14 @@ fn intercept(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         WM_NCLBUTTONDBLCLK | WM_NCRBUTTONDOWN | WM_NCRBUTTONUP if is_frame(wp.0 as u32) => Some(LRESULT(0)),
         WM_ENTERSIZEMOVE => {
             MOVING.set(true);
-            let mut cursor = POINT::default();
-            let mut rect = RECT::default();
-            unsafe {
-                let _ = GetCursorPos(&mut cursor);
-                let _ = GetWindowRect(hwnd, &mut rect);
-            }
-            GESTURE.set(Some(Gesture { cursor, rect }));
+            GESTURE.set(Some(Gesture { cursor: cursor_pos().unwrap_or_default(), rect: window_rect(hwnd) }));
             None
         }
         WM_MOVING => {
             if let (Some(rect), Some(gesture)) = (unsafe { (lp.0 as *mut RECT).as_mut() }, GESTURE.get()) {
                 let (dx, dy) = cursor_delta(gesture);
                 *rect = gesture.rect;
-                rect.left += dx;
-                rect.right += dx;
-                rect.top += dy;
-                rect.bottom += dy;
+                offset_rect(rect, dx, dy);
                 snap(hwnd, rect);
             }
             Some(LRESULT(1))
@@ -286,11 +277,27 @@ fn client_size(hwnd: HWND) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
-fn frame_offset(hwnd: HWND) -> (i32, i32) {
+fn window_rect(hwnd: HWND) -> RECT {
     let mut rect = RECT::default();
     unsafe {
         let _ = GetWindowRect(hwnd, &mut rect);
     }
+    rect
+}
+
+fn offset_rect(rect: &mut RECT, dx: i32, dy: i32) {
+    rect.left += dx;
+    rect.right += dx;
+    rect.top += dy;
+    rect.bottom += dy;
+}
+
+fn ex_style(hwnd: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 }
+}
+
+fn frame_offset(hwnd: HWND) -> (i32, i32) {
+    let rect = window_rect(hwnd);
     let origin = client_origin(hwnd);
     (origin.x - rect.left, origin.y - rect.top)
 }
@@ -336,18 +343,7 @@ fn snap(hwnd: HWND, rect: &mut RECT) {
     let threshold = scaled(hwnd, SNAP);
     let dx = edge(visible.left, visible.right, work.left, work.right, threshold);
     let dy = edge(visible.top, visible.bottom, work.top, work.bottom, threshold);
-    rect.left += dx;
-    rect.right += dx;
-    rect.top += dy;
-    rect.bottom += dy;
-}
-
-fn cursor_position() -> POINT {
-    let mut cursor = POINT::default();
-    unsafe {
-        let _ = GetCursorPos(&mut cursor);
-    }
-    cursor
+    offset_rect(rect, dx, dy);
 }
 
 fn cursor_work_area(cursor: POINT, flags: MONITOR_FROM_FLAGS) -> Option<RECT> {
@@ -355,7 +351,7 @@ fn cursor_work_area(cursor: POINT, flags: MONITOR_FROM_FLAGS) -> Option<RECT> {
 }
 
 fn cursor_delta(gesture: Gesture) -> (i32, i32) {
-    let cursor = cursor_position();
+    let cursor = cursor_pos().unwrap_or_default();
     (cursor.x - gesture.cursor.x, cursor.y - gesture.cursor.y)
 }
 
@@ -383,7 +379,8 @@ fn covers(rect: &RECT, work: &RECT, least: i32) -> bool {
 }
 
 fn default_origin() -> (i32, i32) {
-    cursor_work_area(cursor_position(), MONITOR_DEFAULTTOPRIMARY).map_or((0, 0), |work| (work.left, work.top))
+    cursor_work_area(cursor_pos().unwrap_or_default(), MONITOR_DEFAULTTOPRIMARY)
+        .map_or((0, 0), |work| (work.left, work.top))
 }
 
 fn is_drag_overlay(window: HWND, source: Option<u32>) -> bool {
@@ -393,14 +390,11 @@ fn is_drag_overlay(window: HWND, source: Option<u32>) -> bool {
     let Some(pid) = source else {
         return false;
     };
-    let mut owner = 0u32;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
-    if owner != pid || !unsafe { IsWindowVisible(window).as_bool() } {
+    if process_of(window) != pid || !unsafe { IsWindowVisible(window).as_bool() } {
         return false;
     }
-    let ex = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
     let overlay = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
-    ex & overlay == overlay
+    ex_style(window) & overlay == overlay
 }
 
 fn drag_overlay(hwnd: HWND) -> (Option<HWND>, bool) {
@@ -412,8 +406,7 @@ fn drag_overlay(hwnd: HWND) -> (Option<HWND>, bool) {
     let mut last = None;
     let mut below_self = false;
     while !current.is_invalid() {
-        let ex = unsafe { GetWindowLongPtrW(current, GWL_EXSTYLE) } as u32;
-        if ex & WS_EX_TOPMOST.0 == 0 {
+        if ex_style(current) & WS_EX_TOPMOST.0 == 0 {
             break;
         }
         if current == hwnd {
@@ -435,8 +428,7 @@ fn drag_overlay(hwnd: HWND) -> (Option<HWND>, bool) {
 fn place_topmost(hwnd: HWND, x: i32, y: i32, flags: SET_WINDOW_POS_FLAGS) {
     unsafe {
         if let (Some(after), _) = drag_overlay(hwnd) {
-            let topmost = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
-            if !topmost {
+            if ex_style(hwnd) & WS_EX_TOPMOST.0 == 0 {
                 let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             let _ = SetWindowPos(hwnd, Some(after), x, y, 0, 0, flags);
@@ -505,7 +497,7 @@ fn ensure_on_screen(hwnd: HWND) {
 
 pub fn place_near_cursor() {
     let hwnd = panel();
-    let cursor = cursor_position();
+    let cursor = cursor_pos().unwrap_or_default();
     let Some(work) = cursor_work_area(cursor, MONITOR_DEFAULTTONEAREST) else {
         return;
     };
@@ -543,10 +535,7 @@ pub fn resize(width: f32, height: f32) {
     let height = height.max(min_height());
     let hwnd = panel();
     let scale = scale(hwnd);
-    let mut window = RECT::default();
-    unsafe {
-        let _ = GetWindowRect(hwnd, &mut window);
-    }
+    let window = window_rect(hwnd);
     let requested = (width * scale).round() as i32;
     let target_height = (height * scale).round() as i32;
     let (x, y, target_width) = match work_area(&window, MONITOR_DEFAULTTONEAREST) {
@@ -589,7 +578,7 @@ pub fn show(activate: bool) {
             SendMessageW(hwnd, FORCE_REDRAW, None, None);
         }
     }
-    let topmost = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+    let topmost = ex_style(hwnd) & WS_EX_TOPMOST.0 != 0;
     log::debug!("Window shown: visible {}, topmost {topmost}, {}", visible(), input_state());
 }
 
@@ -607,15 +596,12 @@ pub(super) fn contains(point: POINT) -> bool {
     if !visible() {
         return false;
     }
-    let mut rect = RECT::default();
-    unsafe {
-        let _ = GetWindowRect(panel(), &mut rect);
-    }
+    let rect = window_rect(panel());
     point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
 
 pub fn pointer_inside() -> bool {
-    contains(cursor_position())
+    contains(cursor_pos().unwrap_or_default())
 }
 
 #[cfg(test)]

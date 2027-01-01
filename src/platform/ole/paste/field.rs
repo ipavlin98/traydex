@@ -1,6 +1,5 @@
-use super::super::source::process_of;
 use crate::platform::drag::class_name;
-use crate::platform::guarded;
+use crate::platform::{guarded, process_of};
 use anyhow::{Result, ensure};
 use std::cell::RefCell;
 use std::time::Duration;
@@ -119,7 +118,7 @@ pub(super) fn native(process: u32) -> Option<HWND> {
 }
 
 pub(super) fn insert(field: HWND, text: &str, limit: Duration) -> Result<()> {
-    let text: Vec<u16> = super::lines(text).encode_utf16().chain([0]).collect();
+    let text: Vec<u16> = super::super::crlf(text).encode_utf16().chain([0]).collect();
     let (undoable, text) = (WPARAM(1), LPARAM(text.as_ptr() as _));
     let limit = limit.as_millis() as u32;
     let answer = unsafe { SendMessageTimeoutW(field, EM_REPLACESEL, undoable, text, SMTO_ABORTIFHUNG, limit, None) };

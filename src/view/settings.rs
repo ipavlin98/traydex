@@ -1,8 +1,9 @@
 use super::motion::chevron;
 use super::slider::Slider;
 use super::widgets::{
-    Finder, Look, Marked, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page, reset_button, searched,
-    section, segment_base, segments, setting, spinner, switch, text_button, ui_font,
+    Finder, Look, Marked, anchored_popup, bare_button, dimmed, hint, icon, kbd, measure, measure_in, page,
+    popup_surface, reset_button, searched, section, segment_base, segments, setting, spinner, switch, text_button,
+    ui_font,
 };
 use crate::actions::{Action, Destination, OutputKind, TileId};
 use crate::design::{glyph, line, radius, rem, size, space, text};
@@ -40,11 +41,11 @@ impl<T: 'static> Picker<T> {
     fn of(
         menu: Dropdown,
         current: T,
-        options: Vec<T>,
+        options: impl Into<Vec<T>>,
         label: fn(&T) -> SharedString,
         pick: fn(&mut Shelf, T, &mut Context<Shelf>),
     ) -> Self {
-        Self { menu, current, options, label, font: None, pick }
+        Self { menu, current, options: options.into(), label, font: None, pick }
     }
 
     fn text(&self, value: &T) -> Div {
@@ -171,14 +172,13 @@ impl Shelf {
         let chosen = &self.store().settings().theme;
         let current = options.iter().find(|pick| &pick.choice == chosen).or(options.first()).cloned();
         let Some(current) = current else { return div() };
-        let picker = Picker {
-            menu: Dropdown::Theme,
+        let picker = Picker::of(
+            Dropdown::Theme,
             current,
             options,
-            label: |pick| pick.name.clone(),
-            font: None,
-            pick: |shelf, pick, cx| shelf.set_theme(pick.choice, cx),
-        };
+            |pick| pick.name.clone(),
+            |shelf, pick, cx| shelf.set_theme(pick.choice, cx),
+        );
         self.dropdown(t, picker, window, cx)
     }
 
@@ -312,24 +312,13 @@ impl Shelf {
                     cx.safe_listener(move |shelf, _, _, cx| pick(shelf, value.clone(), cx))
                 })
         });
-        let menu = div()
-            .id(SharedString::from(format!("{name}-menu")))
-            .marked(format!("{name}-menu"))
+        let menu = popup_surface(t, format!("{name}-menu"), radius::CONTROL)
             .w(rem(width))
             .p(rem(MENU_PADDING))
-            .flex()
-            .flex_col()
-            .rounded(rem(radius::CONTROL))
-            .border_1()
-            .border_color(t.border_strong)
-            .bg(t.surface)
             .occlude()
             .on_mouse_down_out(cx.safe_listener(|shelf, _, _, cx| shelf.dismiss_menu(cx)))
             .children(options);
-        div().absolute().top(rem(MENU_OFFSET)).right_0().child(
-            deferred(anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(space::XS)).child(menu))
-                .with_priority(1),
-        )
+        div().absolute().top(rem(MENU_OFFSET)).right_0().child(anchored_popup(gpui::Anchor::TopRight, menu))
     }
 
     pub(super) fn destination_row(
@@ -349,18 +338,17 @@ impl Shelf {
         if kind == OutputKind::Files {
             options.push(Destination::Disk);
         }
-        let picker = Picker {
-            menu: Dropdown::Destination,
-            current: (tile, action.destination),
-            options: options.into_iter().map(|value| (tile, value)).collect(),
-            label: |(_, choice)| match choice {
+        let picker = Picker::of(
+            Dropdown::Destination,
+            (tile, action.destination),
+            options.into_iter().map(|value| (tile, value)).collect::<Vec<_>>(),
+            |(_, choice)| match choice {
                 Destination::Default => tr().output_default.into(),
                 Destination::Disk => tr().output_disk.into(),
                 Destination::To(output) => output_label(*output).into(),
             },
-            font: None,
-            pick: |shelf, (tile, choice), cx| shelf.set_destination(tile, choice, cx),
-        };
+            |shelf, (tile, choice), cx| shelf.set_destination(tile, choice, cx),
+        );
         let default = self.store().settings().tile_output;
         let caption = if action.destination == Destination::Default {
             format!("{} · {}", tr().output_result, output_label(default))
@@ -469,11 +457,24 @@ impl Shelf {
     }
 
     fn switch_option(&self, t: Theme, query: Finder, row: SwitchRow, cx: &mut Context<Self>) -> Div {
-        let (label, hint, preference, id, on, change) = row;
+        let (label, hint, preference, id, on, field) = row;
         let on = on && self.store().settings().unlocked(preference);
-        let control = switch(t, id, on, self.animation_effects())
-            .on_click(cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(change, cx)));
+        let control = switch(t, id, on, self.animation_effects()).on_click(
+            cx.safe_listener(move |shelf, _, _, cx| shelf.update_settings(|s| s.toggle(preference, field), cx)),
+        );
         self.option(t, query, (label, Some(hint)), preference, control, cx)
+    }
+
+    fn dropdown_option<T: Clone + PartialEq + 'static>(
+        &self,
+        t: Theme,
+        query: Finder,
+        (label, sub, preference): (&'static str, Option<&'static str>, Preference),
+        picker: Picker<T>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.option(t, query, (label, sub), preference, self.dropdown(t, picker, window, cx), cx)
     }
 
     fn option(
@@ -534,14 +535,14 @@ impl Shelf {
         let brand = Picker::of(
             Dropdown::Brand,
             s.brand,
-            Brand::ALL.to_vec(),
+            Brand::ALL,
             |brand| brand_label(*brand).into(),
             |shelf, value, cx| shelf.update_settings(|s| s.brand = value, cx),
         );
         let scale = Picker::of(
             Dropdown::Scale,
             s.scale,
-            SCALES.to_vec(),
+            SCALES,
             |scale| format!("{scale}%").into(),
             |shelf, value, cx| shelf.update_settings(|s| s.scale = value, cx),
         );
@@ -550,11 +551,22 @@ impl Shelf {
             ..Picker::of(
                 Dropdown::Language,
                 i18n::current(),
-                Language::ALL.to_vec(),
+                Language::ALL,
                 |language| language.native_name().into(),
                 |shelf, value, cx| shelf.update_settings(|s| s.language = Some(value), cx),
             )
         };
+        let switches = [
+            switch_row!(s, blur, blur_hint, Blur, "blur", blur),
+            switch_row!(
+                s,
+                window_animations,
+                window_animations_hint,
+                WindowAnimations,
+                "window-animations",
+                window_animations
+            ),
+        ];
         section(t, tr().section_appearance)
             .child(self.option(t, query, (tr().theme, None), Preference::Theme, self.theme_picker(t, window, cx), cx))
             .children(self.color_rows(t, query, cx))
@@ -567,49 +579,10 @@ impl Shelf {
                 transparency.render(t, cx),
                 cx,
             ))
-            .child(self.switch_option(
-                t,
-                query,
-                (tr().blur, tr().blur_hint, Preference::Blur, "blur", s.blur, Settings::toggle_blur),
-                cx,
-            ))
-            .child(self.switch_option(
-                t,
-                query,
-                (
-                    tr().window_animations,
-                    tr().window_animations_hint,
-                    Preference::WindowAnimations,
-                    "window-animations",
-                    s.window_animations,
-                    |s| s.window_animations = !s.window_animations,
-                ),
-                cx,
-            ))
-            .child(self.option(
-                t,
-                query,
-                (tr().brand, None),
-                Preference::Brand,
-                self.dropdown(t, brand, window, cx),
-                cx,
-            ))
-            .child(self.option(
-                t,
-                query,
-                (tr().scale, None),
-                Preference::Scale,
-                self.dropdown(t, scale, window, cx),
-                cx,
-            ))
-            .child(self.option(
-                t,
-                query,
-                (tr().language, None),
-                Preference::Language,
-                self.dropdown(t, language, window, cx),
-                cx,
-            ))
+            .children(switches.into_iter().map(|row| self.switch_option(t, query, row, cx)))
+            .child(self.dropdown_option(t, query, (tr().brand, None, Preference::Brand), brand, window, cx))
+            .child(self.dropdown_option(t, query, (tr().scale, None, Preference::Scale), scale, window, cx))
+            .child(self.dropdown_option(t, query, (tr().language, None, Preference::Language), language, window, cx))
     }
 
     fn behavior_section(&self, t: Theme, query: Finder, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -617,71 +590,51 @@ impl Shelf {
         let tile_input = Picker::of(
             Dropdown::TileInput,
             s.tile_input,
-            TileInput::ALL.to_vec(),
+            TileInput::ALL,
             |input| tile_input_label(*input).into(),
             |shelf, value, cx| shelf.update_settings(|s| s.tile_input = value, cx),
         );
         let tile_output = Picker::of(
             Dropdown::TileOutput,
             s.tile_output,
-            TileOutput::ALL.to_vec(),
+            TileOutput::ALL,
             |output| output_label(*output).into(),
             |shelf, value, cx| shelf.update_settings(|s| s.tile_output = value, cx),
         );
-        let tail: [SwitchRow; 9] = [
-            (tr().autostart, tr().autostart_hint, Preference::Autostart, "autostart", s.autostart, |s| {
-                s.autostart = !s.autostart
-            }),
-            (tr().tray_icon, tr().tray_icon_hint, Preference::TrayIcon, "tray-icon", s.tray_icon, |s| {
-                s.tray_icon = !s.tray_icon
-            }),
-            (tr().context_menu, tr().context_menu_hint, Preference::ContextMenu, "context-menu", s.context_menu, |s| {
-                s.context_menu = !s.context_menu
-            }),
-            (
-                tr().double_click_preview,
-                tr().double_click_preview_hint,
-                Preference::DoubleClickPreview,
+        let placement = [
+            switch_row!(s, corner_drag, corner_drag_hint, CornerDrag, "corner-drag", corner_drag),
+            switch_row!(s, near_cursor, near_cursor_hint, NearCursor, "near-cursor", near_cursor),
+        ];
+        let tail = [
+            switch_row!(s, autostart, autostart_hint, Autostart, "autostart", autostart),
+            switch_row!(s, tray_icon, tray_icon_hint, TrayIcon, "tray-icon", tray_icon),
+            switch_row!(s, context_menu, context_menu_hint, ContextMenu, "context-menu", context_menu),
+            switch_row!(
+                s,
+                double_click_preview,
+                double_click_preview_hint,
+                DoubleClickPreview,
                 "double-click-preview",
-                s.double_click_preview,
-                |s| s.double_click_preview = !s.double_click_preview,
+                double_click_preview
             ),
-            (
-                tr().separate_notes,
-                tr().separate_notes_hint,
-                Preference::SeparateNotes,
-                "separate-notes",
-                s.separate_notes,
-                |s| s.separate_notes = !s.separate_notes,
-            ),
-            (
-                tr().private_attachments,
-                tr().private_attachments_hint,
-                Preference::PrivateAttachments,
+            switch_row!(s, separate_notes, separate_notes_hint, SeparateNotes, "separate-notes", separate_notes),
+            switch_row!(
+                s,
+                private_attachments,
+                private_attachments_hint,
+                PrivateAttachments,
                 "private-attachments",
-                s.private_attachments,
-                |s| s.private_attachments = !s.private_attachments,
+                private_attachments
             ),
-            (tr().drag_removes, tr().drag_removes_hint, Preference::DragRemoves, "drag-removes", s.drag_removes, |s| {
-                s.drag_removes = !s.drag_removes
-            }),
-            (tr().recycle, tr().recycle_hint, Preference::Recycle, "recycle", s.recycle, |s| s.recycle = !s.recycle),
-            (
-                tr().update_auto,
-                tr().update_auto_hint,
-                Preference::CheckUpdates,
-                "check-updates-auto",
-                s.check_updates,
-                |s| s.check_updates = !s.check_updates,
-            ),
+            switch_row!(s, drag_removes, drag_removes_hint, DragRemoves, "drag-removes", drag_removes),
+            switch_row!(s, recycle, recycle_hint, Recycle, "recycle", recycle),
+            switch_row!(s, update_auto, update_auto_hint, CheckUpdates, "check-updates-auto", check_updates),
         ];
         section(t, tr().section_behavior)
             .child(self.switch_option(
                 t,
                 query,
-                (tr().auto_show, tr().auto_show_hint, Preference::Automatic, "automatic", s.automatic, |s| {
-                    s.automatic = !s.automatic
-                }),
+                switch_row!(s, auto_show, auto_show_hint, Automatic, "automatic", automatic),
                 cx,
             ))
             .child(self.option(
@@ -700,46 +653,21 @@ impl Shelf {
                 self.corner_picker(t, cx),
                 cx,
             ))
-            .child(self.switch_option(
+            .children(placement.into_iter().map(|row| self.switch_option(t, query, row, cx)))
+            .child(self.dropdown_option(
                 t,
                 query,
-                (
-                    tr().corner_drag,
-                    tr().corner_drag_hint,
-                    Preference::CornerDrag,
-                    "corner-drag",
-                    s.corner_drag,
-                    Settings::toggle_corner_drag,
-                ),
+                (tr().tile_input, Some(tr().tile_input_hint), Preference::TileInput),
+                tile_input,
+                window,
                 cx,
             ))
-            .child(self.switch_option(
+            .child(self.dropdown_option(
                 t,
                 query,
-                (
-                    tr().near_cursor,
-                    tr().near_cursor_hint,
-                    Preference::NearCursor,
-                    "near-cursor",
-                    s.near_cursor,
-                    Settings::toggle_near_cursor,
-                ),
-                cx,
-            ))
-            .child(self.option(
-                t,
-                query,
-                (tr().tile_input, Some(tr().tile_input_hint)),
-                Preference::TileInput,
-                self.dropdown(t, tile_input, window, cx),
-                cx,
-            ))
-            .child(self.option(
-                t,
-                query,
-                (tr().tile_output, Some(tr().tile_output_hint)),
-                Preference::TileOutput,
-                self.dropdown(t, tile_output, window, cx),
+                (tr().tile_output, Some(tr().tile_output_hint), Preference::TileOutput),
+                tile_output,
+                window,
                 cx,
             ))
             .children(tail.into_iter().map(|row| self.switch_option(t, query, row, cx)))
@@ -822,6 +750,20 @@ impl Shelf {
     }
 }
 
-type SwitchRow = (&'static str, &'static str, Preference, &'static str, bool, fn(&mut Settings));
+macro_rules! switch_row {
+    ($s:expr, $label:ident, $hint:ident, $pref:ident, $id:literal, $field:ident) => {
+        (
+            tr().$label,
+            tr().$hint,
+            Preference::$pref,
+            $id,
+            $s.$field,
+            (|s: &mut Settings| &mut s.$field) as fn(&mut Settings) -> &mut bool,
+        )
+    };
+}
+use switch_row;
+
+type SwitchRow = (&'static str, &'static str, Preference, &'static str, bool, fn(&mut Settings) -> &mut bool);
 type ResetFn = fn(&mut Shelf, &mut Context<Shelf>);
 type ResetRow = (&'static str, &'static str, &'static str, Look, ResetFn);

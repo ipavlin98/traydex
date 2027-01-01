@@ -1,7 +1,7 @@
 use super::dnd::{start_drag, wiggle_until, zip_tile};
 use super::input::{TOGGLE, focus_helper};
 use super::{Session, Spec, Suite, none, spec};
-use crate::app::{self, Diag};
+use crate::app;
 use crate::frames::{Frames, OPACITY, offset};
 use crate::helper::{self, Payload};
 use crate::{Ctx, input, mismatch, pause, win};
@@ -31,47 +31,19 @@ fn log_path(ctx: &Ctx) -> Result<PathBuf> {
     Ok(ctx.reports.join("motion-frames.log"))
 }
 
-fn launch(ctx: &Ctx, animations: bool) -> Result<()> {
+fn launch(ctx: &Ctx) -> Result<()> {
     ctx.reset()?;
     let mut settings = app::settings(ctx);
-    settings["window_animations"] = animations.into();
+    settings["window_animations"] = true.into();
     settings["automatic"] = false.into();
     settings["pinned"] = true.into();
     settings["size"] = serde_json::json!([540.0, 700.0]);
     let items = (0..NOTES)
         .map(|index| app::note_item(ctx, &format!("Note {index}: a row with long text that gets cut off in the list")))
         .collect::<Result<Vec<_>>>()?;
-    ctx.start_measured(settings, items, none(), &log_path(ctx)?)?;
+    ctx.start_with(settings, items, none(), &[], Some(&log_path(ctx)?))?;
     ctx.app()?.wait_shown(true, "the panel is visible after start", Duration::from_secs(10))?;
     Ok(())
-}
-
-fn item_rects(ctx: &Ctx, min: usize) -> Result<(Diag, Vec<[i32; 4]>)> {
-    let app = ctx.app()?;
-    let diag = app.wait_diag("shelf items drawn", Duration::from_secs(10), |d| {
-        d.marks.keys().filter(|mark| mark.starts_with("item:")).count() >= min
-    })?;
-    let mut rects: Vec<[i32; 4]> = diag
-        .marks
-        .keys()
-        .filter(|mark| mark.starts_with("item:"))
-        .filter_map(|mark| app.rect(&diag, mark).ok())
-        .collect();
-    rects.sort_by_key(|rect| (rect[1], rect[0]));
-    Ok((diag, rects))
-}
-
-fn rows(ctx: &Ctx) -> Result<(POINT, POINT)> {
-    let (_, rects) = item_rects(ctx, 5)?;
-    let bottom = win::client(ctx.app()?.panel().context("panel not found")?).bottom;
-    let centers: Vec<POINT> = rects
-        .into_iter()
-        .filter(|rect| rect[3] < bottom - 60)
-        .map(|rect| POINT { x: (rect[0] + rect[2]) / 2 - 60, y: (rect[1] + rect[3]) / 2 })
-        .collect();
-    let first = *centers.first().context("no shelf rows")?;
-    let last = *centers.last().context("no shelf rows")?;
-    Ok((first, last))
 }
 
 fn toggles(ctx: &Ctx) -> Result<Frames> {
@@ -87,12 +59,6 @@ fn toggles(ctx: &Ctx) -> Result<Frames> {
         pause(500)?;
     }
     Ok(Frames::read(&path, from, OPACITY))
-}
-
-fn within_budget(what: &str, frames: &Frames) -> Result<()> {
-    println!();
-    println!("    {what}: {}", frames.summary());
-    frames.within_budget(what)
 }
 
 fn sample_pixel(probe: POINT, duration: Duration) -> Vec<(u64, [u8; 3])> {
@@ -132,12 +98,20 @@ fn gradual(what: &str, timeline: &[(u64, [u8; 3])]) -> Result<()> {
 }
 
 fn fade_gradual(ctx: &Ctx) -> Result<()> {
-    launch(ctx, true)?;
-    let (top, _) = rows(ctx)?;
+    launch(ctx)?;
     let app = ctx.app()?;
-    let diag = app.wait_diag("shelf rows drawn", Duration::from_secs(5), |d| d.has("items"))?;
+    let diag = app.wait_diag("shelf items drawn", Duration::from_secs(10), |d| {
+        d.has("items") && d.marks.keys().any(|mark| mark.starts_with("item:"))
+    })?;
     let items = app.rect(&diag, "items")?;
-    let probe = POINT { x: items[0] + 6, y: top.y };
+    let top = diag
+        .marks
+        .keys()
+        .filter(|mark| mark.starts_with("item:"))
+        .filter_map(|mark| app.rect(&diag, mark).ok())
+        .min_by_key(|rect| (rect[1], rect[0]))
+        .context("no shelf rows")?;
+    let probe = POINT { x: items[0] + 6, y: (top[1] + top[3]) / 2 };
     focus_helper(ctx)?;
     pause(300)?;
     let hiding = watch(probe, || {
@@ -215,9 +189,11 @@ fn cancel_steady(ctx: &Ctx) -> Result<()> {
 
 fn run(s: &mut Session) {
     s.run("fade-smooth", |ctx| {
-        launch(ctx, true)?;
+        launch(ctx)?;
         let frames = toggles(ctx)?;
-        within_budget("showing and hiding with animations", &frames)
+        println!();
+        println!("    showing and hiding with animations: {}", frames.summary());
+        frames.within_budget("showing and hiding with animations")
     });
 
     s.run("fade-gradual", fade_gradual);

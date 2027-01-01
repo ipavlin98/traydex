@@ -329,6 +329,9 @@ enum Script {
 }
 
 impl Script {
+    const ALL: [Self; 7] =
+        [Self::Latin, Self::Cyrillic, Self::Greek, Self::Arabic, Self::Hebrew, Self::Devanagari, Self::Other];
+
     fn from_iso(code: &str) -> Self {
         match code {
             "Latn" => Self::Latin,
@@ -358,28 +361,13 @@ impl Script {
 }
 
 fn word_script(word: &str) -> Option<Script> {
-    let mut counts = [(Script::Latin, 0usize); 7];
-    let scripts = [
-        Script::Latin,
-        Script::Cyrillic,
-        Script::Greek,
-        Script::Arabic,
-        Script::Hebrew,
-        Script::Devanagari,
-        Script::Other,
-    ];
-    for (slot, script) in counts.iter_mut().zip(scripts) {
-        slot.0 = script;
-    }
-    for c in word.chars() {
-        let Some(script) = Script::of_char(c) else {
-            continue;
-        };
-        if let Some((_, count)) = counts.iter_mut().find(|(kind, _)| *kind == script) {
+    let mut counts = [0usize; 7];
+    for script in word.chars().filter_map(Script::of_char) {
+        if let Some(count) = counts.get_mut(script as usize) {
             *count += 1;
         }
     }
-    counts.into_iter().filter(|(_, count)| *count > 0).max_by_key(|(_, count)| *count).map(|(script, _)| script)
+    Script::ALL.into_iter().zip(counts).filter(|(_, count)| *count > 0).max_by_key(|(_, count)| *count).map(|(s, _)| s)
 }
 
 struct Utf16Text {
