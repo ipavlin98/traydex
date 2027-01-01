@@ -114,9 +114,10 @@ fn scale(t: Theme, share: f32) -> impl IntoElement {
             let end = start + at(travel) + side;
             let round = rail / 2.;
             let bar = |from: Pixels, to: Pixels| Bounds::from_corners(point(from, top), point(to, top + rail));
+            let joint = if knob > start { knob + px(1. / pixel) } else { knob };
             if knob > start {
                 let radii = Corners { top_left: round, bottom_left: round, ..Default::default() };
-                window.paint_quad(fill(bar(start, knob), t.accent).corner_radii(radii));
+                window.paint_quad(fill(bar(start, joint), t.accent).corner_radii(radii));
             }
             if knob + side < end {
                 let radii = Corners { top_right: round, bottom_right: round, ..Default::default() };
@@ -124,7 +125,14 @@ fn scale(t: Theme, share: f32) -> impl IntoElement {
             }
             let face = Bounds::new(point(knob, top - overhang), gpui::size(side, side));
             let ink = if share > 0. { t.accent } else { t.muted };
-            window.paint_quad(fill(face, ink).corner_radii(side / 2.));
+            let beside = Bounds::from_corners(point(joint, top), point(face.right(), top + rail));
+            let above = Bounds::from_corners(face.origin, point(face.right(), top));
+            let below = Bounds::from_corners(point(knob, top + rail), face.bottom_right());
+            for part in [above, beside, below] {
+                window.with_content_mask(Some(ContentMask::new(part)), |window| {
+                    window.paint_quad(fill(face, ink).corner_radii(side / 2.));
+                });
+            }
         },
     )
     .absolute()

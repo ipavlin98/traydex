@@ -586,18 +586,27 @@ fn a_dimmed_slider_has_no_bar_showing_through_its_knob(cx: &mut TestAppContext) 
         let area = h.cx.debug_bounds("slider:transparency").expect("slider");
         let painted = h.cx.update(|window, _| {
             let area = area.scale(window.scale_factor());
-            let quads = window.painted_quads().into_iter().map(|quad| quad.bounds);
+            let quads = window.painted_quads().into_iter().map(|quad| (quad.bounds, quad.content_mask.bounds));
             quads
-                .filter(|quad| area.contains(&quad.center()) && quad.size.height < area.size.height)
+                .filter(|(quad, _)| area.contains(&quad.center()) && quad.size.height < area.size.height)
                 .collect::<Vec<_>>()
         });
-        let (knobs, rails): (Vec<_>, Vec<_>) =
-            painted.into_iter().partition(|quad| quad.size.width == quad.size.height);
-        let [knob] = knobs.as_slice() else { panic!("{percent}%: one knob expected, got {knobs:?}") };
+        let (knob, rails): (Vec<_>, Vec<_>) =
+            painted.into_iter().partition(|(quad, _)| quad.size.width == quad.size.height);
+        let face = knob.first().expect("the knob").0;
         assert_eq!(rails.len(), bars, "{percent}%: {rails:?}");
-        for rail in rails {
-            let touches = rail.right() == knob.left() || rail.left() == knob.right();
-            assert!(touches, "{percent}%: {rail:?} goes under the knob {knob:?} or leaves a gap");
+        for (rail, _) in rails {
+            for (face, shown) in &knob {
+                let common = rail.intersect(&face.intersect(shown));
+                assert!(common.is_empty(), "{percent}%: {rail:?} goes under the knob at {common:?}");
+            }
+            let filled = rail.left() < face.left();
+            let reach = if filled { rail.right() - face.left() } else { face.right() - rail.left() };
+            let seam = if filled { 1. } else { 0. };
+            assert_eq!(
+                reach.0, seam,
+                "{percent}%: the filled bar covers the soft edge of the knob, the other one meets it"
+            );
         }
     }
 }
