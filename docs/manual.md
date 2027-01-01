@@ -244,7 +244,7 @@ outside the restored tab. In a narrow window the selection bar shows the tab nam
 | Action | How |
 |---|---|
 | Show or hide the panel | `Ctrl+Shift+Space` (can be changed or turned off under *Shortcuts* in Settings; the reset button brings back the default and turns it on), the tray icon or the hot corner |
-| Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first |
+| Hide the panel | `Esc` or the cross in the title bar; `Esc` clears the selection first, then the search |
 | Switch workspaces | Scroll over the current workspace name, click it and choose a workspace, or hold over it while dragging |
 | Scroll | The mouse wheel scrolls the shelf, the pages, folder and archive previews, and sideways the tabs, the tile strip and a note's attachments smoothly: each notch glides to its place, quick notches add up. The arrow buttons of the tabs and the tile strip glide too. Sideways, a notch goes straight to the end of the row when that hides nothing you haven't seen whole, instead of stopping with both sides cut. Text previews and notes keep ordinary scrolling |
 | Move the window | Drag the title bar |

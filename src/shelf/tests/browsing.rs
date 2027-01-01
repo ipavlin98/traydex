@@ -43,3 +43,21 @@ fn another_tab_and_another_query_start_from_the_top(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(offset(&mut h), px(0.), "the list after the search");
 }
+
+#[gpui::test]
+fn escape_in_the_found_list_clears_the_search_before_hiding(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["alpha", "beta"]));
+    h.keys("/");
+    h.cx.simulate_input("alpha");
+    h.settle();
+    h.keys("tab x");
+    assert_eq!(h.selected(), ["alpha"]);
+    h.keys("escape");
+    assert!(h.selected().is_empty());
+    assert_eq!(h.titles(), ["alpha"], "the first Esc clears only the selection");
+    h.keys("escape");
+    assert_eq!(h.titles(), ["alpha", "beta"]);
+    assert!(h.fake.state().visible);
+    h.keys("escape");
+    assert!(!h.fake.state().visible);
+}

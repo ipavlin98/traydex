@@ -55,6 +55,7 @@ impl Shelf {
         match self.page() {
             Page::Edit => self.navigate(Screen::Actions, cx),
             Page::Shelf if !self.selection.is_empty() => self.clear_selection(cx),
+            Page::Shelf if self.catalog.searching() => self.clear_search(cx),
             Page::Shelf => self.hide("Esc pressed", cx),
             _ => self.navigate(Screen::Shelf, cx),
         }
