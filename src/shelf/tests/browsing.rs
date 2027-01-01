@@ -180,3 +180,25 @@ fn the_open_tab_has_no_hint_over_the_cards(cx: &mut TestAppContext) {
     click(&mut h, "tab-3");
     assert!(hint_at(&mut h, other).is_none(), "the hint is gone once the tab is open");
 }
+
+#[gpui::test]
+fn the_remove_button_mentions_undo_only_when_it_works(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, |sandbox, store, _| {
+        let kept = store.storage().content().join("kept.txt");
+        std::fs::create_dir_all(store.storage().content()).expect("content folder");
+        std::fs::write(&kept, "x").expect("kept file");
+        store.add_paths(vec![sandbox.file("linked.txt", "x"), kept]);
+    });
+    let (linked, kept) = (h.id_of("linked.txt"), h.id_of("kept.txt"));
+    let height = |h: &mut Harness, id: &ItemId| {
+        let row = h.center(&format!("item:{id}"));
+        hint_at(h, row);
+        let buttons = h.cx.debug_bounds(interned(&format!("item-buttons:{id}"))).expect("buttons");
+        hint_at(h, buttons.origin + point(px(12.), px(12.))).expect("tooltip").size.height
+    };
+    let both = height(&mut h, &linked);
+    assert_eq!(height(&mut h, &kept), both, "the Recycle Bin makes removal undoable");
+    h.configure(|settings| settings.recycle = false);
+    assert_eq!(height(&mut h, &linked), both);
+    assert!(height(&mut h, &kept) < both, "a file deleted for good can't be brought back");
+}

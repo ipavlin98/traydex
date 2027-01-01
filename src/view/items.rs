@@ -26,6 +26,15 @@ impl Shelf {
         }
     }
 
+    fn remove_tip(&self, item: &Item) -> Tip {
+        let tip = Tip::keys(tr().remove, &self.card_keys(item, Command::Remove));
+        if item.only_in_storage() && !self.store().settings().recycle {
+            tip
+        } else {
+            tip.line(Tip::keys(tr().key_undo, &self.keys(Command::Undo)))
+        }
+    }
+
     pub(super) fn title(&self, t: Theme, item: &Item) -> StyledText {
         highlighted(t, item.title.clone(), self.catalog().hits(&item.id), Highlight::Current)
     }
@@ -103,18 +112,12 @@ impl Shelf {
             .marked(format!("item-buttons:{key}"))
             .flex()
             .gap(rem(BUTTON_GAP))
-            .child(
-                row_button(
-                    t,
-                    SharedString::from(format!("remove-{key}")),
-                    "close",
-                    Tip::keys(tr().remove, &self.card_keys(item, Command::Remove)),
-                )
-                .on_click(cx.safe_listener(move |shelf, _, _, cx| {
+            .child(row_button(t, SharedString::from(format!("remove-{key}")), "close", self.remove_tip(item)).on_click(
+                cx.safe_listener(move |shelf, _, _, cx| {
                     cx.stop_propagation();
                     shelf.remove(&remove_key, cx);
-                })),
-            )
+                }),
+            ))
             .child(
                 copy_button(
                     t,
