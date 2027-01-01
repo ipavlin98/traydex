@@ -170,3 +170,13 @@ fn home_end_and_page_keys_move_the_highlight_and_the_list(cx: &mut TestAppContex
         assert_eq!(place(&mut h), paged, "the page keys work from the search box");
     }
 }
+
+#[gpui::test]
+fn the_open_tab_has_no_hint_over_the_cards(cx: &mut TestAppContext) {
+    let mut h = open_with(cx, true, notes(&["a"]));
+    let (open, other) = (h.center("tab-0"), h.center("tab-3"));
+    assert!(hint_at(&mut h, open).is_none());
+    assert!(hint_at(&mut h, other).is_some(), "other tabs still tell about their menu");
+    click(&mut h, "tab-3");
+    assert!(hint_at(&mut h, other).is_none(), "the hint is gone once the tab is open");
+}

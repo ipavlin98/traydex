@@ -7,3 +7,4 @@ patch
 - Point at *Original unavailable* on a card to see where the file was.
 - In folder and archive previews, point at a file to see its full name or its path inside the archive.
 - `Home`, `End`, `PageUp` and `PageDown` move through the cards on the shelf.
+- The hint about the tab menu no longer covers the first card of the tab you have just opened.
