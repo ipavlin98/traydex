@@ -246,7 +246,6 @@ impl Shelf {
         let keys = self.with_attachments(keys);
         let removed = self.store.remove(&keys);
         self.record_removed(removed);
-        self.selection.retain(|key| !keys.contains(key));
         self.items_changed(cx);
     }
 
@@ -368,8 +367,7 @@ impl Shelf {
             self.fit(cx);
             self.selection.reset();
             self.hover.clear();
-            self.load_thumbnails(cx);
-            self.sync_animations(cx);
+            self.sync_media(cx);
         }
         cx.notify();
     }

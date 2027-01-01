@@ -261,19 +261,5 @@ impl Shelf {
 
 fn qr_item(text: &str, path: PathBuf) -> Item {
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(QR_TITLE).collect();
-    Item {
-        id: store::ItemId::new(),
-        workspace: store::WorkspaceId::MAIN,
-        kind: Kind::Image,
-        title: format!("QR · {text}"),
-        path,
-        text: None,
-        managed: true,
-        named: false,
-        pinned: false,
-        updated: None,
-        attached: false,
-        kept_since: store::now_secs(),
-        ephemeral: false,
-    }
+    Item { managed: true, ..Item::new(store::WorkspaceId::MAIN, Kind::Image, format!("QR · {text}"), path) }
 }

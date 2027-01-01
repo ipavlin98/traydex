@@ -50,7 +50,6 @@ impl Shelf {
     pub fn unwatch_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
         if self.store.unwatch(folder) {
             self.schedule_scans(cx);
-            self.forget_removed();
             self.items_changed(cx);
         }
     }
@@ -91,15 +90,9 @@ impl Shelf {
                     }
                 }
                 if changed {
-                    shelf.forget_removed();
                     shelf.items_changed(cx);
                 }
             },
         );
-    }
-
-    fn forget_removed(&mut self) {
-        let store = &self.store;
-        self.selection.retain(|key| store.item(key).is_some());
     }
 }

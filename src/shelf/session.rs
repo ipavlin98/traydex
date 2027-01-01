@@ -341,12 +341,15 @@ impl Regions {
         self.0.borrow().workspace_menu.is_some_and(|bounds| bounds.contains(&position))
     }
 
-    pub(super) fn workspace_row_at(&self, position: Point<Pixels>) -> Option<WorkspaceId> {
-        self.0.borrow().workspace_rows.iter().find(|(bounds, _)| bounds.contains(&position)).map(|(_, id)| *id)
-    }
-
-    pub(super) fn in_workspace_new(&self, position: Point<Pixels>) -> bool {
-        self.0.borrow().workspace_new.is_some_and(|bounds| bounds.contains(&position))
+    pub(super) fn workspace_menu_hover(&self, position: Point<Pixels>) -> Option<WorkspaceHover> {
+        let data = self.0.borrow();
+        if data.workspace_new.is_some_and(|bounds| bounds.contains(&position)) {
+            return Some(WorkspaceHover::New);
+        }
+        data.workspace_rows
+            .iter()
+            .find(|(bounds, _)| bounds.contains(&position))
+            .map(|(_, id)| WorkspaceHover::Row(*id))
     }
 
     pub(super) fn in_drop_area(&self, position: Point<Pixels>) -> bool {
@@ -633,24 +636,12 @@ impl Shelf {
             self.watch_session(cx);
             return;
         }
-        self.auto_hide("clicked outside or focus moved to another window", cx);
+        self.hide_and_mark("clicked outside or focus moved to another window", cx);
     }
 
-    fn auto_hide(&mut self, reason: &'static str, cx: &mut Context<Self>) {
-        self.hide_and_mark(reason, cx);
-    }
-
-    fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn hide_and_mark(&mut self, reason: &'static str, cx: &mut Context<Self>) {
         self.hide(reason, cx);
         self.session.dismissed = Some(cx.background_executor().now());
-    }
-
-    pub(super) fn hide_during_drag(&mut self, cx: &mut Context<Self>) {
-        self.hide_and_mark("right button pressed during a drag", cx);
-    }
-
-    pub(super) fn recently_dismissed(&self, cx: &App) -> bool {
-        self.session.just_dismissed(cx.background_executor().now())
     }
 
     fn should_stay(&self) -> bool {
@@ -688,7 +679,7 @@ impl Shelf {
                             return false;
                         }
                         shelf.session.task = None;
-                        shelf.auto_hide("buttons released and pointer outside the window", cx);
+                        shelf.hide_and_mark("buttons released and pointer outside the window", cx);
                         true
                     })
                     .unwrap_or(true);

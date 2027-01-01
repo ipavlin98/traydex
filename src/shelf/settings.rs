@@ -41,31 +41,19 @@ pub struct Menu {
 
 impl Menu {
     pub fn open(&self) -> Option<Dropdown> {
-        match self.popup {
-            Some(Popup::Options(menu)) => Some(menu),
-            Some(Popup::Workspaces(_) | Popup::Color(_) | Popup::Tab(_)) | None => None,
-        }
+        if let Some(Popup::Options(menu)) = self.popup { Some(menu) } else { None }
     }
 
     pub fn tab(&self) -> Option<Filter> {
-        match self.popup {
-            Some(Popup::Tab(tab)) => Some(tab),
-            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Color(_)) | None => None,
-        }
+        if let Some(Popup::Tab(tab)) = self.popup { Some(tab) } else { None }
     }
 
     pub fn picking(&self) -> Option<Picking> {
-        match self.popup {
-            Some(Popup::Color(picking)) => Some(picking),
-            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Tab(_)) | None => None,
-        }
+        if let Some(Popup::Color(picking)) = self.popup { Some(picking) } else { None }
     }
 
     pub(super) fn picking_mut(&mut self) -> Option<&mut Picking> {
-        match &mut self.popup {
-            Some(Popup::Color(picking)) => Some(picking),
-            Some(Popup::Options(_) | Popup::Workspaces(_) | Popup::Tab(_)) | None => None,
-        }
+        if let Some(Popup::Color(picking)) = &mut self.popup { Some(picking) } else { None }
     }
 
     pub(super) fn close(&mut self) -> bool {

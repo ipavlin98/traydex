@@ -18,10 +18,7 @@ pub(crate) enum WorkspacePanel {
 
 impl Shelf {
     pub(crate) fn workspace_panel(&self) -> Option<&WorkspacePanel> {
-        match &self.menu.popup {
-            Some(Popup::Workspaces(panel)) => Some(panel),
-            Some(Popup::Options(_) | Popup::Color(_) | Popup::Tab(_)) | None => None,
-        }
+        if let Some(Popup::Workspaces(panel)) = &self.menu.popup { Some(panel) } else { None }
     }
 
     pub(super) fn close_workspaces(&mut self, cx: &mut Context<Self>) {
@@ -146,7 +143,8 @@ impl Shelf {
         self.save_tiles_in(id, cx);
         self.schedule_scans(cx);
         if leaving {
-            self.workspace_changed(window, cx);
+            self.apply_workspace_change(false, cx);
+            window.focus(&self.focus, cx);
         } else {
             self.items_changed(cx);
             self.close_workspaces(cx);
@@ -159,11 +157,6 @@ impl Shelf {
         }
         self.close_workspaces(cx);
         self.select_workspace(id, Some(window), cx);
-    }
-
-    fn workspace_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.apply_workspace_change(false, cx);
-        window.focus(&self.focus, cx);
     }
 
     fn select_workspace(&mut self, id: WorkspaceId, window: Option<&mut Window>, cx: &mut Context<Self>) {
@@ -225,8 +218,7 @@ impl Shelf {
     pub(super) fn drag_workspace_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if matches!(self.workspace_panel(), Some(WorkspacePanel::List { .. })) {
             let (hover, reject) = if self.regions.in_workspace_menu(position) {
-                let create = self.regions.in_workspace_new(position).then_some(WorkspaceHover::New);
-                let hover = create.or_else(|| self.regions.workspace_row_at(position).map(WorkspaceHover::Row));
+                let hover = self.regions.workspace_menu_hover(position);
                 let idle = match hover {
                     Some(WorkspaceHover::Row(id)) => id == self.store.workspace(),
                     Some(WorkspaceHover::New) => self.session.dwell_mut().created(),
@@ -237,16 +229,18 @@ impl Shelf {
                     _ => self.session.dwell_mut().disarm(),
                 }
                 (hover, true)
-            } else if self.regions.in_workspace_trigger(position) {
-                self.session.dwell_mut().disarm();
-                (Some(WorkspaceHover::Trigger), self.desktop.exporting() || self.regions.zone().is_some())
-            } else if self.regions.in_drop_area(position) {
-                self.session.dwell_mut().clear();
-                self.close_workspaces(cx);
-                return false;
             } else {
+                let on_trigger = self.regions.in_workspace_trigger(position);
+                if !on_trigger && self.regions.in_drop_area(position) {
+                    self.session.dwell_mut().clear();
+                    self.close_workspaces(cx);
+                    return false;
+                }
                 self.session.dwell_mut().disarm();
-                (None, self.desktop.exporting() || self.regions.zone().is_some())
+                (
+                    on_trigger.then_some(WorkspaceHover::Trigger),
+                    self.desktop.exporting() || self.regions.zone().is_some(),
+                )
             };
             let changed = self.session.dwell_mut().set_hover(hover) | self.session.clear_over();
             self.desktop.set_reject(reject);

@@ -6,7 +6,7 @@ use crate::i18n::tr;
 use crate::preview::{self, Loaded};
 use crate::search::{Grade, Query};
 use crate::store::{Item, ItemId, Origin, Payload, mention};
-use crate::textarea::{AreaEvent, Chip, CopiedNote, Peek, label_fits};
+use crate::textarea::{AreaEvent, Chip, CopiedNote, Peek, TextArea, label_fits};
 use gpui::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -28,7 +28,7 @@ impl Shelf {
             AreaEvent::Copy(stored) => self.copy_letter(self.letter(stored.clone()), COPY_SELECTION, cx),
             AreaEvent::PressSelection { stored, position } => self.press_selection(stored.clone(), *position),
             AreaEvent::Paste => {
-                let target = self.note_target();
+                let target = self.note_area();
                 self.paste_then(cx, move |shelf, payload, cx| shelf.attach_to(target, payload, cx));
             }
             AreaEvent::Url(url) => self.open_link(url.clone()),
@@ -293,20 +293,8 @@ impl Shelf {
         }
     }
 
-    fn note_target(&self) -> Option<(ItemId, Entity<crate::textarea::TextArea>)> {
-        Some((self.previewed()?, self.note_area()?))
-    }
-
-    fn live_note_area(
-        &self,
-        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
-    ) -> Option<Entity<crate::textarea::TextArea>> {
-        let (key, area) = target?;
-        (self.previewed().as_ref() == Some(&key) && self.is_note_area(&area)).then_some(area)
-    }
-
     pub fn attach_files(&mut self, cx: &mut Context<Self>) {
-        let target = self.note_target();
+        let target = self.note_area();
         let services = self.services.clone();
         let title = tr().pick_files;
         self.dialog(
@@ -317,19 +305,14 @@ impl Shelf {
     }
 
     pub(super) fn take_drop(&mut self, payload: Payload, cx: &mut Context<Self>) {
-        if let Some(target) = self.note_target() {
+        if let Some(target) = self.note_area() {
             return self.attach_to(Some(target), payload, cx);
         }
         log::debug!("Drop goes to the shelf: {}", payload.describe());
         self.ingest(payload, cx);
     }
 
-    fn attach_to(
-        &mut self,
-        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
-        payload: Payload,
-        cx: &mut Context<Self>,
-    ) {
+    fn attach_to(&mut self, target: Option<Entity<TextArea>>, payload: Payload, cx: &mut Context<Self>) {
         log::debug!("Attaching to the note: {}", payload.describe());
         match payload {
             Payload::Paths(paths) => {
@@ -345,7 +328,7 @@ impl Shelf {
                 self.mention_paths(target, &paths, cx);
             }
             Payload::Text(text) => {
-                if let Some(area) = self.live_note_area(target) {
+                if let Some(area) = target.filter(|area| self.is_note_area(area)) {
                     area.update(cx, |area, cx| area.insert_text(&text, cx));
                 }
             }
@@ -357,18 +340,13 @@ impl Shelf {
         }
     }
 
-    fn mention_paths(
-        &mut self,
-        target: Option<(ItemId, Entity<crate::textarea::TextArea>)>,
-        paths: &[PathBuf],
-        cx: &mut Context<Self>,
-    ) {
+    fn mention_paths(&mut self, target: Option<Entity<TextArea>>, paths: &[PathBuf], cx: &mut Context<Self>) {
         let picks: Vec<(ItemId, String)> = paths
             .iter()
             .filter_map(|path| self.store.items().iter().find(|item| item.path == *path && !item.note()))
             .map(|item| (item.id.clone(), item.title.clone()))
             .collect();
-        match self.live_note_area(target) {
+        match target.filter(|area| self.is_note_area(area)) {
             Some(area) if !picks.is_empty() => area.update(cx, |area, cx| area.insert(&picks, cx)),
             Some(_) => {}
             None => {
