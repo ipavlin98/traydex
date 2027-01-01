@@ -1,4 +1,4 @@
-use super::{Event, corner, drag, guarded, send};
+use super::{Event, corner, cursor_pos, drag, guarded, send};
 use crate::i18n::{fill, tr};
 use crate::keys::{Command, Shortcut};
 use crate::profile;
@@ -347,8 +347,7 @@ fn tray_menu(window: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, 1, &HSTRING::from(tr().tray_open));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(menu, MF_STRING, 2, &HSTRING::from(tr().tray_quit));
-        let mut point = POINT::default();
-        let _ = GetCursorPos(&mut point);
+        let point = cursor_pos().unwrap_or_default();
         let _ = SetForegroundWindow(window);
         let choice = TrackPopupMenu(
             menu,
@@ -385,7 +384,9 @@ fn dispatch(window: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             return Some(LRESULT(bound as isize));
         }
         CAPTURE_MESSAGE => set_capture(wp.0 != 0),
-        TRAY_SHOW_MESSAGE => TRAY.with_borrow(|tray| tray.as_ref().map(show_tray)).unwrap_or_default(),
+        m if m == TRAY_SHOW_MESSAGE || (m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed)) => {
+            TRAY.with_borrow(|tray| tray.as_ref().map(show_tray)).unwrap_or_default()
+        }
         WM_COPYDATA => {
             if let Some(paths) = received(lp) {
                 send(Event::Receive(paths));
@@ -415,9 +416,6 @@ fn dispatch(window: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             send(Event::Quit);
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
-        m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => {
-            TRAY.with_borrow(|tray| tray.as_ref().map(show_tray)).unwrap_or_default()
-        }
         _ => return None,
     }
     Some(LRESULT(0))

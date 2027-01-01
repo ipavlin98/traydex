@@ -1,7 +1,7 @@
 use super::{
-    Event,
+    Event, cursor_pos,
     drag::{self, buttons_down, class_name},
-    guarded, relay, send, window,
+    guarded, process_of, relay, send, window,
 };
 use crate::store::Corner;
 use std::{
@@ -17,8 +17,8 @@ use windows::Win32::{
     UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
     UI::HiDpi::GetDpiForSystem,
     UI::WindowsAndMessaging::{
-        EVENT_SYSTEM_FOREGROUND, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsZoomed, KillTimer, SetTimer, WINEVENT_OUTOFCONTEXT, WS_CAPTION,
+        EVENT_SYSTEM_FOREGROUND, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsZoomed, KillTimer,
+        SetTimer, WINEVENT_OUTOFCONTEXT, WS_CAPTION,
     },
 };
 
@@ -206,9 +206,7 @@ fn elevated(process: HANDLE) -> Option<bool> {
 }
 
 fn owner_elevated(window: HWND) -> Option<bool> {
-    let mut process = 0;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_of(window)) }.ok()?;
     let elevated = elevated(handle);
     unsafe {
         let _ = CloseHandle(handle);
@@ -240,8 +238,7 @@ unsafe extern "system" fn foreground_changed(_: HWINEVENTHOOK, _: u32, front: HW
 }
 
 pub(super) fn tick() {
-    let mut point = POINT::default();
-    if unsafe { GetCursorPos(&mut point) }.is_ok() {
+    if let Some(point) = cursor_pos() {
         drag::poll_press(point);
         feed(point);
     }

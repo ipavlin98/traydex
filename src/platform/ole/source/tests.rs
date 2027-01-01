@@ -30,9 +30,7 @@ fn listed(data: &IDataObject) -> Vec<u16> {
     }
 }
 
-fn utf16(text: &str) -> Vec<u8> {
-    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
-}
+use super::super::utf16_bytes as utf16;
 
 #[test]
 fn empty_selection_cannot_be_exported() {

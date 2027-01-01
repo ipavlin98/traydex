@@ -1,11 +1,11 @@
 use super::EXPORTING;
 use super::paste;
-use super::{format, global_bytes, html_format, png_format};
+use super::{crlf, format, global_bytes, html_format, png_format, utf16_bytes};
 use crate::i18n::{fill, tr};
 use crate::letter::{Letter, Parcel};
 use crate::platform::drag::{class_name, process_name};
 use crate::platform::window::panel;
-use crate::platform::{Event, guarded, send};
+use crate::platform::{Event, cursor_pos, guarded, process_of, send};
 use crate::store::{self, Item, Kind};
 use crate::system::DragEnd;
 use anyhow::bail;
@@ -33,12 +33,6 @@ fn primary_down() -> bool {
     unsafe { GetAsyncKeyState(key.0 as _) < 0 }
 }
 
-pub(super) fn process_of(window: HWND) -> u32 {
-    let mut process = 0;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-    process
-}
-
 fn window_info(window: HWND) -> String {
     if window.is_invalid() {
         return "none".into();
@@ -56,10 +50,9 @@ fn window_info(window: HWND) -> String {
 }
 
 fn cursor_info() -> String {
-    let mut point = POINT::default();
-    if unsafe { GetCursorPos(&mut point) }.is_err() {
+    let Some(point) = cursor_pos() else {
         return "cursor unknown".into();
-    }
+    };
     format!("cursor ({}, {}) over {}", point.x, point.y, window_info(unsafe { WindowFromPoint(point) }))
 }
 
@@ -72,8 +65,7 @@ struct Landing {
 
 impl Landing {
     fn elsewhere(keys: MODIFIERKEYS_FLAGS) -> Option<Self> {
-        let mut point = POINT::default();
-        unsafe { GetCursorPos(&mut point) }.ok()?;
+        let point = cursor_pos()?;
         let window = unsafe { WindowFromPoint(point) };
         let ctrl = keys.0 & MK_CONTROL.0 != 0;
         (process_of(window) != std::process::id()).then_some(Self { window, point, ctrl })
@@ -147,8 +139,7 @@ fn file_target() -> (bool, String) {
     if name.eq_ignore_ascii_case("explorer.exe") {
         return (true, format!("{name} (pid {process})"));
     }
-    let mut point = POINT::default();
-    let shell = unsafe { GetCursorPos(&mut point) }.is_ok() && shell_view_at(point, process);
+    let shell = cursor_pos().is_some_and(|point| shell_view_at(point, process));
     (shell, format!("{name} (pid {process}), shell view under the cursor: {shell}"))
 }
 
@@ -233,10 +224,10 @@ impl Data {
             clipboard_html(&self.letter.as_ref()?.html())
         } else if cf == CF_UNICODETEXT.0 {
             let text = match &self.letter {
-                Some(letter) => letter.text().replace('\r', "").replace('\n', "\r\n"),
+                Some(letter) => crlf(&letter.text()),
                 None => self.items.iter().filter_map(|i| i.shown_text()).collect::<Vec<_>>().join("\r\n"),
             };
-            text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+            utf16_bytes(&text)
         } else if cf == png_format() {
             store::png_bytes(&self.items.first()?.path).ok()?
         } else if cf == CF_DIB.0 {

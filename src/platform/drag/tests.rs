@@ -106,41 +106,33 @@ fn disabled_auto_show_still_reports_drag_end() {
     assert_eq!(signal, Some(Signal::End));
 }
 
-#[test]
-fn shake_mode_waits_for_a_shake() {
+fn shake_signals(level: ShakeLevel, moves: &[i32]) -> (Press, Vec<Option<Signal>>) {
     let start = Instant::now();
     let positions = std::cell::Cell::new(0);
     let cursor = || positions.get();
-    let (next, signal) = step(press(), poll(true, true, LOW, start), || Some(42), cursor);
+    let (next, signal) = step(press(), poll(true, true, level, start), || Some(42), cursor);
     assert_eq!(signal, None);
     let mut current = next.expect("press");
     let mut signals = Vec::new();
-    for (tick, x) in [40, 0, 40, 0, 40].into_iter().enumerate() {
-        positions.set(x);
-        let now = start + Duration::from_millis(50 * (tick as u64 + 1));
-        let (next, signal) = step(current, poll(true, true, LOW, now), || Some(42), cursor);
-        current = next.expect("press");
-        signals.push(signal);
-    }
-    assert_eq!(signals, [None, None, None, Some(Signal::Start), None]);
-    assert!(current.shown);
-}
-
-fn shake_shows_window(level: ShakeLevel, moves: &[i32]) -> bool {
-    let start = Instant::now();
-    let positions = std::cell::Cell::new(0);
-    let cursor = || positions.get();
-    let (next, _) = step(press(), poll(true, true, level, start), || Some(42), cursor);
-    let mut current = next.expect("press");
-    let mut shown = false;
     for (tick, &x) in moves.iter().enumerate() {
         positions.set(x);
         let now = start + Duration::from_millis(50 * (tick as u64 + 1));
         let (next, signal) = step(current, poll(true, true, level, now), || Some(42), cursor);
         current = next.expect("press");
-        shown |= signal == Some(Signal::Start);
+        signals.push(signal);
     }
-    shown
+    (current, signals)
+}
+
+#[test]
+fn shake_mode_waits_for_a_shake() {
+    let (current, signals) = shake_signals(LOW, &[40, 0, 40, 0, 40]);
+    assert_eq!(signals, [None, None, None, Some(Signal::Start), None]);
+    assert!(current.shown);
+}
+
+fn shake_shows_window(level: ShakeLevel, moves: &[i32]) -> bool {
+    shake_signals(level, moves).1.contains(&Some(Signal::Start))
 }
 
 #[test]

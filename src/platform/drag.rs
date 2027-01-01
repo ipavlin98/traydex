@@ -1,4 +1,4 @@
-use super::{Event, corner, guarded, ole::exporting, relay, send, window};
+use super::{Event, corner, cursor_pos, guarded, ole::exporting, process_of, relay, send, window};
 use crate::store::ShakeLevel;
 use std::{
     cell::Cell,
@@ -145,9 +145,7 @@ fn ole_capture(thread: u32) -> Option<HWND> {
 }
 
 fn ole_drag_in(thread: u32) -> Option<u32> {
-    let capture = ole_capture(thread)?;
-    let mut process = 0;
-    unsafe { GetWindowThreadProcessId(capture, Some(&mut process)) };
+    let process = process_of(ole_capture(thread)?);
     (process != unsafe { GetCurrentProcessId() }).then_some(process)
 }
 
@@ -172,11 +170,7 @@ pub(super) fn process_name(process: u32) -> String {
 }
 
 fn cursor_x() -> i32 {
-    let mut point = POINT::default();
-    unsafe {
-        let _ = GetCursorPos(&mut point);
-    }
-    point.x
+    cursor_pos().unwrap_or_default().x
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
