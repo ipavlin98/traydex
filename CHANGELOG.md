@@ -2,6 +2,29 @@
 
 Notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0-alpha] — 2027-01-01
+
+### New
+
+- `Home`, `End`, `PageUp` and `PageDown` move through the cards on the shelf.
+- `Esc` in the list of found cards clears the search first and hides the window only when pressed again.
+- `Ctrl+C` without a selection copies the whole list even when some of its files are missing, and a green check in the
+  title bar confirms it.
+- Point at *Original unavailable* on a card to see where the file was.
+- In folder and archive previews, point at a file to see its full name or its path inside the archive.
+- The tooltip of the cross on a card reminds that `Ctrl+Z` brings the card back.
+- The progress and stop buttons in the title bar fade out smoothly, and then the result icon appears in their place.
+  Quick actions show only the result, without a flashing loader.
+- Switches respond faster: the knob keeps its round shape while it slides, and the color changes sooner.
+
+### Fixes
+
+- Opening another tab, typing in the search box or clearing it shows the list from the top, so the first cards are no
+  longer hidden above.
+- The last card on the shelf is no longer dimmed when you reach it with the keyboard.
+- The hint about the tab menu no longer covers the first card of the tab you have just opened.
+- The bar of a locked slider in Settings no longer shows through its knob.
+
 ## [1.5.2-alpha] — 2027-01-01
 
 ### New
@@ -378,6 +401,7 @@ First public release.
 - Preview, notes, search with typo and keyboard-layout tolerance, list and grid views.
 - Light and dark themes, transparency and blur, six languages.
 
+[1.6.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.6.0-alpha
 [1.5.2-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.2-alpha
 [1.5.1-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.1-alpha
 [1.5.0-alpha]: https://github.com/ipavlin98/traydex/releases/tag/v1.5.0-alpha
