@@ -5,7 +5,7 @@ pub(crate) fn head(text: &str, offset: usize) -> &str {
     text.get(..offset).unwrap_or_default()
 }
 
-pub(crate) fn tail(text: &str, offset: usize) -> &str {
+pub(super) fn tail(text: &str, offset: usize) -> &str {
     text.get(offset..).unwrap_or_default()
 }
 

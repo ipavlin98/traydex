@@ -643,13 +643,13 @@ fn renamed_note_keeps_its_title_until_cleared() {
     assert_eq!(store.items[0].title, "Мой список");
     assert!(store.rename(&key, "   "));
     assert_eq!(store.items[0].title, "новый текст");
-    assert!(store.items[0].auto_title());
+    assert!(!store.items[0].named);
     assert!(store.rename(&key, "новый текст"));
-    assert!(!store.items[0].auto_title());
+    assert!(store.items[0].named);
     assert!(!store.rename(&key, "новый текст"));
     store.save().expect("save");
     let mut reopened = sandbox.store();
-    assert!(!reopened.items[0].auto_title());
+    assert!(reopened.items[0].named);
     reopened.edit_text(&key, "совсем другой текст");
     assert_eq!(reopened.items[0].title, "новый текст");
     assert!(reopened.rename(&key, &"очень длинное название ".repeat(10)));
@@ -700,11 +700,11 @@ fn titles_from_older_versions_keep_their_kind() {
     shelf(&sandbox, &serde_json::json!({ "items": items }).to_string());
     let store = sandbox.store();
     let item = |id: &str| store.items.iter().find(|item| item.id.to_string() == id).expect("item");
-    assert!(item("cut").auto_title() && item("cut").title.ends_with('…'));
-    assert!(item("short").auto_title() && item("short").title == "короткий текст");
-    assert!(!item("custom").auto_title() && item("custom").title == "Свой заголовок");
-    assert!(!item("prefix").auto_title() && item("prefix").title == "короткий");
-    assert!(item("stale").auto_title() && item("stale").title == "текст, который изменился");
+    assert!(!item("cut").named && item("cut").title.ends_with('…'));
+    assert!(!item("short").named && item("short").title == "короткий текст");
+    assert!(item("custom").named && item("custom").title == "Свой заголовок");
+    assert!(item("prefix").named && item("prefix").title == "короткий");
+    assert!(!item("stale").named && item("stale").title == "текст, который изменился");
 }
 
 #[test]
@@ -859,43 +859,40 @@ fn failed_save_defers_deletion_until_next_success() {
 
 #[test]
 fn opacity_is_limited_by_maximum_transparency() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
+    let mut settings = Settings::default();
     for (transparency, opacity) in [(0, 1.), (25, 0.75), (35, 0.65), (40, 0.6), (200, 0.6)] {
-        store.settings.transparency = transparency;
-        assert!((store.settings.opacity() - opacity).abs() < 1e-6, "{transparency}");
+        settings.transparency = transparency;
+        assert!((settings.opacity() - opacity).abs() < 1e-6, "{transparency}");
     }
 }
 
 #[test]
 fn blur_applies_only_to_translucent_window() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    let opaque = |store: &Store| matches!(store.settings.backdrop(), WindowBackgroundAppearance::Opaque);
-    store.settings.toggle_blur();
-    assert!(!store.settings.blur, "the blur switch is locked while the window is opaque");
-    store.settings.blur = true;
-    assert!(opaque(&store));
-    store.settings.transparency = 10;
-    assert!(matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred));
-    store.settings.window_animations = true;
+    let mut settings = Settings::default();
+    let opaque = |settings: &Settings| matches!(settings.backdrop(), WindowBackgroundAppearance::Opaque);
+    settings.toggle_blur();
+    assert!(!settings.blur, "the blur switch is locked while the window is opaque");
+    settings.blur = true;
+    assert!(opaque(&settings));
+    settings.transparency = 10;
+    assert!(matches!(settings.backdrop(), WindowBackgroundAppearance::LightBlurred));
+    settings.window_animations = true;
     assert!(
-        matches!(store.settings.backdrop(), WindowBackgroundAppearance::LightBlurred),
+        matches!(settings.backdrop(), WindowBackgroundAppearance::LightBlurred),
         "blur works together with window animation"
     );
-    store.settings.blur = false;
-    assert!(opaque(&store));
+    settings.blur = false;
+    assert!(opaque(&settings));
 }
 
 #[test]
 fn window_size_is_clamped() {
-    let sandbox = Sandbox::new();
-    let mut store = sandbox.store();
-    assert_eq!(store.settings.window_size(), DEFAULT_SIZE);
-    store.settings.size = Some((10., 10.));
-    assert_eq!(store.settings.window_size(), MIN_SIZE);
-    store.settings.size = Some((5000., 900.));
-    assert_eq!(store.settings.window_size(), (2000., 900.));
+    let mut settings = Settings::default();
+    assert_eq!(settings.window_size(), DEFAULT_SIZE);
+    settings.size = Some((10., 10.));
+    assert_eq!(settings.window_size(), MIN_SIZE);
+    settings.size = Some((5000., 900.));
+    assert_eq!(settings.window_size(), (2000., 900.));
 }
 
 #[test]

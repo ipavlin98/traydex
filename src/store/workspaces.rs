@@ -270,9 +270,7 @@ impl Store {
     }
 
     pub fn move_items_to(&mut self, keys: &HashSet<ItemId>, target: WorkspaceId) -> bool {
-        if self.workspaces.find(target).is_none()
-            || !self.items.iter().any(|item| keys.contains(&item.id) && item.workspace != target)
-        {
+        if self.workspaces.find(target).is_none() {
             return false;
         }
         let mut effective: HashSet<ItemId> = self
@@ -281,6 +279,9 @@ impl Store {
             .filter(|item| keys.contains(&item.id) && item.workspace != target)
             .map(|item| item.id.clone())
             .collect();
+        if effective.is_empty() {
+            return false;
+        }
         let attached: Vec<(WorkspaceId, ItemId)> = self
             .items
             .iter()
@@ -292,12 +293,7 @@ impl Store {
                 effective.insert(id);
             }
         }
-        let cited_by_staying: HashSet<ItemId> = self
-            .items
-            .iter()
-            .filter(|item| item.note() && !effective.contains(&item.id))
-            .flat_map(Item::attachment_ids)
-            .collect();
+        let cited_by_staying = self.cited_attachments(Some(&effective));
         let existing: HashMap<_, _> = self
             .items_in(target)
             .iter()

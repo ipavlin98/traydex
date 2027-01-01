@@ -79,7 +79,8 @@ impl Note {
 
 impl Shelf {
     pub(crate) fn has_attachable_selection(&self) -> bool {
-        !self.attachable_selection().is_empty()
+        self.filter() != Filter::Notes
+            && self.store.items().iter().any(|item| self.selection.contains(&item.id) && !item.note())
     }
 
     pub(crate) fn attachable_selection(&self) -> Vec<ItemId> {
@@ -239,7 +240,7 @@ impl Shelf {
         }
         let text = item.text.clone().unwrap_or_default();
         let area = cx.new(|cx| TextArea::new(&text, tr().note_placeholder, cx));
-        let custom = if item.auto_title() { String::new() } else { item.title.clone() };
+        let custom = if item.named { item.title.clone() } else { String::new() };
         let placeholder = placeholder(item.title.clone());
         let title = cx.new(|cx| TextInput::new(custom, placeholder, false, cx).bare().fading(|t| t.bg));
         let area_focus = area.read(cx).focus_handle().clone();

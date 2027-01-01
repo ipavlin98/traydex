@@ -1,4 +1,4 @@
-use super::{Filter, Item, ItemId, Store, Unsaved, now_secs};
+use super::{Filter, ItemId, Store, Unsaved, now_secs};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -89,8 +89,7 @@ impl Store {
             return HashSet::new();
         }
         let now = now_secs();
-        let cited: HashSet<ItemId> =
-            self.items.iter().filter(|item| item.note()).flat_map(Item::attachment_ids).collect();
+        let cited = self.cited_attachments(None);
         self.items()
             .iter()
             .filter(|item| !item.pinned && !item.note() && !item.attached && !cited.contains(&item.id))

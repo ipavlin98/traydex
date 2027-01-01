@@ -203,6 +203,8 @@ enum Seen {
     Open(String, bool),
     Press(String),
     Paste,
+    Url(String),
+    Spell(String),
 }
 
 fn watch(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Rc<std::cell::RefCell<Vec<Seen>>> {
@@ -219,11 +221,9 @@ fn watch(area: &Entity<TextArea>, cx: &mut VisualTestContext) -> Rc<std::cell::R
                 super::AreaEvent::Open { id, reveal } => Seen::Open(id.to_string(), *reveal),
                 super::AreaEvent::Press { id, .. } => Seen::Press(id.to_string()),
                 super::AreaEvent::Paste => Seen::Paste,
-                super::AreaEvent::Url(_)
-                | super::AreaEvent::Spell { .. }
-                | super::AreaEvent::Find
-                | super::AreaEvent::Copy(_)
-                | super::AreaEvent::PressSelection { .. } => return,
+                super::AreaEvent::Url(url) => Seen::Url(url.clone()),
+                super::AreaEvent::Spell { word, .. } => Seen::Spell(word.clone()),
+                super::AreaEvent::Find | super::AreaEvent::Copy(_) | super::AreaEvent::PressSelection { .. } => return,
             })
         })
         .detach()
@@ -413,15 +413,7 @@ fn lists_continue_on_enter_and_exit_when_empty(cx: &mut TestAppContext) {
 #[gpui::test]
 fn clicking_checkbox_toggles_task_and_ctrl_click_opens_url(cx: &mut TestAppContext) {
     let (area, cx) = open(cx, "- [ ] задача\nСм. https://example.com/docs.");
-    let opened = Rc::new(std::cell::RefCell::new(None::<String>));
-    let seen = opened.clone();
-    let _sub = cx.update(|_, cx| {
-        cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
-            if let super::AreaEvent::Url(url) = event {
-                *seen.borrow_mut() = Some(url.clone());
-            }
-        })
-    });
+    let seen = watch(&area, cx);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let task_center = cx.update(|_, cx| area.read(cx).layout.as_ref().expect("layout").tasks[0].bounds.center());
@@ -432,7 +424,7 @@ fn clicking_checkbox_toggles_task_and_ctrl_click_opens_url(cx: &mut TestAppConte
     let url_center = cx.update(|_, cx| area.read(cx).layout.as_ref().expect("layout").urls[0].bounds.center());
     cx.simulate_mouse_down(url_center, MouseButton::Left, Modifiers::control());
     cx.simulate_mouse_up(url_center, MouseButton::Left, Modifiers::control());
-    assert_eq!(opened.borrow().as_deref(), Some("https://example.com/docs"));
+    assert!(seen.borrow().contains(&Seen::Url("https://example.com/docs".into())));
 }
 
 #[gpui::test]
@@ -443,15 +435,7 @@ fn right_clicking_misspelled_word_emits_spell_event_except_inside_urls(cx: &mut 
         let (area, cx) = open(cx, initial);
         let (version, _) = cx.update(|_, cx| area.read(cx).spell_snapshot());
         area.update(cx, |area, cx| area.set_misspelled(version, vec![span], cx));
-        let captured = Rc::new(std::cell::RefCell::new(None::<String>));
-        let seen = captured.clone();
-        let _sub = cx.update(|_, cx| {
-            cx.subscribe(&area, move |_, event: &super::AreaEvent, _| {
-                if let super::AreaEvent::Spell { word, .. } = event {
-                    *seen.borrow_mut() = Some(word.clone());
-                }
-            })
-        });
+        let seen = watch(&area, cx);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         let at = cx.update(|_, cx| {
@@ -459,7 +443,12 @@ fn right_clicking_misspelled_word_emits_spell_event_except_inside_urls(cx: &mut 
             layout.origin() + layout.point(offset) + point(px(2.), px(6.))
         });
         cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
-        assert_eq!(captured.borrow().as_deref(), expected, "{initial}");
+        let events = seen.borrow();
+        let got = events.iter().find_map(|event| match event {
+            Seen::Spell(word) => Some(word.as_str()),
+            _ => None,
+        });
+        assert_eq!(got, expected, "{initial}");
     }
 }
 

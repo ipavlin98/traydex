@@ -249,13 +249,16 @@ impl Store {
         self.items.iter().any(|item| item.id == *id)
     }
 
-    pub fn loose_attachments(&self, without: &HashSet<ItemId>) -> HashSet<ItemId> {
-        let cited: HashSet<ItemId> = self
-            .items
+    pub(super) fn cited_attachments(&self, without: Option<&HashSet<ItemId>>) -> HashSet<ItemId> {
+        self.items
             .iter()
-            .filter(|item| item.note() && !without.contains(&item.id))
+            .filter(|item| item.note() && without.is_none_or(|skip| !skip.contains(&item.id)))
             .flat_map(Item::attachment_ids)
-            .collect();
+            .collect()
+    }
+
+    pub fn loose_attachments(&self, without: &HashSet<ItemId>) -> HashSet<ItemId> {
+        let cited = self.cited_attachments(Some(without));
         let loose = self.items.iter().filter(|item| item.attached && !cited.contains(&item.id));
         loose.map(|item| item.id.clone()).collect()
     }
