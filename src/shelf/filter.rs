@@ -155,6 +155,7 @@ impl Shelf {
         self.catalog.clear_search();
         self.retain_visible_selection();
         self.hover.clear();
+        self.scroll_to_start();
         self.reveal_tab();
         self.load_thumbnails(cx);
         self.sync_animations(cx);

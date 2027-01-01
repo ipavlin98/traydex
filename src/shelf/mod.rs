@@ -201,6 +201,7 @@ impl Shelf {
                 shelf.selection.reset();
                 shelf.hover.clear();
                 shelf.update_hits(cx);
+                shelf.scroll_to_start();
                 shelf.load_thumbnails(cx);
                 shelf.sync_animations(cx);
                 cx.notify();

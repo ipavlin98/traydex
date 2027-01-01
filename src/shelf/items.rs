@@ -58,6 +58,10 @@ impl Shelf {
         });
     }
 
+    pub(super) fn scroll_to_start(&self) {
+        self.scroll(Page::Shelf).set_offset(Point::default());
+    }
+
     pub(super) fn reveal_row(&self, row: usize) {
         let rows = self.rows.get();
         let scroll = self.scroll(Page::Shelf);
@@ -356,6 +360,7 @@ impl Shelf {
             }
             self.stop_pulse(cx);
             self.reveal_tab();
+            self.scroll_to_start();
             self.fit(cx);
             self.selection.reset();
             self.hover.clear();
