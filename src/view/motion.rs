@@ -14,7 +14,7 @@ const REST: f32 = 0.02;
 const LONGEST_FRAME: Duration = Duration::from_millis(24);
 const CHANNEL: f32 = 255.;
 pub(super) const GLIDE: Pace = Pace { lead: 28., trail: 22., tint: 20. };
-pub(super) const FLIP: Pace = Pace { lead: 31., trail: 25., tint: 27. };
+pub(super) const FLIP: Pace = Pace { lead: 32., trail: 32., tint: 42. };
 
 #[derive(Clone, Copy)]
 pub(super) struct Pace {
